@@ -575,30 +575,30 @@ fn start_action(app: &mut App, action: Action) {
                 Ok((install, _report, status, launched)) => {
                     let info = Info::from_status(&install, &status);
                     if launched.priority_set {
-                        Outcome { action, action_name: "launch", info, toast: String::new(), bright: false, exit: true }
+                        Outcome { info, toast: String::new(), bright: false, exit: true }
                     } else if launched.timed_out {
-                        Outcome { action, action_name: "launch", info, toast: "Roblox started, but the priority lock was not confirmed.".into(), bright: false, exit: false }
+                        Outcome { info, toast: "Roblox started, but the priority lock was not confirmed.".into(), bright: false, exit: false }
                     } else {
-                        Outcome { action, action_name: "launch", info, toast: format!("Roblox started via {}.", launched.method), bright: false, exit: true }
+                        Outcome { info, toast: format!("Roblox started via {}.", launched.method), bright: false, exit: true }
                     }
                 }
-                Err(error) => Outcome { action, action_name: "launch", info: Info::gather(), toast: error, bright: true, exit: false },
+                Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false },
             },
             Action::Optimize => match ops::optimize_latest(backup.as_deref()) {
-                Ok((install, report, status)) => Outcome { action, action_name: "optimize", info: Info::from_status(&install, &status), toast: ops::outcome_line(&report, &status), bright: false, exit: false },
-                Err(error) => Outcome { action, action_name: "optimize", info: Info::gather(), toast: error, bright: true, exit: false },
+                Ok((install, report, status)) => Outcome { info: Info::from_status(&install, &status), toast: ops::outcome_line(&report, &status), bright: false, exit: false },
+                Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false },
             },
             Action::Restore => match ops::restore_latest() {
                 Ok((install, report)) => {
                     let status = harden::verify(&install);
                     let toast = if report.changed { "Unlocked. Roblox can update again; the next launch re-applies everything.".to_string() } else { "Folders are already unlocked.".to_string() };
-                    Outcome { action, action_name: "restore", info: Info::from_status(&install, &status), toast, bright: false, exit: false }
+                    Outcome { info: Info::from_status(&install, &status), toast, bright: false, exit: false }
                 }
-                Err(error) => Outcome { action, action_name: "restore", info: Info::gather(), toast: error, bright: true, exit: false },
+                Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false },
             },
             Action::Uninstall => {
                 let _ = install::uninstall();
-                Outcome { action, action_name: "uninstall", info: Info::gather(), toast: String::new(), bright: false, exit: true }
+                Outcome { info: Info::gather(), toast: String::new(), bright: false, exit: true }
             }
         };
         let boxed = Box::into_raw(Box::new(outcome)) as isize;

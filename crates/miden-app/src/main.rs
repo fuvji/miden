@@ -112,10 +112,6 @@ impl Info {
 
 #[cfg(windows)]
 pub struct Outcome {
-    pub action: Action,
-    /// Kept for debugging; the window only needs info, toast and exit.
-    #[allow(dead_code)]
-    pub action_name: &'static str,
     pub info: Info,
     pub toast: String,
     pub bright: bool,
@@ -260,7 +256,7 @@ fn cmd_uninstall() {
 
 #[cfg(windows)]
 fn cmd_cli(args: &[String]) {
-    use miden_core::{discover, harden, ops};
+    use miden_core::{discover, ops};
 
     let has = |flag: &str| args.iter().any(|a| a == flag);
     let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(ops::backup_dir));
@@ -331,7 +327,7 @@ fn cmd_cli(args: &[String]) {
 
     if has("--launch") {
         match ops::launch_latest(backup.as_deref()) {
-            Ok((install, report, status, launched)) => {
+            Ok((install, report, _status, launched)) => {
                 console::line(&format!("Roblox  {}", install.version));
                 for step in &report.steps {
                     console::line(&format!("  + {step}"));
@@ -344,7 +340,6 @@ fn cmd_cli(args: &[String]) {
                 } else {
                     console::line(&format!("Launched via {}.", launched.method));
                 }
-                let _ = (status, harden::path_size);
             }
             Err(error) => console::line(&format!("miden: {error}")),
         }

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 const RT_ICON: u32 = 3;
 const RT_GROUP_ICON: u32 = 14;
+const RT_VERSION: u32 = 16;
 const RT_MANIFEST: u32 = 24;
 
 #[derive(Clone)]
@@ -55,24 +56,107 @@ fn manifest_xml(description: &str, require_admin: bool, is_dll_like: bool) -> St
     )
 }
 
+fn utf16z(text: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() * 2 + 2);
+    for unit in text.encode_utf16() {
+        out.extend_from_slice(&unit.to_le_bytes());
+    }
+    out.extend_from_slice(&[0, 0]);
+    out
+}
+
+fn pad4(buf: &mut Vec<u8>) {
+    while buf.len() % 4 != 0 {
+        buf.push(0);
+    }
+}
+
+/// One VS_VERSIONINFO block: 6-byte header, UTF-16 key, padded value, children.
+fn version_block(key: &str, wtype: u16, value_len: u16, value: &[u8], children: &[Vec<u8>]) -> Vec<u8> {
+    let mut body: Vec<u8> = vec![0; 6];
+    body.extend_from_slice(&utf16z(key));
+    pad4(&mut body);
+    body.extend_from_slice(value);
+    pad4(&mut body);
+    for child in children {
+        body.extend_from_slice(child);
+    }
+    pad4(&mut body);
+    let len = body.len() as u16;
+    body[0..2].copy_from_slice(&len.to_le_bytes());
+    body[2..4].copy_from_slice(&value_len.to_le_bytes());
+    body[4..6].copy_from_slice(&wtype.to_le_bytes());
+    body
+}
+
+fn version_string(key: &str, value: &str) -> Vec<u8> {
+    let words = (value.encode_utf16().count() + 1) as u16;
+    version_block(key, 1, words, &utf16z(value), &[])
+}
+
+fn version_info(description: &str, product: &str, original_name: &str) -> Vec<u8> {
+    let fixed_words: [u32; 13] = [
+        0xFEEF_04BD, // signature
+        0x0001_0000, // struct version
+        0x0001_0000, // file version MS (1.0)
+        0x0000_0000, // file version LS
+        0x0001_0000, // product version MS (1.0)
+        0x0000_0000, // product version LS
+        0x0000_003F, // flags mask
+        0x0000_0000, // flags
+        0x0004_0004, // VOS_NT_WINDOWS32
+        0x0000_0001, // VFT_APP
+        0x0000_0000, // subtype
+        0x0000_0000, // date MS
+        0x0000_0000, // date LS
+    ];
+    let mut fixed: Vec<u8> = Vec::with_capacity(52);
+    for word in fixed_words {
+        fixed.extend_from_slice(&word.to_le_bytes());
+    }
+    let strings = vec![
+        version_string("CompanyName", "Miden"),
+        version_string("FileDescription", description),
+        version_string("FileVersion", "1.0.0"),
+        version_string("InternalName", "Miden"),
+        version_string("OriginalFilename", original_name),
+        version_string("ProductName", product),
+        version_string("ProductVersion", "1.0.0"),
+    ];
+    let table = version_block("040904B0", 1, 0, &[], &strings);
+    let string_info = version_block("StringFileInfo", 1, 0, &[], &[table]);
+    let translation = version_block("Translation", 0, 4, &[0x09, 0x04, 0xB0, 0x04], &[]);
+    let var_info = version_block("VarFileInfo", 1, 0, &[], &[translation]);
+    // The root block is binary data (wType 0) like the version resources Windows ships.
+    version_block("VS_VERSION_INFO", 0, 52, &fixed, &[string_info, var_info])
+}
+
 fn emit_dir(
     buf: &mut Vec<u8>,
-    fixups: &mut Vec<(usize, usize)>,
     entries: &[(u32, RsrcNode)],
     relocs: &mut Vec<(usize, usize)>,
     blobs: &mut Vec<Vec<u8>>,
 ) -> usize {
     let start = buf.len();
+    // Header plus every entry first, so the table stays contiguous. Children
+    // and data entries are appended after it and patched back in.
     buf.extend_from_slice(&[0u8; 16]);
     // Characteristics, TimeDateStamp stay zero. Major/MinorVersion zero.
     buf[start + 12..start + 14].copy_from_slice(&0u16.to_le_bytes()); // named entries
     buf[start + 14..start + 16].copy_from_slice(&(entries.len() as u16).to_le_bytes());
-    for (id, node) in entries {
-        let entry_pos = buf.len();
+    let table = buf.len();
+    for (id, _) in entries {
         buf.extend_from_slice(&id.to_le_bytes());
-        buf.extend_from_slice(&0x8000_0000u32.to_le_bytes());
-        let child = match node {
-            RsrcNode::Dir(sub) => emit_dir(buf, fixups, sub, relocs, blobs),
+        buf.extend_from_slice(&0u32.to_le_bytes());
+    }
+    for (index, (_, node)) in entries.iter().enumerate() {
+        let entry_pos = table + index * 8;
+        match node {
+            RsrcNode::Dir(sub) => {
+                let child = emit_dir(buf, sub, relocs, blobs);
+                let value = 0x8000_0000u32 | (child as u32); // high bit: subdirectory
+                buf[entry_pos + 4..entry_pos + 8].copy_from_slice(&value.to_le_bytes());
+            }
             RsrcNode::Data(data) => {
                 let blob_index = blobs.len();
                 blobs.push(data.clone());
@@ -82,10 +166,10 @@ fn emit_dir(
                 buf.extend_from_slice(&0u32.to_le_bytes()); // CodePage
                 buf.extend_from_slice(&0u32.to_le_bytes()); // Reserved
                 relocs.push((pos, blob_index));
-                pos
+                let value = pos as u32; // high bit clear: data entry
+                buf[entry_pos + 4..entry_pos + 8].copy_from_slice(&value.to_le_bytes());
             }
-        };
-        fixups.push((entry_pos + 4, child));
+        }
     }
     start
 }
@@ -161,14 +245,17 @@ fn write_coff(path: &Path, section: &[u8], reloc_count: usize) {
     fs::write(path, out).expect("write resource object");
 }
 
-fn build_windows_resources(root: &Path, description: &str, require_admin: bool) {
+fn build_windows_resources(root: &Path, description: &str, require_admin: bool, original_name: &str) {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let manifest = manifest_xml(description, require_admin, false).into_bytes();
 
-    let mut resources: Vec<(u32, u32, Vec<u8>)> = vec![(RT_MANIFEST, 1, manifest)];
+    let mut resources: Vec<(u32, u32, Vec<u8>)> = vec![
+        (RT_VERSION, 1, version_info(description, "Miden", original_name)),
+        (RT_MANIFEST, 1, manifest),
+    ];
 
     // Icon images and the group that ties them together.
     let ico_path = root.join("assets").join("miden.ico");
@@ -217,10 +304,9 @@ fn build_windows_resources(root: &Path, description: &str, require_admin: bool) 
     let root_node = RsrcNode::Dir(types.into_iter().map(|(ty, ids)| (ty, RsrcNode::Dir(ids))).collect());
 
     let mut buf: Vec<u8> = Vec::new();
-    let mut fixups: Vec<(usize, usize)> = Vec::new();
     let mut relocs: Vec<(usize, usize)> = Vec::new();
     let mut blobs: Vec<Vec<u8>> = Vec::new();
-    emit_dir(&mut buf, &mut fixups, match &root_node { RsrcNode::Dir(e) => e, _ => unreachable!() }, &mut relocs, &mut blobs);
+    emit_dir(&mut buf, match &root_node { RsrcNode::Dir(e) => e, _ => unreachable!() }, &mut relocs, &mut blobs);
 
     // Append data blobs, 4-byte aligned, and remember their offsets.
     let mut blob_offsets = vec![0usize; blobs.len()];
@@ -235,11 +321,6 @@ fn build_windows_resources(root: &Path, description: &str, require_admin: bool) 
         buf.push(0);
     }
 
-    // Directory entries: high bit plus section-relative offset.
-    for (pos, child) in &fixups {
-        let value = 0x8000_0000u32 | (*child as u32);
-        buf[*pos..*pos + 4].copy_from_slice(&value.to_le_bytes());
-    }
     // Data entries: addend for the REL32NB relocation that overwrites them.
     for (pos, blob_index) in &relocs {
         let addend = blob_offsets[*blob_index] as u32;

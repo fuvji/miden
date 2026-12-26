@@ -162,8 +162,3 @@ pub fn human_bytes(bytes: u64) -> String {
     }
 }
 
-/// Shorten a long version hash for display: `version-52ce6b53...` stays as is
-/// when short enough.
-pub fn short_version(version: &str) -> String {
-    version.to_string()
-}

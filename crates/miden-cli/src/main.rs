@@ -2,7 +2,7 @@
 
 use miden_core::model::{human_bytes, Install, Report};
 use miden_core::{discover, ops};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -148,7 +148,7 @@ fn cmd_versions() -> ExitCode {
 fn cmd_launch() -> ExitCode {
     let backup = backup_folder();
     match ops::launch_latest(backup.as_deref()) {
-        Ok((install, report, status, launched)) => {
+        Ok((install, report, _status, launched)) => {
             print_install(&install);
             print_report(&report);
             let pids: Vec<String> = launched.boosted.iter().map(|p| p.to_string()).collect();
@@ -159,11 +159,7 @@ fn cmd_launch() -> ExitCode {
             } else {
                 println!("Launched Roblox directly via {}.", launched.method);
             }
-            if status.optimized {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::SUCCESS
-            }
+            ExitCode::SUCCESS
         }
         Err(error) => {
             eprintln!("miden: {error}");
@@ -171,6 +167,3 @@ fn cmd_launch() -> ExitCode {
         }
     }
 }
-
-#[allow(dead_code)]
-fn _unused(_: &Path) {}

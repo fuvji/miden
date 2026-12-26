@@ -484,7 +484,13 @@ pub fn verify(install: &Install) -> Status {
             }
         }
     };
-    count_children(&install.ssl());
+    let mut ssl_dirs = vec![install.ssl()];
+    if install.platform == Platform::MacOs {
+        ssl_dirs.push(install.root.join("MacOS").join("RobloxPlayerInstaller.app").join("Contents").join("Resources").join("ssl"));
+    }
+    for dir in &ssl_dirs {
+        count_children(dir);
+    }
     count_children(&install.platform_content().join("pc"));
     bytes += batch.0;
     items += batch.1;
@@ -529,6 +535,11 @@ pub fn verify(install: &Install) -> Status {
     }
     for name in rules::ROOT_JUNK_FILES {
         add(&install.root.join(name), &mut bytes, &mut items);
+    }
+    if install.platform == Platform::MacOs {
+        for name in rules::ROOT_JUNK_FILES {
+            add(&install.root.join("MacOS").join(name), &mut bytes, &mut items);
+        }
     }
     for name in rules::ROOT_JUNK_DIRS {
         add(&install.root.join(name), &mut bytes, &mut items);

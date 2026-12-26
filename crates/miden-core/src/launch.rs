@@ -1,6 +1,6 @@
 //! Start the Roblox player directly and enforce Above Normal priority.
 
-use crate::model::{Install, Platform};
+use crate::model::Install;
 #[cfg(windows)]
 use std::time::Instant;
 use std::time::Duration;
@@ -97,7 +97,13 @@ fn launch_unix(install: &Install) -> Result<LaunchReport, String> {
     use crate::model::Runner;
     use crate::unix;
 
-    let (program, args, method): (String, Vec<String>, &str) = match install.runner {
+    // A Windows player binary on Linux (plain Wine prefix) needs Wine to run.
+    let direct_exe = install.runner == Runner::Direct
+        && install.player.extension().map(|e| e.to_string_lossy().eq_ignore_ascii_case("exe")).unwrap_or(false);
+    let (program, args, method): (String, Vec<String>, &str) = if direct_exe {
+        ("wine".to_string(), vec![install.player.to_string_lossy().to_string(), "-app".to_string()], "wine")
+    } else {
+    match install.runner {
         Runner::Direct => (install.player.to_string_lossy().to_string(), vec!["-app".to_string()], "direct"),
         Runner::Custom => {
             let raw = std::env::var("MIDEN_RUNNER").unwrap_or_default();
@@ -114,15 +120,25 @@ fn launch_unix(install: &Install) -> Result<LaunchReport, String> {
             "vinegar (flatpak)",
         ),
         Runner::Grapejuice => ("grapejuice".to_string(), vec!["player".to_string()], "grapejuice"),
+    }
     };
 
     let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     let cwd = install.player.parent();
-    let child = unix::spawn(std::path::Path::new(&program), &arg_refs, cwd).map_err(|e| format!("could not start {program}: {e}"))?;
+    let child = unix::spawn(std::path::Path::new(&program), &arg_refs, cwd).map_err(|e| {
+        if direct_exe && e.kind() == std::io::ErrorKind::NotFound {
+            format!(
+                "{} is a Windows player; install wine or set MIDEN_RUNNER (for example MIDEN_RUNNER=wine)",
+                install.player.display()
+            )
+        } else {
+            format!("could not start {program}: {e}")
+        }
+    })?;
     let pid = child.id();
 
     let mut report = LaunchReport { pid: Some(pid), method: method.to_string(), ..Default::default() };
-    if install.runner == Runner::Direct {
+    if install.runner == Runner::Direct && !direct_exe {
         // Direct launches let Miden raise the player priority itself.
         if unix::raise_priority(pid) {
             report.boosted.push(pid);
@@ -137,12 +153,3 @@ fn launch_unix(install: &Install) -> Result<LaunchReport, String> {
     Ok(report)
 }
 
-/// Platform shader label helper shared by CLI and GUI.
-pub fn renderer_label(install: &Install) -> &'static str {
-    let _ = install;
-    match Platform::current() {
-        Platform::Windows => "D3D11",
-        Platform::MacOs => "Metal",
-        Platform::Linux => "Vulkan",
-    }
-}
