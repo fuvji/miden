@@ -1,4 +1,5 @@
-# Draws the Miden logo (a sharp M inside a perfect zero ring, no background) and writes:
+# Draws the Miden logo: two folded darts chasing each other into a perfect
+# zero loop, with no background. Writes:
 #   assets/logo.png            transparent 512 px white logo for the GUI and dark pages
 #   assets/logo-dark.png       transparent 512 px dark logo for light pages (README)
 #   assets/miden.ico           multi-size icon embedded into every exe
@@ -11,35 +12,38 @@ Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
-$white = [System.Drawing.Color]::FromArgb(255, 255, 255, 255)
-$ink = [System.Drawing.Color]::FromArgb(255, 17, 17, 17)
+$pi = [Math]::PI
 
-function New-MarkBitmap([int]$size, $color = $white) {
+function New-MarkBitmap([int]$size, [string]$light = "255,255,255", [string]$dark = "143,143,143") {
   $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
   $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
   $g.Clear([System.Drawing.Color]::Transparent)
   $u = [single]($size / 64.0)
-  # The zero: a full ring. The M: a sharp polyline that reaches toward the ring.
-  $ring_w = [single][Math]::Max(4.0 * $u, 1.25)
-  $ring = New-Object System.Drawing.Pen($color, $ring_w)
-  $g.DrawEllipse($ring, [single](9.5 * $u), [single](9.5 * $u), [single](45.0 * $u), [single](45.0 * $u))
-  $ring.Dispose()
-  $m_w = [single][Math]::Max(4.9 * $u, 1.45)
-  $pen = New-Object System.Drawing.Pen($color, $m_w)
-  $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Flat
-  $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Flat
-  $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Miter
-  $pts = @(
-    (New-Object System.Drawing.PointF([single](20.5 * $u), [single](42.0 * $u))),
-    (New-Object System.Drawing.PointF([single](20.5 * $u), [single](21.5 * $u))),
-    (New-Object System.Drawing.PointF([single](32.0 * $u), [single](35.5 * $u))),
-    (New-Object System.Drawing.PointF([single](43.5 * $u), [single](21.5 * $u))),
-    (New-Object System.Drawing.PointF([single](43.5 * $u), [single](42.0 * $u)))
-  )
-  $g.DrawLines($pen, [System.Drawing.PointF[]]$pts)
-  $pen.Dispose(); $g.Dispose()
+  $l = $light.Split(","); $d = $dark.Split(",")
+  $c1 = [System.Drawing.Color]::FromArgb(255, [int]$l[0], [int]$l[1], [int]$l[2])
+  $c2 = [System.Drawing.Color]::FromArgb(255, [int]$d[0], [int]$d[1], [int]$d[2])
+  $p1 = New-Object System.Drawing.PointF([single](8.0 * $u), [single](8.0 * $u))
+  $p2 = New-Object System.Drawing.PointF([single](56.0 * $u), [single](56.0 * $u))
+  $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($p1, $p2, $c1, $c2)
+  # Two folded darts: arcs around the same center, each ending in a sharp arrowhead.
+  $rIn = 14.5; $rOut = 24.5; $rMid = 19.5
+  foreach ($pair in @(@(-78.0, 52.0), @(102.0, 232.0))) {
+    $a0 = $pair[0]; $b = $pair[1]
+    $pts = New-Object System.Collections.Generic.List[System.Drawing.PointF]
+    $add = { param([double]$r, [double]$deg) $pts.Add((New-Object System.Drawing.PointF([single]((32 + $r * [Math]::Cos($deg * $pi / 180)) * $u), [single]((32 + $r * [Math]::Sin($deg * $pi / 180)) * $u)))) }
+    & $add $rIn $a0
+    for ($a = $a0; $a -lt $b; $a += 2.0) { & $add $rOut $a }
+    & $add $rOut $b
+    & $add ($rOut + 1.5) $b
+    & $add $rMid ($b + 24.0)
+    & $add ($rIn - 1.5) $b
+    for ($a = $b; $a -gt $a0; $a -= 2.0) { & $add $rIn $a }
+    & $add $rIn $a0
+    $g.FillPolygon($brush, $pts.ToArray())
+  }
+  $brush.Dispose(); $g.Dispose()
   return $bmp
 }
 
@@ -52,7 +56,7 @@ function Save-Png($bmp, [string]$path) {
 $logo = New-MarkBitmap 512
 Save-Png $logo (Join-Path $root "assets\logo.png")
 $logo.Dispose()
-$dark = New-MarkBitmap 512 $ink
+$dark = New-MarkBitmap 512 "17,17,17" "110,110,110"
 Save-Png $dark (Join-Path $root "assets\logo-dark.png")
 $dark.Dispose()
 
@@ -94,7 +98,7 @@ $cg.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFi
 $cg.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
 $cg.Clear([System.Drawing.Color]::Black)
 $mark = New-MarkBitmap 512
-$cg.DrawImage($mark, 110, 235, 160, 160)
+$cg.DrawImage($mark, 104, 231, 168, 168)
 $mark.Dispose()
 $fmt = New-Object System.Drawing.StringFormat
 $fmt.Alignment = [System.Drawing.StringAlignment]::Near
@@ -105,9 +109,9 @@ $smallFont = New-Object System.Drawing.Font("Consolas", [single]20, [System.Draw
 $ink = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 245, 245, 245))
 $mutedBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 163, 163, 163))
 $faintBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 110, 110, 110))
-$cg.DrawString("Miden", $lightFont, $ink, (New-Object System.Drawing.RectangleF(300, 218, 800, 100)), $fmt)
-$cg.DrawString("Roblox, stripped to the metal.", $midFont, $mutedBrush, (New-Object System.Drawing.RectangleF(304, 318, 820, 46)), $fmt)
-$cg.DrawString("fuvji.github.io/miden", $smallFont, $faintBrush, (New-Object System.Drawing.RectangleF(306, 378, 700, 34)), $fmt)
+$cg.DrawString("Miden", $lightFont, $ink, (New-Object System.Drawing.RectangleF(304, 218, 800, 100)), $fmt)
+$cg.DrawString("Roblox, stripped to the metal.", $midFont, $mutedBrush, (New-Object System.Drawing.RectangleF(308, 318, 820, 46)), $fmt)
+$cg.DrawString("fuvji.github.io/miden", $smallFont, $faintBrush, (New-Object System.Drawing.RectangleF(310, 378, 700, 34)), $fmt)
 $cg.Dispose()
 Save-Png $card (Join-Path $root "docs\og.png")
 $card.Dispose()

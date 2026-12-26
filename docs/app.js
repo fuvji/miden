@@ -3,8 +3,6 @@
   const RAW = `https://raw.githubusercontent.com/${REPO}/main`;
   const RELEASES = `https://github.com/${REPO}/releases/latest/download`;
 
-  const names = { windows: "Windows", macos: "macOS", linux: "Linux" };
-
   const detect = () => {
     const ua = navigator.userAgent || "";
     const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
@@ -56,8 +54,6 @@
   const downloadLabel = document.querySelector("[data-download-label]");
   const command = document.querySelector("[data-command]");
   const note = document.querySelector("[data-os-note]");
-  const badge = document.querySelector("[data-detected-badge]");
-  const detectCopy = document.querySelector("[data-detect]");
   const copy = document.querySelector("[data-copy]");
   const indicator = document.querySelector(".tab-indicator");
 
@@ -65,7 +61,7 @@
   const detectedArch = detectArch();
   let current = detectedOs;
 
-  const paint = (id, detected) => {
+  const paint = (id) => {
     current = id;
     const info = platforms(detectedArch)[id];
     root.dataset.os = id;
@@ -79,7 +75,6 @@
       download.setAttribute("href", `${RELEASES}/${info.asset}`);
       download.setAttribute("aria-label", info.download);
     }
-    if (badge) badge.hidden = !detected;
     const active = tabs.find((tab) => tab.dataset.os === id);
     if (active && indicator) {
       indicator.style.width = `${active.offsetWidth}px`;
@@ -87,16 +82,13 @@
     }
   };
 
-  paint(detectedOs, true);
-  if (detectCopy) {
-    detectCopy.textContent = `Detected ${names[detectedOs]} · ${detectedArch}`;
-  }
+  paint(detectedOs);
 
   for (const tab of tabs) {
-    tab.addEventListener("click", () => paint(tab.dataset.os, tab.dataset.os === detectedOs));
+    tab.addEventListener("click", () => paint(tab.dataset.os));
   }
 
-  window.addEventListener("resize", () => paint(current, current === detectedOs));
+  window.addEventListener("resize", () => paint(current));
 
   if (copy && command) {
     copy.addEventListener("click", async () => {

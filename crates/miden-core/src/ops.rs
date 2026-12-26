@@ -37,6 +37,11 @@ pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Ins
     Ok((install, report, status, launched))
 }
 
+/// Folder of the newest Roblox install, for the open-folder button.
+pub fn latest_root() -> Option<PathBuf> {
+    discover::find_latest().map(|install| install.root)
+}
+
 /// Read only status of the newest install.
 pub fn status_latest() -> Option<(Install, Status)> {
     let install = discover::find_latest()?;

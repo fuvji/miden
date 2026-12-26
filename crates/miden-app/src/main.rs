@@ -14,7 +14,7 @@ mod ui;
 #[cfg(windows)]
 use miden_core::harden::Status;
 #[cfg(windows)]
-use miden_core::model::{human_bytes, Install, Platform};
+use miden_core::model::{human_bytes, Install};
 
 #[cfg(windows)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -33,9 +33,6 @@ pub const WM_APP_DONE: u32 = 0x8000 + 1;
 #[derive(Clone)]
 pub struct Info {
     pub found: bool,
-    pub version: String,
-    pub renderer: String,
-    pub platform: String,
     pub bloat_bytes: u64,
     pub bloat_items: u64,
     pub locked: u32,
@@ -55,9 +52,6 @@ impl Info {
     pub fn missing() -> Info {
         Info {
             found: false,
-            version: String::new(),
-            renderer: "—".to_string(),
-            platform: Platform::current().name().to_string(),
             bloat_bytes: 0,
             bloat_items: 0,
             locked: 0,
@@ -66,12 +60,9 @@ impl Info {
         }
     }
 
-    pub fn from_status(install: &Install, status: &Status) -> Info {
+    pub fn from_status(_install: &Install, status: &Status) -> Info {
         Info {
             found: true,
-            version: install.version.clone(),
-            renderer: status.shader.clone(),
-            platform: install.platform.name().to_string(),
             bloat_bytes: status.bloat_bytes,
             bloat_items: status.bloat_items,
             locked: status.locked,
@@ -100,13 +91,6 @@ impl Info {
         }
     }
 
-    pub fn detail(&self) -> String {
-        if self.found {
-            format!("{} · {} · {}", self.version, self.platform, self.renderer)
-        } else {
-            "Install Roblox Player, then press Launch Roblox.".to_string()
-        }
-    }
 }
 
 #[cfg(windows)]

@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/app.png" width="340" alt="The Miden window: Roblox ready, 0 B bloat left, 7/7 folders locked, Above normal priority, one Launch Roblox button" />
+  <img src="docs/app.png" width="340" alt="The Miden window: a small black card with Roblox ready, 0 B bloat left, 7/7 folders locked, Above normal priority, a Launch Roblox button and a Roblox folder button" />
 </p>
 
 Miden strips Roblox to the metal, keeps one shader set per OS, locks every folder it touches, installs your
@@ -31,7 +31,7 @@ Miden strips Roblox to the metal, keeps one shader set per OS, locks every folde
 - under 500 KB native Windows app, no runtime, no dependencies, zero telemetry
 - Windows, macOS and Linux from one Rust core
 - always optimizes the newest Roblox version it finds
-- always locked and optimized: the app has one button, **Launch Roblox**
+- always locked and optimized: a small window with the status card, **Launch Roblox** and **Roblox folder**
 
 ## What Miden does to Roblox
 
@@ -118,8 +118,9 @@ This installs the `miden` CLI to `~/.local/bin`. Or download a tarball from
 
 ## Use
 
-Windows app: one button, **Launch Roblox**. Opening the app runs any pending optimization by itself, so Roblox stays
-locked and optimized; **Uninstall Miden** sits in the footer.
+Windows app: a small black window with the status card, **Launch Roblox**, **Roblox folder** (opens the newest Roblox
+install folder) and links. Opening the app runs any pending optimization by itself, so Roblox stays locked and
+optimized; **Uninstall Miden** sits in the footer.
 
 `Miden.exe --optimize` strips and locks the newest build. `Miden.exe --restore` unlocks the folders when you want an
 in-place Roblox update. `Miden.exe --uri "roblox-player:..."` optimizes the newest build, then opens the link in Roblox.
