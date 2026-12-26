@@ -69,35 +69,21 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
     fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let target = dir.join("Miden.exe");
     let target_uninstall = dir.join(UNINSTALL_EXE);
+    let target_launch = dir.join(LAUNCH_EXE);
     let src_dir = source_exe.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
     let src_uninstall = [src_dir.join(UNINSTALL_EXE), src_dir.join("uninstall-miden.exe")]
         .into_iter()
         .find(|p| p.is_file())
         .ok_or_else(|| "Uninstall Miden.exe must sit next to Miden.exe".to_string())?;
-
-    let mut report = Report::default();
-
-    if !same_file(source_exe, &target) {
-        win::clear_readonly_tree(&target);
-        fs::copy(source_exe, &target).map_err(|e| format!("cannot copy Miden.exe: {e}"))?;
-        report.step("Installed Miden.exe to Program Files");
-    }
-    if !same_file(&src_uninstall, &target_uninstall) {
-        win::clear_readonly_tree(&target_uninstall);
-        fs::copy(&src_uninstall, &target_uninstall).map_err(|e| format!("cannot copy Uninstall Miden.exe: {e}"))?;
-        report.step("Installed Uninstall Miden.exe to Program Files");
-    }
-
     let src_launch = src_dir.join(LAUNCH_EXE);
     if !src_launch.is_file() {
         return Err("MidenLaunch.exe must sit next to Miden.exe".to_string());
     }
-    let target_launch = dir.join(LAUNCH_EXE);
-    if !same_file(&src_launch, &target_launch) {
-        win::clear_readonly_tree(&target_launch);
-        fs::copy(&src_launch, &target_launch).map_err(|e| format!("cannot copy MidenLaunch.exe: {e}"))?;
-        report.step("Installed MidenLaunch.exe to Program Files");
-    }
+
+    let mut report = Report::default();
+    copy_exe(source_exe, &target, "Miden.exe", &mut report)?;
+    copy_exe(&src_uninstall, &target_uninstall, UNINSTALL_EXE, &mut report)?;
+    copy_exe(&src_launch, &target_launch, LAUNCH_EXE, &mut report)?;
 
     let mut made = 0u32;
     if write_shortcut(&public_desktop().join("Miden.lnk"), &target, &dir, "", "Miden", Some(&target)).is_ok() {
@@ -129,6 +115,16 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
         report.note("Could not register the browser Roblox link handler");
     }
     Ok(report)
+}
+
+fn copy_exe(src: &Path, dst: &Path, label: &str, report: &mut Report) -> Result<(), String> {
+    if same_file(src, dst) {
+        return Ok(());
+    }
+    win::clear_readonly_tree(dst);
+    fs::copy(src, dst).map_err(|e| format!("cannot copy {label}: {e}"))?;
+    report.step(format!("Installed {label} to Program Files"));
+    Ok(())
 }
 
 /// Make MidenLaunch.exe the handler for Roblox URL schemes under

@@ -1,4 +1,9 @@
-<p align="center"><img src="assets/logo.png" width="64" alt="Miden logo" /></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo.png" />
+    <img src="assets/logo-dark.png" width="64" alt="Miden logo" />
+  </picture>
+</p>
 
 # Miden
 
@@ -29,9 +34,10 @@ Every launch runs the same pass on the newest detected install:
 - Studio-only textures and model previews, sky, cloud, sun and lighting textures, test places, dead avatar scripts, editor-only files
 - `WebView2RuntimeInstaller` and installer leftovers
 - older Roblox `version-*` folders next to the newest build
-- Roblox logs, crash dumps and caches (`rbx-storage`, cached setup downloads)
+- Roblox logs and crash dumps
+- Roblox caches (`rbx-storage`, cached setup downloads) once, on the first optimized pass while Roblox is not running
 
-`RobloxCrashHandler.exe` is kept: the player aborts on start when it is missing.
+`RobloxCrashHandler.exe` is kept: the player aborts on start when it is missing. If an older Miden build deleted it, Miden flags the install as needing repair; update or reinstall Roblox Player to restore the file.
 
 **Install**
 

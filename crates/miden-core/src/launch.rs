@@ -47,6 +47,10 @@ pub fn launch_with(install: &Install, extra_args: &[String]) -> Result<LaunchRep
 fn launch_windows(install: &Install, extra_args: &[String]) -> Result<LaunchReport, String> {
     use crate::win;
 
+    // Roblox stops on start when its crash handler is missing.
+    if !install.root.join("RobloxCrashHandler.exe").is_file() {
+        return Err("Roblox is incomplete: RobloxCrashHandler.exe is missing. Update or reinstall Roblox Player, then try again.".to_string());
+    }
     let cwd = install.player.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| install.root.clone());
     let args: Vec<String> = if extra_args.is_empty() { vec!["-app".to_string()] } else { extra_args.to_vec() };
     let child = win::launch_player(&install.player, &cwd, &args)?;

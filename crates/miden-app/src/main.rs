@@ -155,7 +155,7 @@ fn main() {
         console::line(&format!("Miden {}", miden_core::install::VERSION));
         return;
     }
-    if let Some(uri) = find_uri(&args) {
+    if let Some(uri) = miden_core::ops::find_uri(&args) {
         cmd_uri(&uri);
         return;
     }
@@ -176,42 +176,15 @@ fn main() {
     ui::run(Info::gather());
 }
 
-/// Find a `--uri <url>` pair or a bare `roblox-player:` / `roblox:` link.
-#[cfg(windows)]
-fn find_uri(args: &[String]) -> Option<String> {
-    for (i, arg) in args.iter().enumerate() {
-        if arg == "--uri" {
-            return args.get(i + 1).cloned();
-        }
-        let lower = arg.to_ascii_lowercase();
-        if lower.starts_with("roblox-player:") || lower.starts_with("roblox:") {
-            return Some(arg.clone());
-        }
-    }
-    None
-}
-
 /// Open a Roblox link from the browser: optimize the newest install, start
-/// Roblox with the link and lock it to Above Normal priority.
+/// Roblox with the link and lock it to Above Normal priority. Miden.exe runs
+/// elevated (its manifest requires it), so no elevation check is needed here.
 #[cfg(windows)]
 fn cmd_uri(uri: &str) {
-    use miden_core::{ops, win};
+    use miden_core::ops;
 
-    let current = match std::env::current_exe() {
-        Ok(p) => p,
-        Err(error) => {
-            console::attach();
-            console::line(&format!("miden: {error}"));
-            return;
-        }
-    };
-    if !win::is_elevated() {
-        let params = format!("--uri \"{}\"", uri.replace('"', ""));
-        win::shell_execute("runas", &current.to_string_lossy(), Some(&params), current.parent(), 1);
-        return;
-    }
     console::attach();
-    let backup = current.parent().map(ops::backup_dir);
+    let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(ops::backup_dir));
     match ops::launch_latest_with(backup.as_deref(), &[uri.to_string()]) {
         Ok((install, report, _status, launched)) => {
             console::line(&format!("Roblox  {}", install.version));

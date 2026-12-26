@@ -249,14 +249,6 @@ fn clean_content(install: &Install, report: &mut Report) {
 
 fn clean_root_junk(install: &Install, report: &mut Report) {
     let mut batch = Batch::default();
-    for name in rules::ROOT_JUNK_FILES {
-        batch.purge(&install.root.join(name));
-    }
-    if install.platform == Platform::MacOs {
-        for name in rules::ROOT_JUNK_FILES {
-            batch.purge(&install.root.join("MacOS").join(name));
-        }
-    }
     for name in rules::ROOT_JUNK_DIRS {
         batch.purge(&install.root.join(name));
     }
@@ -267,6 +259,11 @@ fn clean_root_junk(install: &Install, report: &mut Report) {
 /// sibling folders that hold a player are touched.
 fn purge_old_versions(install: &Install, report: &mut Report) {
     if install.platform != Platform::Windows || !install.version.starts_with("version-") {
+        return;
+    }
+    // Never delete a folder while any Roblox player process is alive.
+    #[cfg(windows)]
+    if !crate::win::processes_named("RobloxPlayerBeta.exe").is_empty() {
         return;
     }
     let Some(parent) = install.root.parent() else { return };
@@ -440,21 +437,31 @@ fn clean_logs(platform: Platform, report: &mut Report) {
     }
 }
 
-/// Erase Roblox's user-profile caches: downloaded asset storage, cached setup
-/// packages and capture temp files. Roblox rebuilds them on demand.
-fn clean_caches(platform: Platform, report: &mut Report) {
-    let base = match platform {
-        Platform::Windows => std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox")),
-        Platform::MacOs => std::env::var_os("HOME").map(|v| PathBuf::from(v).join("Library").join("Caches").join("Roblox")),
-        Platform::Linux => None,
-    };
-    let Some(base) = base else { return };
+/// Erase Roblox's user-profile caches once: downloaded asset storage, cached
+/// setup packages and capture temp files. Roblox rebuilds them on demand.
+/// Skipped while Roblox is running, and marked done in Miden's state so later
+/// optimize passes never wipe the asset cache again. Uninstall removes the
+/// marker with the rest of Miden's state.
+#[cfg(windows)]
+fn clean_caches_once(report: &mut Report) {
+    use crate::win::{self, RegRoot};
+    if win::reg_get_sz(RegRoot::CurrentUser, crate::tweaks::STATE_KEY, "cache_clean").is_some() {
+        return;
+    }
+    if !win::processes_named("RobloxPlayerBeta.exe").is_empty() {
+        return;
+    }
+    let Some(base) = std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox")) else { return };
     let mut batch = Batch::default();
     for rel in rules::USER_CACHE_PATHS {
         batch.purge(&base.join(rel));
     }
-    batch.report(report, "Erased Roblox caches");
+    batch.report(report, "Erased Roblox caches (one-time cleanup)");
+    win::reg_set_sz(RegRoot::CurrentUser, crate::tweaks::STATE_KEY, "cache_clean", "1");
 }
+
+#[cfg(not(windows))]
+fn clean_caches_once(_report: &mut Report) {}
 
 // ---------- Locking ----------
 
@@ -496,6 +503,11 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
         lock::prepare_modify(&dir);
     }
 
+    // Roblox needs its crash handler to start. Flag installs that lost it.
+    if install.platform == Platform::Windows && !install.root.join("RobloxCrashHandler.exe").is_file() {
+        report.note("RobloxCrashHandler.exe is missing; update or reinstall Roblox Player so it can launch");
+    }
+
     clean_ssl(install, &mut report);
     clean_platform_content(install, &mut report);
     clean_extra_content(install, &mut report);
@@ -508,7 +520,7 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     install_cursors(install, opts.backup_dir, &mut report);
     if opts.clean_logs {
         clean_logs(install.platform, &mut report);
-        clean_caches(install.platform, &mut report);
+        clean_caches_once(&mut report);
     }
     if opts.apply_tweaks {
         #[cfg(windows)]
@@ -595,16 +607,11 @@ pub fn verify(install: &Install) -> Status {
     for name in rules::SKY_BLOAT {
         add(&content.join("sky").join(name), &mut bytes, &mut items);
     }
-    for name in rules::ROOT_JUNK_FILES {
-        add(&install.root.join(name), &mut bytes, &mut items);
-    }
-    if install.platform == Platform::MacOs {
-        for name in rules::ROOT_JUNK_FILES {
-            add(&install.root.join("MacOS").join(name), &mut bytes, &mut items);
-        }
-    }
     for name in rules::ROOT_JUNK_DIRS {
         add(&install.root.join(name), &mut bytes, &mut items);
+    }
+    if install.platform == Platform::Windows && !install.root.join("RobloxCrashHandler.exe").is_file() {
+        items += 1;
     }
 
     // Dead files and test places.
@@ -886,6 +893,22 @@ mod tests {
         optimize(&install, &opts);
         assert!(verify(&install).optimized);
 
+        release_locks(&install);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn missing_crash_handler_is_flagged() {
+        let (base, install) = sandbox("handler");
+        fs::remove_file(install.root.join("RobloxCrashHandler.exe")).unwrap();
+        let mut opts = OptimizeOptions::new(None);
+        opts.apply_tweaks = false;
+        opts.clean_logs = false;
+        let report = optimize(&install, &opts);
+        assert!(report.notes.iter().any(|n| n.contains("RobloxCrashHandler.exe")));
+        let status = verify(&install);
+        assert!(!status.optimized, "a missing crash handler must not look optimized");
+        assert_eq!(status.bloat_items, 1);
         release_locks(&install);
         let _ = fs::remove_dir_all(&base);
     }

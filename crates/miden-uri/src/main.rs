@@ -6,13 +6,30 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 #[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    fn MessageBoxW(hwnd: *mut core::ffi::c_void, text: *const u16, caption: *const u16, utype: u32) -> i32;
+}
+
+/// Show a native error box; this helper has no console in release builds.
+#[cfg(windows)]
+fn alert(text: &str) {
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let body = wide(text);
+    let title = wide("Miden");
+    unsafe {
+        MessageBoxW(std::ptr::null_mut(), body.as_ptr(), title.as_ptr(), 0x10 /* MB_ICONERROR */);
+    }
+}
+
+#[cfg(windows)]
 fn main() {
-    use miden_core::{discover, harden, install, launch, win};
+    use miden_core::{discover, harden, install, launch, ops, win};
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let app = install::install_dir().join("Miden.exe");
 
-    let Some(uri) = find_uri(&args) else {
+    let Some(uri) = ops::find_uri(&args) else {
         // Started by hand: open the Miden window.
         if app.is_file() {
             win::shell_execute("open", &app.to_string_lossy(), None, app.parent(), 1);
@@ -24,36 +41,27 @@ fn main() {
         // No Roblox yet: let the Miden window explain what to do.
         if app.is_file() {
             win::shell_execute("open", &app.to_string_lossy(), None, app.parent(), 1);
+        } else {
+            alert("Roblox Player was not found on this PC. Install Roblox Player, then try again.");
         }
         return;
     };
 
-    if harden::verify(&install).optimized {
-        let _ = launch::launch_with(&install, &[uri]);
-        return;
-    }
-
-    // Needs the optimize pass, which needs administrator rights: hand off.
-    let params = format!("--uri \"{}\"", uri.replace('"', ""));
-    if app.is_file() && win::shell_execute("runas", &app.to_string_lossy(), Some(&params), app.parent(), 1) {
-        return;
-    }
-    // Last resort: start the player with the link directly.
-    let _ = launch::launch_with(&install, &[uri]);
-}
-
-#[cfg(windows)]
-fn find_uri(args: &[String]) -> Option<String> {
-    for (i, arg) in args.iter().enumerate() {
-        if arg == "--uri" {
-            return args.get(i + 1).cloned();
+    let result = if harden::verify(&install).optimized {
+        // Already optimized: start Roblox directly as the normal user.
+        launch::launch_with(&install, &[uri.clone()])
+    } else {
+        // Needs the optimize pass, which needs administrator rights: hand off
+        // to Miden.exe; fall back to a direct start if the handoff fails.
+        let params = ops::uri_params(&uri);
+        if app.is_file() && win::shell_execute("runas", &app.to_string_lossy(), Some(&params), app.parent(), 1) {
+            return;
         }
-        let lower = arg.to_ascii_lowercase();
-        if lower.starts_with("roblox-player:") || lower.starts_with("roblox:") {
-            return Some(arg.clone());
-        }
+        launch::launch_with(&install, &[uri])
+    };
+    if let Err(error) = result {
+        alert(&error);
     }
-    None
 }
 
 #[cfg(not(windows))]

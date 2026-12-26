@@ -1,5 +1,6 @@
 # Draws the Miden logo (a clean rounded M, no background) and writes:
-#   assets/logo.png            transparent 512 px logo for the GUI and README
+#   assets/logo.png            transparent 512 px white logo for the GUI and dark pages
+#   assets/logo-dark.png       transparent 512 px dark logo for light pages (README)
 #   assets/miden.ico           multi-size icon embedded into every exe
 #   docs/favicon.png           browser favicon
 #   docs/apple-touch-icon.png  touch icon
@@ -11,7 +12,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $white = [System.Drawing.Color]::FromArgb(255, 255, 255, 255)
 
-function New-MarkBitmap([int]$size) {
+function New-MarkBitmap([int]$size, $color = $white) {
   $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
@@ -19,7 +20,7 @@ function New-MarkBitmap([int]$size) {
   $g.Clear([System.Drawing.Color]::Transparent)
   $u = [single]($size / 64.0)
   $stroke = [single][Math]::Max(7.5 * $u, 1.9)
-  $pen = New-Object System.Drawing.Pen($white, $stroke)
+  $pen = New-Object System.Drawing.Pen($color, $stroke)
   $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
   $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
   $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
@@ -40,10 +41,13 @@ function Save-Png($bmp, [string]$path) {
   $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
 }
 
-# Transparent logo for the GUI and docs.
+# Transparent logo for the GUI and dark pages, plus a dark one for light pages.
 $logo = New-MarkBitmap 512
 Save-Png $logo (Join-Path $root "assets\logo.png")
 $logo.Dispose()
+$dark = New-MarkBitmap 512 ([System.Drawing.Color]::FromArgb(255, 17, 17, 17))
+Save-Png $dark (Join-Path $root "assets\logo-dark.png")
+$dark.Dispose()
 
 # Icons.
 Save-Png (New-MarkBitmap 64) (Join-Path $root "docs\favicon.png")
@@ -74,4 +78,4 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 }
 foreach ($p in $payloads) { $bw.Write($p) }
 $bw.Close(); $fs.Close()
-Write-Host "wrote assets/logo.png, assets/miden.ico ($((Get-Item $ico).Length) bytes), docs favicons"
+Write-Host "wrote assets/logo.png, assets/logo-dark.png, assets/miden.ico ($((Get-Item $ico).Length) bytes), docs favicons"

@@ -64,6 +64,41 @@ pub fn describe(install: &Install, status: &Status) -> String {
     )
 }
 
+/// Find a `--uri <url>` pair or a bare `roblox-player:` / `roblox:` link in
+/// an argument list.
+pub fn find_uri(args: &[String]) -> Option<String> {
+    for (i, arg) in args.iter().enumerate() {
+        if arg == "--uri" {
+            return args.get(i + 1).cloned();
+        }
+        let lower = arg.to_ascii_lowercase();
+        if lower.starts_with("roblox-player:") || lower.starts_with("roblox:") {
+            return Some(arg.clone());
+        }
+    }
+    None
+}
+
+/// Parameters that hand a link to `Miden.exe --uri`.
+pub fn uri_params(uri: &str) -> String {
+    format!("--uri \"{}\"", uri.replace('"', ""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_links_and_uri_pairs() {
+        let link = "roblox-player:1+launchmode:play".to_string();
+        assert_eq!(find_uri(&[link.clone()]), Some(link.clone()));
+        assert_eq!(find_uri(&["--uri".to_string(), link.clone()]), Some(link.clone()));
+        assert_eq!(find_uri(&["ROBLOX:app".to_string()]), Some("ROBLOX:app".to_string()));
+        assert_eq!(find_uri(&["--optimize".to_string()]), None);
+        assert_eq!(uri_params("roblox:a\"b"), "--uri \"roblox:ab\"");
+    }
+}
+
 /// Human summary of a finished optimize pass.
 pub fn outcome_line(report: &Report, status: &Status) -> String {
     if report.changed && report.removed_items > 0 {
