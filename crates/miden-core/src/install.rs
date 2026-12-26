@@ -407,9 +407,10 @@ mod tests {
         let lnk = dir.join("Miden.lnk");
         write_shortcut(&lnk, &exe, &dir, "--pause", "Miden shortcut", Some(&exe)).unwrap();
         let (target, args, workdir) = read_shortcut(&lnk);
-        assert_eq!(Path::new(&target), exe.as_path());
+        // The shell resolves short 8.3 names, so compare canonical paths.
+        assert_eq!(fs::canonicalize(&target).unwrap(), fs::canonicalize(&exe).unwrap());
         assert_eq!(args, "--pause");
-        assert_eq!(Path::new(&workdir), dir.as_path());
+        assert_eq!(fs::canonicalize(&workdir).unwrap(), fs::canonicalize(&dir).unwrap());
         let bytes = fs::read(&lnk).unwrap();
         assert_eq!(&bytes[0..4], &0x4Cu32.to_le_bytes());
         let _ = fs::remove_dir_all(&dir);
