@@ -933,9 +933,15 @@ mod tests {
         opts.apply_tweaks = false;
         opts.clean_logs = false;
         let report = optimize(&install, &opts);
-        assert!(!old.exists(), "older version folder should be removed");
+        // A live player process makes the purge wait; otherwise old versions go.
+        let player_running = cfg!(windows) && !crate::win::processes_named("RobloxPlayerBeta.exe").is_empty();
+        if player_running {
+            assert!(old.exists(), "a running player keeps old versions in place");
+        } else {
+            assert!(!old.exists(), "older version folder should be removed");
+            assert!(report.steps.iter().any(|s| s.contains("old Roblox version")));
+        }
         assert!(unrelated.join("readme.txt").is_file(), "folders without a player must stay");
-        assert!(report.steps.iter().any(|s| s.contains("old Roblox version")));
 
         release_locks(&install);
         let _ = fs::remove_dir_all(&base);
