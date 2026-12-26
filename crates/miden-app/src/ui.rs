@@ -71,6 +71,7 @@ const C_BTN_DOWN: u32 = 0xFFD4D4D4;
 const LOGICAL_W: f32 = 360.0;
 const LOGICAL_H: f32 = 292.0;
 const TITLE_H: f32 = 40.0;
+const PAD: f32 = 20.0;
 
 #[repr(C)]
 struct WndClassExW {
@@ -469,7 +470,7 @@ impl Layout {
         let s = p.scale;
         let lw = w / s;
         let lh = h / s;
-        let pad = 20.0;
+        let pad = PAD;
         let bx = |x: f32, y: f32, w: f32, h: f32| Box4 { x: x * s, y: y * s, w: w * s, h: h * s };
 
         let site_w = p.measure("Website ↗", Weight::Regular, 11.0) / s + 6.0;
@@ -758,7 +759,7 @@ fn wrap_two(text: &str, max_chars: usize) -> Vec<String> {
 fn draw_contents(p: &Painter, app: &App) {
     let s = p.scale;
     let lh = app.height as f32 / s;
-    let pad = 24.0;
+    let pad = PAD;
     let busy = app.busy.is_some();
     let info = &app.info;
 

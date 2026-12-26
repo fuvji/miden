@@ -934,7 +934,10 @@ mod tests {
         opts.clean_logs = false;
         let report = optimize(&install, &opts);
         // A live player process makes the purge wait; otherwise old versions go.
-        let player_running = cfg!(windows) && !crate::win::processes_named("RobloxPlayerBeta.exe").is_empty();
+        #[cfg(windows)]
+        let player_running = !crate::win::processes_named("RobloxPlayerBeta.exe").is_empty();
+        #[cfg(not(windows))]
+        let player_running = false;
         if player_running {
             assert!(old.exists(), "a running player keeps old versions in place");
         } else {
