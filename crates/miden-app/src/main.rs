@@ -104,7 +104,7 @@ impl Info {
         if self.found {
             format!("{} · {} · {}", self.version, self.platform, self.renderer)
         } else {
-            "Install Roblox Player, then reopen Miden.".to_string()
+            "Install Roblox Player, then press Launch Roblox.".to_string()
         }
     }
 }

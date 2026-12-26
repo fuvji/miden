@@ -659,9 +659,21 @@ fn on_click(app: &mut App, hot: Hot) {
             PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
         },
         Hot::Launch => {
-            if app.busy.is_none() && app.info.found {
-                start_action(app, Action::Launch);
+            if app.busy.is_some() {
+                return;
             }
+            if !app.info.found {
+                // Roblox may have been installed after the window opened.
+                app.info = Info::gather();
+                if !app.info.found {
+                    app.toast = "Roblox Player was not found. Install it, then press Launch Roblox.".to_string();
+                    app.toast_bright = true;
+                    invalidate(app.hwnd);
+                    return;
+                }
+            }
+            app.toast.clear();
+            start_action(app, Action::Launch);
         }
         Hot::Uninstall => start_action(app, Action::Uninstall),
         Hot::Website => {
