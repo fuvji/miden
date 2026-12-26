@@ -94,14 +94,18 @@ fn version_string(key: &str, value: &str) -> Vec<u8> {
     version_block(key, 1, words, &utf16z(value), &[])
 }
 
-fn version_info(description: &str, product: &str, original_name: &str) -> Vec<u8> {
+fn version_info(description: &str, product: &str, original_name: &str, version: &str) -> Vec<u8> {
+    let parts: Vec<u32> = version.split('.').filter_map(|p| p.parse::<u32>().ok()).collect();
+    let part = |i: usize| *parts.get(i).unwrap_or(&0);
+    let ms = ((part(0) & 0xFFFF) << 16) | (part(1) & 0xFFFF);
+    let ls = ((part(2) & 0xFFFF) << 16) | (part(3) & 0xFFFF);
     let fixed_words: [u32; 13] = [
         0xFEEF_04BD, // signature
         0x0001_0000, // struct version
-        0x0001_0000, // file version MS (1.0)
-        0x0000_0000, // file version LS
-        0x0001_0000, // product version MS (1.0)
-        0x0000_0000, // product version LS
+        ms,          // file version MS
+        ls,          // file version LS
+        ms,          // product version MS
+        ls,          // product version LS
         0x0000_003F, // flags mask
         0x0000_0000, // flags
         0x0004_0004, // VOS_NT_WINDOWS32
@@ -117,11 +121,11 @@ fn version_info(description: &str, product: &str, original_name: &str) -> Vec<u8
     let strings = vec![
         version_string("CompanyName", "Miden"),
         version_string("FileDescription", description),
-        version_string("FileVersion", "1.0.0"),
+        version_string("FileVersion", version),
         version_string("InternalName", "Miden"),
         version_string("OriginalFilename", original_name),
         version_string("ProductName", product),
-        version_string("ProductVersion", "1.0.0"),
+        version_string("ProductVersion", version),
     ];
     let table = version_block("040904B0", 1, 0, &[], &strings);
     let string_info = version_block("StringFileInfo", 1, 0, &[], &[table]);
@@ -251,9 +255,10 @@ fn build_windows_resources(root: &Path, description: &str, require_admin: bool, 
     }
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let manifest = manifest_xml(description, require_admin, false).into_bytes();
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "1.0.0".to_string());
 
     let mut resources: Vec<(u32, u32, Vec<u8>)> = vec![
-        (RT_VERSION, 1, version_info(description, "Miden", original_name)),
+        (RT_VERSION, 1, version_info(description, "Miden", original_name, &version)),
         (RT_MANIFEST, 1, manifest),
     ];
 

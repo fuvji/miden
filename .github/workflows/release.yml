@@ -46,8 +46,9 @@ jobs:
           $bin = "target/${{ matrix.target }}/release"
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "$bin/Miden.exe" "dist/Miden.exe"
+          Copy-Item "$bin/MidenLaunch.exe" "dist/MidenLaunch.exe"
           Copy-Item "$bin/uninstall-miden.exe" "dist/Uninstall Miden.exe"
-          Compress-Archive -Path "dist/Miden.exe", "dist/Uninstall Miden.exe" -DestinationPath "dist/${{ matrix.artifact }}.zip" -Force
+          Compress-Archive -Path "dist/Miden.exe", "dist/MidenLaunch.exe", "dist/Uninstall Miden.exe" -DestinationPath "dist/${{ matrix.artifact }}.zip" -Force
 
       - name: Package (Linux)
         if: matrix.os == 'ubuntu-latest'

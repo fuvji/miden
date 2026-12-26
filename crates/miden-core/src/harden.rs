@@ -260,7 +260,51 @@ fn clean_root_junk(install: &Install, report: &mut Report) {
     for name in rules::ROOT_JUNK_DIRS {
         batch.purge(&install.root.join(name));
     }
-    batch.report(report, "Removed crash handler and runtime installer junk");
+    batch.report(report, "Removed runtime installer junk");
+}
+
+/// Delete older Roblox `version-*` folders next to the newest install. Only
+/// sibling folders that hold a player are touched.
+fn purge_old_versions(install: &Install, report: &mut Report) {
+    if install.platform != Platform::Windows || !install.version.starts_with("version-") {
+        return;
+    }
+    let Some(parent) = install.root.parent() else { return };
+    let entries = match fs::read_dir(parent) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    let mut batch = Batch::default();
+    let mut folders = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == install.version || !name.starts_with("version-") || !path.is_dir() {
+            continue;
+        }
+        let player = path.join("RobloxPlayerBeta.exe");
+        if !player.is_file() {
+            continue;
+        }
+        let old = Install {
+            platform: install.platform,
+            version: name,
+            root: path.clone(),
+            res: path.clone(),
+            settings: path.join("ClientSettings"),
+            player,
+            runner: crate::model::Runner::Direct,
+        };
+        release_locks(&old);
+        if batch.purge(&path) {
+            folders += 1;
+        }
+    }
+    if folders > 0 {
+        report.removed_bytes += batch.bytes;
+        report.removed_items += folders;
+        report.step(format!("Removed {folders} old Roblox version folder(s) ({})", human_bytes(batch.bytes)));
+    }
 }
 
 fn clean_dead_files(install: &Install, report: &mut Report) {
@@ -396,6 +440,22 @@ fn clean_logs(platform: Platform, report: &mut Report) {
     }
 }
 
+/// Erase Roblox's user-profile caches: downloaded asset storage, cached setup
+/// packages and capture temp files. Roblox rebuilds them on demand.
+fn clean_caches(platform: Platform, report: &mut Report) {
+    let base = match platform {
+        Platform::Windows => std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox")),
+        Platform::MacOs => std::env::var_os("HOME").map(|v| PathBuf::from(v).join("Library").join("Caches").join("Roblox")),
+        Platform::Linux => None,
+    };
+    let Some(base) = base else { return };
+    let mut batch = Batch::default();
+    for rel in rules::USER_CACHE_PATHS {
+        batch.purge(&base.join(rel));
+    }
+    batch.report(report, "Erased Roblox caches");
+}
+
 // ---------- Locking ----------
 
 /// Lock every folder Miden owns on this install. Returns how many locked.
@@ -443,10 +503,12 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     clean_content(install, &mut report);
     clean_root_junk(install, &mut report);
     clean_dead_files(install, &mut report);
+    purge_old_versions(install, &mut report);
     install_client_settings(install, &mut report);
     install_cursors(install, opts.backup_dir, &mut report);
     if opts.clean_logs {
         clean_logs(install.platform, &mut report);
+        clean_caches(install.platform, &mut report);
     }
     if opts.apply_tweaks {
         #[cfg(windows)]
@@ -750,7 +812,6 @@ mod tests {
         assert!(!install.extra_content().join("texture").exists());
         assert!(!install.extra_content().join("places/AbuseReportingTest.rbxl").exists());
         assert!(install.extra_content().join("places/Maquettes.rbxl").exists());
-        assert!(!install.root.join("RobloxCrashHandler.exe").exists());
         assert!(!install.root.join("WebView2RuntimeInstaller").exists());
         assert!(!install.content().join("textures/StudioSharedUI").exists());
         assert!(!install.content().join("textures/ClassImages.PNG").exists());
@@ -761,7 +822,8 @@ mod tests {
         assert!(!install.content().join("avatar/scripts/humanoid_DEPRECATED_20260101.lua").exists());
         assert!(!install.settings.join("ClientAppSettings.json.bak").exists());
 
-        // Kept.
+        // Kept: the crash handler is required for the player to start.
+        assert!(install.root.join("RobloxCrashHandler.exe").is_file());
         assert!(install.extra_content().join("LuaPackages/keep.lua").exists());
         assert!(install.content().join("textures/ui/health.png").exists());
         assert!(install.content().join("textures/ArrowCursor.png").exists());
@@ -823,6 +885,29 @@ mod tests {
         // The next pass removes it and locks again.
         optimize(&install, &opts);
         assert!(verify(&install).optimized);
+
+        release_locks(&install);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn removes_older_version_folders_only() {
+        let (base, install) = sandbox("oldversions");
+        let old = base.join("version-test0000");
+        fs::create_dir_all(old.join("content")).unwrap();
+        fs::write(old.join("RobloxPlayerBeta.exe"), b"old").unwrap();
+        fs::write(old.join("content/junk.bin"), vec![0u8; 512]).unwrap();
+        let unrelated = base.join("version-notaroblox");
+        fs::create_dir_all(&unrelated).unwrap();
+        fs::write(unrelated.join("readme.txt"), b"keep").unwrap();
+
+        let mut opts = OptimizeOptions::new(None);
+        opts.apply_tweaks = false;
+        opts.clean_logs = false;
+        let report = optimize(&install, &opts);
+        assert!(!old.exists(), "older version folder should be removed");
+        assert!(unrelated.join("readme.txt").is_file(), "folders without a player must stay");
+        assert!(report.steps.iter().any(|s| s.contains("old Roblox version")));
 
         release_locks(&install);
         let _ = fs::remove_dir_all(&base);

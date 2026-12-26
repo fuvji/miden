@@ -124,6 +124,7 @@ const HELP: &str = "Miden - an optimized Roblox launcher, not a bootstrapper
 Usage:
   Miden                 Open the Miden window
   Miden --launch        Optimize, launch Roblox and lock it to Above Normal
+  Miden --uri <url>     Optimize, then open a roblox-player: link in Roblox
   Miden --optimize      Strip bloat, install settings and cursors, lock folders
   Miden --status        Show the newest Roblox install and its state
   Miden --restore       Unlock the folders so Roblox can update again
@@ -154,6 +155,10 @@ fn main() {
         console::line(&format!("Miden {}", miden_core::install::VERSION));
         return;
     }
+    if let Some(uri) = find_uri(&args) {
+        cmd_uri(&uri);
+        return;
+    }
     if has("--install") {
         cmd_install(&args);
         return;
@@ -169,6 +174,66 @@ fn main() {
         return;
     }
     ui::run(Info::gather());
+}
+
+/// Find a `--uri <url>` pair or a bare `roblox-player:` / `roblox:` link.
+#[cfg(windows)]
+fn find_uri(args: &[String]) -> Option<String> {
+    for (i, arg) in args.iter().enumerate() {
+        if arg == "--uri" {
+            return args.get(i + 1).cloned();
+        }
+        let lower = arg.to_ascii_lowercase();
+        if lower.starts_with("roblox-player:") || lower.starts_with("roblox:") {
+            return Some(arg.clone());
+        }
+    }
+    None
+}
+
+/// Open a Roblox link from the browser: optimize the newest install, start
+/// Roblox with the link and lock it to Above Normal priority.
+#[cfg(windows)]
+fn cmd_uri(uri: &str) {
+    use miden_core::{ops, win};
+
+    let current = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(error) => {
+            console::attach();
+            console::line(&format!("miden: {error}"));
+            return;
+        }
+    };
+    if !win::is_elevated() {
+        let params = format!("--uri \"{}\"", uri.replace('"', ""));
+        win::shell_execute("runas", &current.to_string_lossy(), Some(&params), current.parent(), 1);
+        return;
+    }
+    console::attach();
+    let backup = current.parent().map(ops::backup_dir);
+    match ops::launch_latest_with(backup.as_deref(), &[uri.to_string()]) {
+        Ok((install, report, _status, launched)) => {
+            console::line(&format!("Roblox  {}", install.version));
+            for step in &report.steps {
+                console::line(&format!("  + {step}"));
+            }
+            print_launch(&launched);
+        }
+        Err(error) => console::line(&format!("miden: {error}")),
+    }
+}
+
+#[cfg(windows)]
+fn print_launch(launched: &miden_core::launch::LaunchReport) {
+    if launched.priority_set {
+        let pids: Vec<String> = launched.boosted.iter().map(|p| p.to_string()).collect();
+        console::line(&format!("Launched directly (pid {}). Above Normal priority locked on pid {}.", launched.pid.unwrap_or(0), pids.join(", ")));
+    } else if launched.timed_out {
+        console::line(&format!("Launched (pid {}). Priority was not confirmed.", launched.pid.unwrap_or(0)));
+    } else {
+        console::line(&format!("Launched via {}.", launched.method));
+    }
 }
 
 #[cfg(windows)]
@@ -332,14 +397,7 @@ fn cmd_cli(args: &[String]) {
                 for step in &report.steps {
                     console::line(&format!("  + {step}"));
                 }
-                if launched.priority_set {
-                    let pids: Vec<String> = launched.boosted.iter().map(|p| p.to_string()).collect();
-                    console::line(&format!("Launched directly (pid {}). Above Normal priority locked on pid {}.", launched.pid.unwrap_or(0), pids.join(", ")));
-                } else if launched.timed_out {
-                    console::line(&format!("Launched (pid {}). Priority was not confirmed.", launched.pid.unwrap_or(0)));
-                } else {
-                    console::line(&format!("Launched via {}.", launched.method));
-                }
+                print_launch(&launched);
             }
             Err(error) => console::line(&format!("miden: {error}")),
         }

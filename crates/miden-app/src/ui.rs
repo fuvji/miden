@@ -59,8 +59,6 @@ const C_TEXT: u32 = 0xFFF3F3F3;
 const C_TEXT_SOFT: u32 = 0xFFB5B5B5;
 const C_DIM: u32 = 0xFF8A8A8A;
 const C_FAINT: u32 = 0xFF6A6A6A;
-const C_HERO: u32 = 0xFFF5F5F5;
-const C_WORDMARK: u32 = 0xFFE4E4E4;
 const C_CARD: u32 = 0xFF090909;
 const C_CARD_LINE: u32 = 0xFF1D1D1D;
 const C_BADGE_BG: u32 = 0xFF151515;
@@ -182,6 +180,9 @@ extern "system" {
     fn GetStockObject(i: i32) -> Hbrush;
 }
 
+/// The logo mark (transparent PNG) drawn in place of any app title.
+const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo.png");
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -218,6 +219,30 @@ unsafe impl Sync for Fonts {}
 
 static GDIP: OnceLock<Gdiplus> = OnceLock::new();
 static FONTS: OnceLock<Fonts> = OnceLock::new();
+static LOGO: OnceLock<usize> = OnceLock::new();
+
+/// GDI+ bitmap of the embedded logo, created once from the PNG bytes. The
+/// stream stays open for the whole process because the bitmap reads from it;
+/// SHCreateMemStream is resolved at runtime so no import library is needed.
+fn logo_bitmap(gp: &Gdiplus) -> *mut c_void {
+    let cached = *LOGO.get_or_init(|| {
+        let Some(dll) = win::DynLib::load("shlwapi.dll") else { return 0 };
+        let create: Option<unsafe extern "system" fn(*const u8, u32) -> *mut c_void> = unsafe { dll.sym("SHCreateMemStream") };
+        let Some(create) = create else { return 0 };
+        unsafe {
+            let stream = create(LOGO_PNG.as_ptr(), LOGO_PNG.len() as u32);
+            if stream.is_null() {
+                return 0;
+            }
+            let mut bitmap: *mut c_void = ptr::null_mut();
+            if (gp.create_bitmap_from_stream)(stream, &mut bitmap) != 0 || bitmap.is_null() {
+                return 0;
+            }
+            bitmap as usize
+        }
+    });
+    cached as *mut c_void
+}
 
 fn make_family(gp: &Gdiplus, names: &[&str]) -> *mut c_void {
     for name in names {
@@ -375,6 +400,15 @@ impl<'a> Painter<'a> {
             (self.gp.draw_string)(self.g, units.as_ptr(), units.len() as i32, font, &rect, fmt, brush);
             (self.gp.delete_brush)(brush);
             (self.gp.delete_font)(font);
+        }
+    }
+
+    fn image(&self, bitmap: *mut c_void, x: f32, y: f32, w: f32, h: f32) {
+        if bitmap.is_null() {
+            return;
+        }
+        unsafe {
+            (self.gp.draw_image_rect)(self.g, bitmap, x.round() as i32, y.round() as i32, w.round() as i32, h.round() as i32);
         }
     }
 
@@ -733,12 +767,23 @@ fn draw_contents(p: &Painter, app: &App) {
     let busy = app.busy.is_some();
     let info = &app.info;
 
-    // Top bar.
-    p.text("miden", Weight::Light, 13.5, C_WORDMARK, pad * s, 15.0 * s, 140.0 * s, 24.0 * s, Align::Left);
+    let logo = logo_bitmap(p.gp);
+
+    // Top bar: the logo mark stands in for an app title.
+    if logo.is_null() {
+        p.text("Miden", Weight::Light, 13.5, C_TEXT, pad * s, 15.0 * s, 140.0 * s, 24.0 * s, Align::Left);
+    } else {
+        p.image(logo, pad * s - 4.0 * s, 12.0 * s, 28.0 * s, 28.0 * s);
+    }
     draw_window_buttons(p, app);
 
-    // Hero.
-    p.text("miden", Weight::Light, 61.0, C_HERO, 0.0, 66.0 * s, app.width as f32, 82.0 * s, Align::Center);
+    // Hero: the logo mark.
+    if logo.is_null() {
+        p.text("Miden", Weight::Light, 54.0, C_TEXT, 0.0, 62.0 * s, app.width as f32, 82.0 * s, Align::Center);
+    } else {
+        let size = 96.0 * s;
+        p.image(logo, (app.width as f32 - size) / 2.0, 54.0 * s, size, size);
+    }
     p.text("Roblox, stripped to the metal.", Weight::SemiLight, 13.0, C_DIM, 0.0, 150.0 * s, app.width as f32, 20.0 * s, Align::Center);
 
     // Status card.

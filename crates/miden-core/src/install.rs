@@ -12,6 +12,10 @@ pub const APP_NAME: &str = "Miden";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const WEBSITE: &str = "https://fuvji.github.io/miden";
 pub const UNINSTALL_EXE: &str = "Uninstall Miden.exe";
+pub const LAUNCH_EXE: &str = "MidenLaunch.exe";
+/// URL schemes Miden claims so Roblox links from the browser start through Miden.
+pub const URI_SCHEMES: &[&str] = &["roblox-player", "roblox"];
+const STATE_KEY: &str = "Software\\Miden\\State";
 const UNINSTALL_KEY: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Miden";
 
 /// `%ProgramFiles%\Miden`.
@@ -84,6 +88,17 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
         report.step("Installed Uninstall Miden.exe to Program Files");
     }
 
+    let src_launch = src_dir.join(LAUNCH_EXE);
+    if !src_launch.is_file() {
+        return Err("MidenLaunch.exe must sit next to Miden.exe".to_string());
+    }
+    let target_launch = dir.join(LAUNCH_EXE);
+    if !same_file(&src_launch, &target_launch) {
+        win::clear_readonly_tree(&target_launch);
+        fs::copy(&src_launch, &target_launch).map_err(|e| format!("cannot copy MidenLaunch.exe: {e}"))?;
+        report.step("Installed MidenLaunch.exe to Program Files");
+    }
+
     let mut made = 0u32;
     if write_shortcut(&public_desktop().join("Miden.lnk"), &target, &dir, "", "Miden", Some(&target)).is_ok() {
         made += 1;
@@ -107,7 +122,65 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
     } else {
         report.note("Could not register the Apps & Features entry");
     }
+
+    if register_uri_handlers(&dir) {
+        report.step("Set Miden as the default handler for browser Roblox links (roblox-player, roblox)");
+    } else {
+        report.note("Could not register the browser Roblox link handler");
+    }
     Ok(report)
+}
+
+/// Make MidenLaunch.exe the handler for Roblox URL schemes under
+/// `HKCU\Software\Classes`. User keys override Roblox's machine-wide handler
+/// without touching HKLM. The previous command is saved for Uninstall.
+pub fn register_uri_handlers(dir: &Path) -> bool {
+    let mut ok = true;
+    for scheme in URI_SCHEMES {
+        let state_value = format!("protocol_{scheme}");
+        if win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, &state_value).is_none() {
+            let command_key = format!("Software\\Classes\\{scheme}\\shell\\open\\command");
+            let saved = match win::reg_get_sz(RegRoot::CurrentUser, &command_key, "") {
+                Some(cmd) => format!("sz:{cmd}"),
+                None => "absent".to_string(),
+            };
+            win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, &state_value, &saved);
+        }
+        let base = format!("Software\\Classes\\{scheme}");
+        let launch = format!("\"{}\" \"%1\"", dir.join(LAUNCH_EXE).display());
+        let icon = format!("\"{}\",0", dir.join("Miden.exe").display());
+        ok &= win::reg_set_sz(RegRoot::CurrentUser, &base, "", "URL:Roblox Protocol");
+        ok &= win::reg_set_sz(RegRoot::CurrentUser, &base, "URL Protocol", "");
+        ok &= win::reg_set_sz(RegRoot::CurrentUser, &base, "FriendlyAppName", APP_NAME);
+        ok &= win::reg_set_sz(RegRoot::CurrentUser, &format!("{base}\\DefaultIcon"), "", &icon);
+        ok &= win::reg_set_sz(RegRoot::CurrentUser, &format!("{base}\\shell\\open\\command"), "", &launch);
+    }
+    ok
+}
+
+/// Remove Miden's URL scheme keys and put back any handler that was saved
+/// before Miden was installed.
+fn unregister_uri_handlers(report: &mut Report) -> bool {
+    let mut removed = false;
+    for scheme in URI_SCHEMES {
+        let base = format!("Software\\Classes\\{scheme}");
+        let command_key = format!("{base}\\shell\\open\\command");
+        let saved = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, &format!("protocol_{scheme}"));
+        let ours = win::reg_get_sz(RegRoot::CurrentUser, &command_key, "")
+            .map(|cmd| cmd.to_lowercase().contains("midenlaunch"))
+            .unwrap_or(false);
+        if saved.is_some() || ours {
+            win::reg_delete_tree(RegRoot::CurrentUser, &base);
+            if let Some(cmd) = saved.as_deref().and_then(|s| s.strip_prefix("sz:")) {
+                win::reg_set_sz(RegRoot::CurrentUser, &command_key, "", cmd);
+            }
+            removed = true;
+        }
+    }
+    if removed {
+        report.step("Removed Miden's browser Roblox link handler (roblox-player, roblox)");
+    }
+    removed
 }
 
 /// Everything Uninstall Miden removes. Returns what was done.
@@ -125,6 +198,9 @@ pub fn uninstall() -> Report {
         let sub = harden::revert(&install, Some(&backup));
         merge(&mut report, sub);
     }
+
+    // Release the browser link handler before the saved state is deleted.
+    unregister_uri_handlers(&mut report);
 
     // Put the Windows tweaks back and delete the saved state.
     let sub = tweaks::restore(&mut Report::default());

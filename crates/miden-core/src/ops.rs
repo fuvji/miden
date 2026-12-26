@@ -26,8 +26,14 @@ pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status
 
 /// Optimize the newest install, then launch it and lock the game priority.
 pub fn launch_latest(backup: Option<&Path>) -> Result<(Install, Report, Status, LaunchReport), String> {
+    launch_latest_with(backup, &[])
+}
+
+/// Optimize the newest install, then start it with extra arguments (for
+/// example a `roblox-player:` link from the browser) and lock the priority.
+pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Install, Report, Status, LaunchReport), String> {
     let (install, report, status) = optimize_latest(backup)?;
-    let launched = launch::launch(&install)?;
+    let launched = launch::launch_with(&install, args)?;
     Ok((install, report, status, launched))
 }
 

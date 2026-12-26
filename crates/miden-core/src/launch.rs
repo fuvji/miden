@@ -23,25 +23,33 @@ pub struct LaunchReport {
 /// Start Roblox and return once the game process is boosted (or the watch
 /// window ends).
 pub fn launch(install: &Install) -> Result<LaunchReport, String> {
+    launch_with(install, &[])
+}
+
+/// Start Roblox with extra arguments. An empty list starts the app home
+/// (`-app`); a `roblox-player:` link is passed to the player as the only
+/// argument, like Roblox's own protocol handler does.
+pub fn launch_with(install: &Install, extra_args: &[String]) -> Result<LaunchReport, String> {
     if !install.player.is_file() {
         return Err(format!("Roblox player not found at {}", install.player.display()));
     }
     #[cfg(windows)]
     {
-        launch_windows(install)
+        launch_windows(install, extra_args)
     }
     #[cfg(not(windows))]
     {
-        launch_unix(install)
+        launch_unix(install, extra_args)
     }
 }
 
 #[cfg(windows)]
-fn launch_windows(install: &Install) -> Result<LaunchReport, String> {
+fn launch_windows(install: &Install, extra_args: &[String]) -> Result<LaunchReport, String> {
     use crate::win;
 
     let cwd = install.player.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| install.root.clone());
-    let child = win::launch_player(&install.player, &cwd)?;
+    let args: Vec<String> = if extra_args.is_empty() { vec!["-app".to_string()] } else { extra_args.to_vec() };
+    let child = win::launch_player(&install.player, &cwd, &args)?;
     let deadline = Instant::now() + WATCH_TIMEOUT;
     let mut boosted: Vec<u32> = Vec::new();
     let mut priority_set = false;
@@ -93,33 +101,48 @@ fn launch_windows(install: &Install) -> Result<LaunchReport, String> {
 }
 
 #[cfg(not(windows))]
-fn launch_unix(install: &Install) -> Result<LaunchReport, String> {
+fn launch_unix(install: &Install, extra_args: &[String]) -> Result<LaunchReport, String> {
     use crate::model::Runner;
     use crate::unix;
 
+    let target_args: Vec<String> = if extra_args.is_empty() { vec!["-app".to_string()] } else { extra_args.to_vec() };
     // A Windows player binary on Linux (plain Wine prefix) needs Wine to run.
     let direct_exe = install.runner == Runner::Direct
         && install.player.extension().map(|e| e.to_string_lossy().eq_ignore_ascii_case("exe")).unwrap_or(false);
     let (program, args, method): (String, Vec<String>, &str) = if direct_exe {
-        ("wine".to_string(), vec![install.player.to_string_lossy().to_string(), "-app".to_string()], "wine")
+        let mut args = vec![install.player.to_string_lossy().to_string()];
+        args.extend(target_args);
+        ("wine".to_string(), args, "wine")
     } else {
     match install.runner {
-        Runner::Direct => (install.player.to_string_lossy().to_string(), vec!["-app".to_string()], "direct"),
+        Runner::Direct => (install.player.to_string_lossy().to_string(), target_args, "direct"),
         Runner::Custom => {
             let raw = std::env::var("MIDEN_RUNNER").unwrap_or_default();
             let mut parts = raw.split_whitespace().map(|s| s.to_string());
             match parts.next() {
-                Some(first) => (first, parts.collect(), "custom"),
+                Some(first) => {
+                    let mut args: Vec<String> = parts.collect();
+                    args.extend(target_args);
+                    (first, args, "custom")
+                }
                 None => return Err("MIDEN_RUNNER is empty".to_string()),
             }
         }
-        Runner::Vinegar => ("vinegar".to_string(), vec!["player".to_string(), "run".to_string()], "vinegar"),
-        Runner::VinegarFlatpak => (
-            "flatpak".to_string(),
-            vec!["run".to_string(), "org.vinegarhq.Vinegar".to_string(), "player".to_string(), "run".to_string()],
-            "vinegar (flatpak)",
-        ),
-        Runner::Grapejuice => ("grapejuice".to_string(), vec!["player".to_string()], "grapejuice"),
+        Runner::Vinegar => {
+            let mut args: Vec<String> = vec!["player".to_string(), "run".to_string()];
+            args.extend(target_args);
+            ("vinegar".to_string(), args, "vinegar")
+        }
+        Runner::VinegarFlatpak => {
+            let mut args: Vec<String> = ["run", "org.vinegarhq.Vinegar", "player", "run"].iter().map(|s| s.to_string()).collect();
+            args.extend(target_args);
+            ("flatpak".to_string(), args, "vinegar (flatpak)")
+        }
+        Runner::Grapejuice => {
+            let mut args: Vec<String> = vec!["player".to_string()];
+            args.extend(target_args);
+            ("grapejuice".to_string(), args, "grapejuice")
+        }
     }
     };
 

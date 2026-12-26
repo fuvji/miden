@@ -19,7 +19,8 @@ fn main() -> ExitCode {
             println!("miden {VERSION}");
             ExitCode::SUCCESS
         }
-        "launch" | "run" => cmd_launch(),
+        "launch" | "run" => cmd_launch(&args[1..]),
+        other if other.starts_with("roblox-player:") || other.starts_with("roblox:") => cmd_launch(&args),
         "optimize" | "harden" => cmd_optimize(),
         "status" => cmd_status(),
         "restore" | "unlock" => cmd_restore(),
@@ -38,7 +39,7 @@ fn print_help() {
 
 Usage:
   miden                 Optimize the newest Roblox install, then launch it
-  miden launch          Same as above
+  miden launch [link]   Same as above, or open a roblox-player: link in Roblox
   miden optimize        Strip bloat, install settings and cursors, lock folders
   miden status          Show the newest install and its state
   miden restore         Unlock the folders so Roblox can update again
@@ -145,9 +146,14 @@ fn cmd_versions() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn cmd_launch() -> ExitCode {
+fn cmd_launch(extra: &[String]) -> ExitCode {
     let backup = backup_folder();
-    match ops::launch_latest(backup.as_deref()) {
+    let args: Vec<String> = extra
+        .iter()
+        .filter(|a| a.starts_with("roblox-player:") || a.starts_with("roblox:"))
+        .cloned()
+        .collect();
+    match ops::launch_latest_with(backup.as_deref(), &args) {
         Ok((install, report, _status, launched)) => {
             print_install(&install);
             print_report(&report);

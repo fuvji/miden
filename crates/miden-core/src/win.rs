@@ -346,11 +346,29 @@ fn explorer_primary_token() -> Option<Handle> {
     }
 }
 
-/// Start the Roblox player. When Miden runs elevated, the game is started with
+/// Command line for the player: the exe in quotes, flags bare, everything else
+/// (URIs, paths) in quotes.
+pub fn player_command_line(player: &Path, args: &[String]) -> String {
+    let mut line = format!("\"{}\"", player.display());
+    for arg in args {
+        line.push(' ');
+        if arg.starts_with('-') && !arg.contains(' ') {
+            line.push_str(arg);
+        } else {
+            line.push('"');
+            line.push_str(&arg.replace('"', ""));
+            line.push('"');
+        }
+    }
+    line
+}
+
+/// Start the Roblox player with arguments (for example `-app` or a
+/// `roblox-player:` link). When Miden runs elevated, the game is started with
 /// the desktop shell's normal user token so the folder locks stay effective.
-pub fn launch_player(player: &Path, cwd: &Path) -> Result<u32, String> {
+pub fn launch_player(player: &Path, cwd: &Path, args: &[String]) -> Result<u32, String> {
     let app = wide_path(player);
-    let cmd = wide(&format!("\"{}\" -app", player.display()));
+    let cmd = wide(&player_command_line(player, args));
     let dir = wide_path(cwd);
 
     if is_elevated() {
@@ -706,5 +724,20 @@ impl DynLib {
             return None;
         }
         Some(std::mem::transmute_copy::<*const c_void, T>(&addr))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_line_quotes_uris_and_keeps_flags_bare() {
+        let exe = Path::new("C:\\Program Files\\Roblox\\RobloxPlayerBeta.exe");
+        let line = player_command_line(exe, &["-app".to_string()]);
+        assert_eq!(line, "\"C:\\Program Files\\Roblox\\RobloxPlayerBeta.exe\" -app");
+        let uri = "roblox-player:1+launchmode:play+gameinfo:abc".to_string();
+        let line = player_command_line(exe, &[uri.clone()]);
+        assert_eq!(line, format!("\"{}\" \"{}\"", exe.display(), uri));
     }
 }

@@ -96,11 +96,26 @@ pub const SKY_BLOAT: &[&str] = &[
     "noisefb.dds",
 ];
 
-/// Root files that only upload crash reports or reinstall runtimes.
-pub const ROOT_JUNK_FILES: &[&str] = &["RobloxCrashHandler.exe"];
+/// Root files that are junk. `RobloxCrashHandler.exe` must stay: without it
+/// the player stops on start with "Failed to initialize crash reporter".
+pub const ROOT_JUNK_FILES: &[&str] = &[];
 
 /// Root folders that only hold an installer for a runtime Windows already has.
 pub const ROOT_JUNK_DIRS: &[&str] = &["WebView2RuntimeInstaller"];
+
+/// Roblox caches in the user profile that only cost disk space: the asset
+/// storage folder, setup downloads, capture temp and old patch backups.
+pub const USER_CACHE_PATHS: &[&str] = &[
+    "rbx-storage",
+    "rbx-storage.db",
+    "rbx-storage.db-shm",
+    "rbx-storage.db-wal",
+    "rbx-storage-sc",
+    "rbx-storage.id",
+    "tmp-capture-storage",
+    "OTAPatchBackups",
+    "Downloads/roblox-player",
+];
 
 /// `ExtraContent` texture folders removed on request.
 pub const EXTRA_TEXTURE_DIRS: &[&str] = &["texture", "textures"];

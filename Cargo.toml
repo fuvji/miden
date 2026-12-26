@@ -5,10 +5,11 @@ members = [
   "crates/miden-cli",
   "crates/miden-app",
   "crates/miden-uninstall",
+  "crates/miden-uri",
 ]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/fuvji/Miden"
