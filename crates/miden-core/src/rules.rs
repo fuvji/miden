@@ -120,8 +120,8 @@ pub const EXTRA_TEXTURE_DIRS: &[&str] = &["texture", "textures"];
 /// ExtraContent folder scanned for dead or test places.
 pub const EXTRA_PLACES_DIR: &str = "places";
 
-/// ExtraContent folder scanned for deprecated scripts and models.
-pub const AVATAR_SCRIPTS_DIR: &str = "content/avatar/scripts";
+/// Content tree scanned for files with the deprecated marker.
+pub const CONTENT_DIR: &str = "content";
 
 /// Files with this marker in the name are dead weight kept by Roblox.
 pub const JUNK_NAME_MARKERS: &[&str] = &["_DEPRECATED_"];

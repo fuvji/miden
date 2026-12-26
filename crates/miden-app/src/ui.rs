@@ -6,7 +6,7 @@
 use crate::gdiplus::{Gdiplus, RectF, PIXEL_FORMAT_32BPP_PARGB};
 use crate::{console, Action, Info, Outcome, WM_APP_DONE};
 use miden_core::model::human_bytes;
-use miden_core::{harden, install, ops, win};
+use miden_core::{install, ops, win};
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::OnceLock;
@@ -69,9 +69,9 @@ const C_BTN: u32 = 0xFFF2F2F2;
 const C_BTN_HOVER: u32 = 0xFFFFFFFF;
 const C_BTN_DOWN: u32 = 0xFFD4D4D4;
 
-const LOGICAL_W: f32 = 468.0;
-const LOGICAL_H: f32 = 578.0;
-const TITLE_H: f32 = 54.0;
+const LOGICAL_W: f32 = 424.0;
+const LOGICAL_H: f32 = 448.0;
+const TITLE_H: f32 = 46.0;
 
 #[repr(C)]
 struct WndClassExW {
@@ -433,8 +433,6 @@ enum Hot {
     Minimize,
     Close,
     Launch,
-    Optimize,
-    Unlock,
     Uninstall,
     Website,
     GitHub,
@@ -460,8 +458,6 @@ struct Layout {
     min: Box4,
     close: Box4,
     launch: Box4,
-    optimize: Box4,
-    unlock: Box4,
     uninstall: Box4,
     website: Box4,
     github: Box4,
@@ -472,23 +468,21 @@ impl Layout {
         let s = p.scale;
         let lw = w / s;
         let lh = h / s;
-        let pad = 26.0;
+        let pad = 24.0;
         let bx = |x: f32, y: f32, w: f32, h: f32| Box4 { x: x * s, y: y * s, w: w * s, h: h * s };
 
         let site_w = p.measure("Website ↗", Weight::Regular, 11.5) / s + 6.0;
         let gh_w = p.measure("GitHub ↗", Weight::Regular, 11.5) / s + 6.0;
         let un_w = p.measure("Uninstall Miden", Weight::Regular, 11.5) / s + 8.0;
-        let bottom_y = lh - 44.0;
+        let bottom_y = lh - 38.0;
         let website_x = lw - pad - site_w;
-        let github_x = website_x - 22.0 - gh_w;
+        let github_x = website_x - 20.0 - gh_w;
 
         Self {
-            card: bx(pad, 190.0, lw - pad * 2.0, 112.0),
-            min: bx(lw - 88.0, 10.0, 34.0, 34.0),
-            close: bx(lw - 50.0, 10.0, 34.0, 34.0),
-            launch: bx(pad, 320.0, lw - pad * 2.0, 54.0),
-            optimize: bx(pad, 386.0, (lw - pad * 2.0 - 10.0) / 2.0, 40.0),
-            unlock: bx(pad + (lw - pad * 2.0 + 10.0) / 2.0, 386.0, (lw - pad * 2.0 - 10.0) / 2.0, 40.0),
+            card: bx(pad, 172.0, lw - pad * 2.0, 102.0),
+            min: bx(lw - 88.0, 6.0, 34.0, 34.0),
+            close: bx(lw - 50.0, 6.0, 34.0, 34.0),
+            launch: bx(pad, 286.0, lw - pad * 2.0, 52.0),
             uninstall: bx(pad - 4.0, bottom_y - 4.0, un_w, 26.0),
             website: bx(website_x - 4.0, bottom_y - 4.0, site_w + 4.0, 26.0),
             github: bx(github_x - 4.0, bottom_y - 4.0, gh_w + 4.0, 26.0),
@@ -504,12 +498,6 @@ impl Layout {
         }
         if self.launch.contains(x, y) {
             return Hot::Launch;
-        }
-        if self.optimize.contains(x, y) {
-            return Hot::Optimize;
-        }
-        if self.unlock.contains(x, y) {
-            return Hot::Unlock;
         }
         if self.uninstall.contains(x, y) {
             return Hot::Uninstall;
@@ -594,7 +582,6 @@ fn start_action(app: &mut App, action: Action) {
     app.busy = Some(match action {
         Action::Launch => "Launching Roblox…",
         Action::Optimize => "Optimizing…",
-        Action::Restore => "Unlocking folders…",
         Action::Uninstall => "Uninstalling…",
     });
     app.toast.clear();
@@ -620,14 +607,6 @@ fn start_action(app: &mut App, action: Action) {
             },
             Action::Optimize => match ops::optimize_latest(backup.as_deref()) {
                 Ok((install, report, status)) => Outcome { info: Info::from_status(&install, &status), toast: ops::outcome_line(&report, &status), bright: false, exit: false },
-                Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false },
-            },
-            Action::Restore => match ops::restore_latest() {
-                Ok((install, report)) => {
-                    let status = harden::verify(&install);
-                    let toast = if report.changed { "Unlocked. Roblox can update again; the next launch re-applies everything.".to_string() } else { "Folders are already unlocked.".to_string() };
-                    Outcome { info: Info::from_status(&install, &status), toast, bright: false, exit: false }
-                }
                 Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false },
             },
             Action::Uninstall => {
@@ -684,8 +663,6 @@ fn on_click(app: &mut App, hot: Hot) {
                 start_action(app, Action::Launch);
             }
         }
-        Hot::Optimize => start_action(app, Action::Optimize),
-        Hot::Unlock => start_action(app, Action::Restore),
         Hot::Uninstall => start_action(app, Action::Uninstall),
         Hot::Website => {
             win::shell_execute("open", install::WEBSITE, None, None, 1);
@@ -720,24 +697,6 @@ fn draw_window_buttons(p: &Painter, app: &App) {
     }
 }
 
-fn draw_ghost(p: &Painter, app: &App, b: Box4, label: &str, hot: Hot, busy: bool) {
-    let r = b.h / 2.0;
-    let (fill, line, text_color) = if busy {
-        (0u32, 0xFF181818u32, 0xFF4E4E4Eu32)
-    } else if app.mouse_down && app.pressed == hot {
-        (0xFF171717, 0xFF3C3C3C, 0xFFF2F2F2)
-    } else if app.hot == hot {
-        (0xFF0F0F0F, 0xFF383838, 0xFFF2F2F2)
-    } else {
-        (0u32, 0xFF252525, 0xFFC6C6C6)
-    };
-    if fill != 0 {
-        p.fill_round(b.x, b.y, b.w, b.h, r, fill);
-    }
-    p.stroke_round(b.x, b.y, b.w, b.h, r, line, 1.0);
-    p.text(label, Weight::Regular, 12.5, text_color, b.x, b.y, b.w, b.h, Align::Center);
-}
-
 fn wrap_two(text: &str, max_chars: usize) -> Vec<String> {
     if text.chars().count() <= max_chars {
         return vec![text.to_string()];
@@ -763,7 +722,7 @@ fn wrap_two(text: &str, max_chars: usize) -> Vec<String> {
 fn draw_contents(p: &Painter, app: &App) {
     let s = p.scale;
     let lh = app.height as f32 / s;
-    let pad = 26.0;
+    let pad = 24.0;
     let busy = app.busy.is_some();
     let info = &app.info;
 
@@ -771,20 +730,20 @@ fn draw_contents(p: &Painter, app: &App) {
 
     // Top bar: the logo mark stands in for an app title.
     if logo.is_null() {
-        p.text("Miden", Weight::Light, 13.5, C_TEXT, pad * s, 15.0 * s, 140.0 * s, 24.0 * s, Align::Left);
+        p.text("Miden", Weight::Light, 13.5, C_TEXT, pad * s, 11.0 * s, 140.0 * s, 24.0 * s, Align::Left);
     } else {
-        p.image(logo, pad * s - 4.0 * s, 12.0 * s, 28.0 * s, 28.0 * s);
+        p.image(logo, pad * s - 4.5 * s, 8.0 * s, 30.0 * s, 30.0 * s);
     }
     draw_window_buttons(p, app);
 
     // Hero: the logo mark.
     if logo.is_null() {
-        p.text("Miden", Weight::Light, 54.0, C_TEXT, 0.0, 62.0 * s, app.width as f32, 82.0 * s, Align::Center);
+        p.text("Miden", Weight::Light, 46.0, C_TEXT, 0.0, 58.0 * s, app.width as f32, 70.0 * s, Align::Center);
     } else {
-        let size = 96.0 * s;
-        p.image(logo, (app.width as f32 - size) / 2.0, 54.0 * s, size, size);
+        let size = 92.0 * s;
+        p.image(logo, (app.width as f32 - size) / 2.0, 50.0 * s, size, size);
     }
-    p.text("Roblox, stripped to the metal.", Weight::SemiLight, 13.0, C_DIM, 0.0, 150.0 * s, app.width as f32, 20.0 * s, Align::Center);
+    p.text("Roblox, stripped to the metal.", Weight::SemiLight, 12.5, C_DIM, 0.0, 140.0 * s, app.width as f32, 18.0 * s, Align::Center);
 
     // Status card.
     let c = app.layout.card;
@@ -797,24 +756,24 @@ fn draw_contents(p: &Painter, app: &App) {
     } else {
         0xFF9A9A9A
     };
-    p.circle(c.x + 24.0 * s, c.y + 28.0 * s, 3.5 * s, dot_color);
-    p.text(info.title(), Weight::SemiLight, 13.5, if info.found { C_TEXT } else { C_TEXT_SOFT }, c.x + 36.0 * s, c.y + 15.0 * s, c.w - 150.0 * s, 26.0 * s, Align::Left);
+    p.circle(c.x + 22.0 * s, c.y + 25.0 * s, 3.2 * s, dot_color);
+    p.text(info.title(), Weight::SemiLight, 13.0, if info.found { C_TEXT } else { C_TEXT_SOFT }, c.x + 34.0 * s, c.y + 12.0 * s, c.w - 140.0 * s, 26.0 * s, Align::Left);
 
     // Badge.
     let badge = info.badge();
     let badge_w = p.measure(badge, Weight::Light, 9.0) + 14.0 * s;
     let badge_h = 20.0 * s;
-    let badge_x = c.x + c.w - 18.0 * s - badge_w;
-    let badge_y = c.y + 17.0 * s;
+    let badge_x = c.x + c.w - 16.0 * s - badge_w;
+    let badge_y = c.y + 14.0 * s;
     p.fill_round(badge_x, badge_y, badge_w, badge_h, 10.0 * s, C_BADGE_BG);
     p.stroke_round(badge_x, badge_y, badge_w, badge_h, 10.0 * s, C_BADGE_LINE, 1.0);
     p.text(badge, Weight::Light, 9.0, C_BADGE_TEXT, badge_x, badge_y, badge_w, badge_h, Align::Center);
 
     // Detail line.
-    p.text(&info.detail(), Weight::Regular, 11.0, C_FAINT, c.x + 20.0 * s, c.y + 41.0 * s, c.w - 40.0 * s, 18.0 * s, Align::Left);
+    p.text(&info.detail(), Weight::Regular, 10.5, C_FAINT, c.x + 18.0 * s, c.y + 36.0 * s, c.w - 36.0 * s, 16.0 * s, Align::Left);
 
     // Stats.
-    let col_x = [c.x + 20.0 * s, c.x + 148.0 * s, c.x + 276.0 * s];
+    let col_x = [c.x + 20.0 * s, c.x + 140.0 * s, c.x + 260.0 * s];
     let labels = ["BLOAT LEFT", "FOLDERS LOCKED", "PRIORITY"];
     let v1 = if !info.found {
         "—".to_string()
@@ -827,8 +786,8 @@ fn draw_contents(p: &Painter, app: &App) {
     let v3 = "Above normal".to_string();
     let values = [v1, v2, v3];
     for i in 0..3 {
-        p.text(labels[i], Weight::Light, 9.0, C_FAINT, col_x[i], c.y + 66.0 * s, 122.0 * s, 14.0 * s, Align::Left);
-        p.text(&values[i], Weight::SemiLight, 13.0, C_VALUE, col_x[i], c.y + 82.0 * s, 122.0 * s, 20.0 * s, Align::Left);
+        p.text(labels[i], Weight::Light, 8.5, C_FAINT, col_x[i], c.y + 58.0 * s, 114.0 * s, 12.0 * s, Align::Left);
+        p.text(&values[i], Weight::SemiLight, 12.5, C_VALUE, col_x[i], c.y + 72.0 * s, 114.0 * s, 18.0 * s, Align::Left);
     }
 
     // Launch button.
@@ -848,24 +807,20 @@ fn draw_contents(p: &Painter, app: &App) {
     if line != 0 {
         p.stroke_round(b.x, b.y, b.w, b.h, b.h / 2.0, line, 1.0);
     }
-    p.text(label, Weight::SemiLight, 15.0, label_color, b.x, b.y, b.w, b.h, Align::Center);
-
-    // Secondary buttons.
-    draw_ghost(p, app, app.layout.optimize, "Re-optimize", Hot::Optimize, busy);
-    draw_ghost(p, app, app.layout.unlock, "Unlock folders", Hot::Unlock, busy);
+    p.text(label, Weight::SemiLight, 14.5, label_color, b.x, b.y, b.w, b.h, Align::Center);
 
     // Toast.
     if !app.toast.is_empty() {
         let color = if app.toast_bright { 0xFFE2E2E2 } else { 0xFF858585 };
-        let lines = wrap_two(&app.toast, 58);
-        let ty = 440.0 * s;
+        let lines = wrap_two(&app.toast, 60);
+        let ty = 348.0 * s;
         for (i, line) in lines.iter().take(2).enumerate() {
-            p.text(line, Weight::Regular, 11.5, color, 34.0 * s, ty + i as f32 * 15.5 * s, app.width as f32 - 68.0 * s, 16.0 * s, Align::Center);
+            p.text(line, Weight::Regular, 11.0, color, 30.0 * s, ty + i as f32 * 15.0 * s, app.width as f32 - 60.0 * s, 15.0 * s, Align::Center);
         }
     }
 
     // Bottom bar.
-    let bottom_y = (lh - 44.0) * s;
+    let bottom_y = (lh - 38.0) * s;
     let bottom_text = |hot: bool| if hot { 0xFFEDEDED } else { 0xFF737373 };
     let u = app.layout.uninstall;
     p.text("Uninstall Miden", Weight::Regular, 11.5, bottom_text(app.hot == Hot::Uninstall), pad * s, bottom_y, u.w, 18.0 * s, Align::Left);
@@ -1183,6 +1138,11 @@ pub fn run(info: Info) {
         ShowWindow(hwnd, SW_SHOW);
         UpdateWindow(hwnd);
         SetForegroundWindow(hwnd);
+    }
+    // There is no Optimize button: the window keeps Roblox locked and
+    // optimized by itself, starting with any pending pass right now.
+    if app.info.found && !app.info.optimized {
+        start_action(&mut app, Action::Optimize);
     }
 
     let mut msg: Msg = unsafe { std::mem::zeroed() };

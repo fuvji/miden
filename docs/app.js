@@ -24,7 +24,7 @@
   const platforms = (arch) => ({
     windows: {
       title: "Windows",
-      meta: "Windows 10/11 · x64 · app + CLI",
+      meta: "Windows 10/11 · x64 · app",
       download: "Download for Windows",
       asset: "miden-windows-x64.zip",
       command: `irm ${RAW}/installer/install.ps1 | iex`,
@@ -122,7 +122,7 @@
       },
       { rootMargin: "0px 0px -8% 0px" },
     );
-    for (const element of document.querySelectorAll(".card, .steps li, .included li, .faq-list details")) {
+    for (const element of document.querySelectorAll(".shot, .chips li, .card, .steps li, .included li, .faq-list details")) {
       element.classList.add("reveal");
       reveal.observe(element);
     }

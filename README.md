@@ -1,13 +1,27 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo.png" />
-    <img src="assets/logo-dark.png" width="64" alt="Miden logo" />
+    <img src="assets/logo-dark.png" width="80" alt="Miden logo" />
   </picture>
 </p>
 
-# Miden
+<h1 align="center">Miden</h1>
 
-**An optimized Roblox launcher, not a bootstrapper.**
+<p align="center">
+  <strong>An optimized Roblox launcher, not a bootstrapper.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/fuvji/Miden/releases/latest"><img src="https://img.shields.io/github/v/release/fuvji/Miden?style=flat-square&labelColor=000000&color=1f1f1f" alt="Latest release" /></a>
+  <a href="https://fuvji.github.io/miden"><img src="https://img.shields.io/badge/website-fuvji.github.io%2Fmiden-1f1f1f?style=flat-square&labelColor=000000" alt="Website" /></a>
+  <a href="https://github.com/fuvji/Miden/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/fuvji/Miden/release.yml?style=flat-square&labelColor=000000&color=1f1f1f" alt="Release build" /></a>
+  <img src="https://img.shields.io/badge/size-under%20500%20KB-1f1f1f?style=flat-square&labelColor=000000" alt="Under 500 KB" />
+  <img src="https://img.shields.io/badge/telemetry-zero-1f1f1f?style=flat-square&labelColor=000000" alt="Zero telemetry" />
+</p>
+
+<p align="center">
+  <img src="docs/app.png" width="340" alt="The Miden window: Roblox ready, 0 B bloat left, 7/7 folders locked, Above normal priority, one Launch Roblox button" />
+</p>
 
 Miden strips Roblox to the metal, keeps one shader set per OS, locks every folder it touches, installs your
 `ClientSettings` and custom `Cursors`, and launches the player directly at Above Normal priority.
@@ -16,7 +30,8 @@ Miden strips Roblox to the metal, keeps one shader set per OS, locks every folde
 
 - under 500 KB native Windows app, no runtime, no dependencies, zero telemetry
 - Windows, macOS and Linux from one Rust core
-- Always optimizes the newest Roblox version it finds
+- always optimizes the newest Roblox version it finds
+- always locked and optimized: the app has one button, **Launch Roblox**
 
 ## What Miden does to Roblox
 
@@ -31,7 +46,8 @@ Every launch runs the same pass on the newest detected install:
   - Windows: D3D11 (`shaders_d3d11.pack`)
   - Linux: Vulkan (`shaders_vulkan*`, D3D11 fallback via DXVK)
   - macOS: Metal (`shaders_metal*`, Vulkan fallback, last resort one pack)
-- Studio-only textures and model previews, sky, cloud, sun and lighting textures, test places, dead avatar scripts, editor-only files
+- Studio-only textures and model previews, sky, cloud, sun and lighting textures, test places, editor-only files
+- files marked `_DEPRECATED_` anywhere under `content/`
 - `WebView2RuntimeInstaller` and installer leftovers
 - older Roblox `version-*` folders next to the newest build
 - Roblox logs and crash dumps
@@ -102,9 +118,11 @@ This installs the `miden` CLI to `~/.local/bin`. Or download a tarball from
 
 ## Use
 
-Windows app: **Launch Roblox**, **Re-optimize**, **Unlock folders**, **Uninstall Miden**.
+Windows app: one button, **Launch Roblox**. Opening the app runs any pending optimization by itself, so Roblox stays
+locked and optimized; **Uninstall Miden** sits in the footer.
 
-`Miden.exe --uri "roblox-player:..."` optimizes the newest build, then opens the link in Roblox.
+`Miden.exe --optimize` strips and locks the newest build. `Miden.exe --restore` unlocks the folders when you want an
+in-place Roblox update. `Miden.exe --uri "roblox-player:..."` optimizes the newest build, then opens the link in Roblox.
 
 Command line (Linux and macOS; Windows flags on `Miden.exe`):
 
@@ -160,7 +178,7 @@ Cross checks: `cargo check --workspace --target x86_64-unknown-linux-gnu` and `-
 
 - `ClientSettings/ClientAppSettings.json` — embedded into Miden and written to Roblox
 - `Cursors/` — embedded into Miden and written to `content/textures/Cursors`
-- `tools/make-icon.ps1` — regenerates `assets/logo.png`, `assets/miden.ico` and the site favicons
+- `tools/make-icon.ps1` — regenerates `assets/logo.png`, `assets/logo-dark.png`, `assets/miden.ico`, the site favicons and `docs/og.png`
 
 ## Layout
 
@@ -171,13 +189,13 @@ crates/miden-uninstall  Uninstall Miden
 crates/miden-uri      MidenLaunch, the browser Roblox link helper
 crates/miden-cli      miden CLI for Linux and macOS
 rsrc/                 build-time icon and manifest resource writer
-docs/                 website (GitHub Pages)
+docs/                 website (GitHub Pages) with app preview, social card and icons
 installer/            install.ps1 and install.sh
 .github/workflows/    tagged release builds
 ```
 
 ## Notes
 
-- Roblox updates arrive as new `version-*` folders. Miden picks the newest one, optimizes it and deletes the older folders on the next launch. Use **Unlock folders** when you want an in-place update.
+- Roblox updates arrive as new `version-*` folders. Miden picks the newest one, optimizes it and deletes the older folders on the next launch. There is no Unlock button: run `Miden.exe --restore` (or `miden restore`) when you want an in-place update, and the next launch locks the new build again.
 - `RobloxCrashHandler.exe` stays in the version folder: Roblox needs it to start.
 - Not affiliated with Roblox Corporation.

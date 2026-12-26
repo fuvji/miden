@@ -10,6 +10,18 @@
     />
     <meta name="theme-color" content="#000000" />
     <link rel="canonical" href="https://fuvji.github.io/miden/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Miden" />
+    <meta property="og:title" content="Miden — an optimized Roblox launcher, not a bootstrapper" />
+    <meta property="og:description" content="Roblox, stripped to the metal. One shader set per OS, locked folders, Above Normal priority. Rust, under 500 KB, zero telemetry." />
+    <meta property="og:url" content="https://fuvji.github.io/miden/" />
+    <meta property="og:image" content="https://fuvji.github.io/miden/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Miden — an optimized Roblox launcher" />
+    <meta name="twitter:description" content="Roblox, stripped to the metal. One shader set per OS, locked folders, Above Normal priority. Under 500 KB." />
+    <meta name="twitter:image" content="https://fuvji.github.io/miden/og.png" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="./favicon.png" type="image/png" sizes="64x64" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
@@ -41,6 +53,7 @@
 
     <main id="main">
       <section class="hero" aria-labelledby="hero-title">
+        <img class="hero-mark" src="./logo.svg" width="64" height="64" alt="" />
         <p class="eyebrow"><span class="dot" aria-hidden="true"></span> <span data-detect>Detecting your system…</span></p>
         <h1 id="hero-title">Get started with<br /><span class="gradient">miden.</span></h1>
         <p class="lede">
@@ -92,6 +105,23 @@
         </p>
       </section>
 
+      <section class="showcase" aria-label="Miden app preview">
+        <div class="shot">
+          <img
+            src="./app.png"
+            width="424"
+            height="448"
+            alt="The Miden window: Roblox ready, 0 B bloat left, 7/7 folders locked, Above normal priority, and one Launch Roblox button"
+          />
+        </div>
+        <ul class="chips" aria-label="Highlights">
+          <li><strong>Under 500 KB</strong> native app</li>
+          <li><strong>1</strong> shader pack per OS</li>
+          <li><strong>7</strong> locked folders</li>
+          <li><strong>1</strong> button to play</li>
+        </ul>
+      </section>
+
       <section class="section" id="features" aria-labelledby="features-title">
         <div class="section-head">
           <p class="kicker">Everything included</p>
@@ -104,7 +134,7 @@
               <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M6.5 7l.8 11.6A1.6 1.6 0 0 0 8.9 20h6.2a1.6 1.6 0 0 0 1.6-1.4L17.5 7M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
             </span>
             <h3>Stripped to the metal</h3>
-            <p>Erases the ssl folder, PlatformContent\pc, ExtraContent textures, Studio-only assets, sky and cloud lighting packs, old Roblox versions, installers and logs. Caches are cleaned once on the first pass.</p>
+            <p>Erases the ssl folder, PlatformContent\pc, ExtraContent textures, Studio-only assets, sky and cloud lighting packs, deprecated files anywhere in content, old Roblox versions, installers and logs. Caches are cleaned once on the first pass.</p>
           </article>
 
           <article class="card">
@@ -119,8 +149,8 @@
             <span class="icon" aria-hidden="true">
               <svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14.5v1.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
             </span>
-            <h3>Folders that stay locked</h3>
-            <p>ExtraContent, PlatformContent, shaders, content, Cursors, ssl and ClientSettings get a protected DACL and read-only files, so Roblox updates cannot put bloat back.</p>
+            <h3>Locked and optimized, always</h3>
+            <p>ExtraContent, PlatformContent, shaders, content, Cursors, ssl and ClientSettings get a protected DACL and read-only files, so Roblox updates cannot put bloat back. No Unlock or Re-optimize buttons: the app keeps it that way.</p>
           </article>
 
           <article class="card">
@@ -172,7 +202,7 @@
             <span class="step-no">02</span>
             <div>
               <h3>Strip &amp; lock</h3>
-              <p>Deletes bloat, keeps the right shaders, installs ClientSettings and Cursors, then locks seven folders with a protected ACL and read-only attributes.</p>
+              <p>Deletes bloat and deprecated files, keeps the right shaders, installs ClientSettings and Cursors, then locks seven folders with a protected ACL and read-only attributes.</p>
             </div>
           </li>
           <li>
@@ -193,6 +223,7 @@
         <ul class="included">
           <li><span aria-hidden="true">✓</span> ssl and PlatformContent\pc erased</li>
           <li><span aria-hidden="true">✓</span> ExtraContent textures and Studio assets removed</li>
+          <li><span aria-hidden="true">✓</span> Deprecated files erased across all of content</li>
           <li><span aria-hidden="true">✓</span> D3D11, Vulkan or Metal shader filter per OS</li>
           <li><span aria-hidden="true">✓</span> ClientSettings and custom Cursors applied</li>
           <li><span aria-hidden="true">✓</span> Protected ACL and read-only lock on 7 folders</li>
@@ -201,6 +232,7 @@
           <li><span aria-hidden="true">✓</span> Browser Roblox links start through Miden on Windows</li>
           <li><span aria-hidden="true">✓</span> Old Roblox versions removed on every pass</li>
           <li><span aria-hidden="true">✓</span> Logs, installer junk and one-time cache clean</li>
+          <li><span aria-hidden="true">✓</span> Always locked and optimized, one button in the app</li>
         </ul>
       </section>
 
@@ -224,7 +256,11 @@
           </details>
           <details>
             <summary>What happens when Roblox updates?</summary>
-            <p>Roblox installs each update into a new <code>version-*</code> folder. Miden always picks the newest folder and strips and locks it on the next launch; older <code>version-*</code> folders are removed. Folders Miden owns are protected, so in-place writes cannot restore removed files. Press Unlock folders when you want Roblox to update a build in place.</p>
+            <p>Roblox installs each update into a new <code>version-*</code> folder. Miden always picks the newest folder and strips and locks it on the next launch; older <code>version-*</code> folders are removed. Folders Miden owns are protected, so in-place writes cannot restore removed files.</p>
+          </details>
+          <details>
+            <summary>Why is there no Re-optimize or Unlock button?</summary>
+            <p>Because you never need them. The app is built to keep Roblox optimized and locked at all times: opening it runs any pending optimization by itself, and the only action is Launch Roblox. For advanced use, <code>Miden.exe --optimize</code>, <code>Miden.exe --restore</code> and the <code>miden</code> CLI flags stay available from a terminal.</p>
           </details>
           <details>
             <summary>Does Miden phone home?</summary>

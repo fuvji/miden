@@ -21,7 +21,6 @@ use miden_core::model::{human_bytes, Install, Platform};
 pub enum Action {
     Launch,
     Optimize,
-    Restore,
     Uninstall,
 }
 
@@ -105,7 +104,7 @@ impl Info {
         if self.found {
             format!("{} · {} · {}", self.version, self.platform, self.renderer)
         } else {
-            "Install Roblox Player, then press Re-optimize.".to_string()
+            "Install Roblox Player, then reopen Miden.".to_string()
         }
     }
 }

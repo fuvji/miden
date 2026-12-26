@@ -182,6 +182,14 @@ main {
   text-align: center;
 }
 
+.hero-mark {
+  display: block;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 26px;
+  filter: drop-shadow(0 0 30px rgba(255, 255, 255, 0.2));
+}
+
 .eyebrow {
   display: inline-flex;
   align-items: center;
@@ -446,6 +454,66 @@ h1 {
 .under-hero strong {
   font-weight: 400;
   color: var(--muted);
+}
+
+/* ---------- Showcase ---------- */
+
+.showcase {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 0 10px;
+}
+
+.shot {
+  position: relative;
+  display: inline-block;
+}
+
+.shot::before {
+  content: "";
+  position: absolute;
+  inset: -12% -24%;
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0) 68%);
+  filter: blur(18px);
+  pointer-events: none;
+}
+
+.shot img {
+  position: relative;
+  display: block;
+  width: min(424px, 84vw);
+  height: auto;
+  border-radius: 22px;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 50px 120px -44px rgba(0, 0, 0, 0.95),
+    0 0 90px -34px rgba(255, 255, 255, 0.14);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 36px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chips li {
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.028);
+  font-size: 12.5px;
+  color: var(--faint);
+}
+
+.chips strong {
+  margin-right: 4px;
+  font-weight: 400;
+  color: var(--text);
 }
 
 /* ---------- Sections ---------- */

@@ -315,7 +315,7 @@ fn clean_dead_files(install: &Install, report: &mut Report) {
             }
         }
     }
-    remove_marked(&install.res.join(rules::AVATAR_SCRIPTS_DIR), &mut batch);
+    remove_marked(&install.res.join(rules::CONTENT_DIR), &mut batch);
     batch.report(report, "Removed dead and test files");
 }
 
@@ -625,7 +625,7 @@ pub fn verify(install: &Install) -> Status {
             }
         }
     }
-    count_marked(&install.res.join(rules::AVATAR_SCRIPTS_DIR), &mut dead.0, &mut dead.1);
+    count_marked(&install.res.join(rules::CONTENT_DIR), &mut dead.0, &mut dead.1);
     bytes += dead.0;
     items += dead.1;
 
@@ -745,6 +745,7 @@ mod tests {
             "content/models/AssetImporter",
             "content/models/Thumbnails",
             "content/avatar/scripts",
+            "content/avatar/animations",
             "content/avatar/ugcValidation",
             "content/sky",
             "content/fonts",
@@ -776,6 +777,8 @@ mod tests {
         fs::write(version.join("content/models/Thumbnails/scene.rbxl"), b"t").unwrap();
         fs::write(version.join("content/avatar/scripts/humanoid.lua"), b"run").unwrap();
         fs::write(version.join("content/avatar/scripts/humanoid_DEPRECATED_20260101.lua"), b"dead").unwrap();
+        fs::write(version.join("content/avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm"), b"dead").unwrap();
+        fs::write(version.join("content/avatar/animations/humanoidR15.rbxm"), b"keep").unwrap();
         fs::write(version.join("content/avatar/ugcValidation/rig.rbxm"), b"u").unwrap();
         fs::write(version.join("content/avatar/morpherEditorR15.rbxmx"), b"u").unwrap();
         fs::write(version.join("content/avatar/character.rbxm"), b"keep").unwrap();
@@ -827,6 +830,8 @@ mod tests {
         assert!(!install.content().join("avatar/morpherEditorR15.rbxmx").exists());
         assert!(!install.content().join("sky/clouds.dds").exists());
         assert!(!install.content().join("avatar/scripts/humanoid_DEPRECATED_20260101.lua").exists());
+        assert!(!install.content().join("avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm").exists());
+        assert!(install.content().join("avatar/animations/humanoidR15.rbxm").exists());
         assert!(!install.settings.join("ClientAppSettings.json.bak").exists());
 
         // Kept: the crash handler is required for the player to start.
