@@ -20,22 +20,27 @@
 </p>
 
 <p align="center">
-  <img src="docs/app.png" width="340" alt="The Miden window: a small black card with Roblox ready, 0 B bloat left, 7/7 folders locked, Above normal priority, a Launch Roblox button and a Roblox folder button" />
+  <img src="docs/app.png" width="340" alt="The Miden window: a small two-dart zero logo around a pole star, a status card with Roblox ready, 0 B bloat left, 7/7 folders locked and Above normal priority, a Launch Roblox button, a Roblox folder button, and GitHub and Website links" />
 </p>
 
 Miden strips Roblox to the metal, keeps one shader set per OS, locks every folder it touches, installs your
-`ClientSettings` and custom `Cursors`, and launches the player directly at Above Normal priority.
+`ClientSettings` and custom `Cursors`, and launches the player directly at Above Normal priority. When Roblox Player
+is missing, Miden installs it with the official installer; a scheduled task keeps it optimized and locked after
+Roblox updates.
 
 [Website](https://fuvji.github.io/miden) · [Releases](https://github.com/fuvji/Miden/releases) · MIT licensed
 
 - under 500 KB native Windows app, no runtime, no dependencies, zero telemetry
 - Windows, macOS and Linux from one Rust core
 - always optimizes the newest Roblox version it finds
-- always locked and optimized: a small window with the status card, **Launch Roblox** and **Roblox folder**
+- installs Roblox Player with the official installer when it is missing, and reinstalls it after removal
+- always locked and optimized: a small window with the status card, **Launch Roblox** and **Roblox folder**; no Uninstall button in the app
+- the window exits the instant Roblox starts; a verified install skips the optimize pass and launches at once
+- the **Miden Keep** task re-optimizes and re-locks the newest build after every Roblox update
 
 ## What Miden does to Roblox
 
-Every launch runs the same pass on the newest detected install:
+Every optimize pass works on the newest detected install. A verified, locked install skips the pass on launch:
 
 **Erase**
 
@@ -46,14 +51,19 @@ Every launch runs the same pass on the newest detected install:
   - Windows: D3D11 (`shaders_d3d11.pack`)
   - Linux: Vulkan (`shaders_vulkan*`, D3D11 fallback via DXVK)
   - macOS: Metal (`shaders_metal*`, Vulkan fallback, last resort one pack)
-- Studio-only textures and model previews, sky, cloud, sun and lighting textures, test places, editor-only files
-- files marked `_DEPRECATED_` anywhere under `content/`
+- Studio-only textures and model previews, sky, cloud, sun and lighting textures, editor-only files
+- test places (`AbuseReportingTest.rbxl`, `RhodiumUnitTest.rbxl`), `content/models/Thumbnails`, `content/configs/ReflectionLoggerConfig`
 - `WebView2RuntimeInstaller` and installer leftovers
 - older Roblox `version-*` folders next to the newest build
 - Roblox logs and crash dumps
 - Roblox caches (`rbx-storage`, cached setup downloads) once, on the first optimized pass while Roblox is not running
 
 `RobloxCrashHandler.exe` is kept: the player aborts on start when it is missing. If an older Miden build deleted it, Miden flags the install as needing repair; update or reinstall Roblox Player to restore the file.
+
+Also kept on purpose, because the engine loads them at runtime:
+
+- `ExtraContent/places/*` (`Mobile.rbxl` hosts the in-app home; removing it crashes the player on start)
+- `content/avatar/**/*_DEPRECATED_*` (the player loads those scripts and models; removing them logs missing character model errors)
 
 **Install**
 
@@ -75,6 +85,19 @@ Every launch runs the same pass on the newest detected install:
 - Windows: starts `RobloxPlayerBeta.exe` directly (`-app` for the app home, or the game link when it comes from the browser), using the desktop shell token when Miden runs elevated so the locks stay effective
 - Linux: Vinegar (native or Flatpak), Grapejuice, or a custom runner; macOS: Roblox.app
 - locks the game process to **Above Normal** priority and turns off Efficiency Mode power throttling
+
+**Install or reinstall Roblox** (Windows)
+
+- when no Roblox Player install is found at `Miden.exe --install`, when the window opens, or on launch / a browser Roblox link, Miden downloads `RobloxPlayerInstaller.exe` from `setup.rbxcdn.com` with WinHTTP and runs it with the official silent flags (plain run as a fallback)
+- the new build is then optimized and locked like any other; a blank Roblox window opened by the installer is closed before Miden starts the game itself
+- remove Roblox Player at any time: the next launch or window open reinstalls, optimizes and locks it again
+
+**Keep it that way** (Windows)
+
+- install adds one scheduled task, **Miden Keep** (runs as SYSTEM at logon and every 15 minutes, hidden): `Miden.exe --keep`
+- `--keep` does nothing while `RobloxPlayerBeta.exe` is running, and nothing when the newest build is already optimized and 7/7 locked
+- after a Roblox update it optimizes and locks the new `version-*` folder, removes the old one and cleans logs, so the locks and debloat survive every update
+- Uninstall stops and deletes the task
 
 **Catch browser links** (Windows)
 
@@ -104,8 +127,9 @@ This installs:
 - a **Miden** desktop shortcut and Start Menu entries for **Miden** and **Uninstall Miden**
 - an Apps & Features entry
 - the browser Roblox link handler (`roblox-player:`, `roblox:`)
+- the **Miden Keep** scheduled task
 
-Then Miden optimizes and locks Roblox and opens its window.
+Then Miden installs Roblox Player if it is missing, optimizes and locks Roblox, and opens its window.
 
 ### Linux and macOS
 
@@ -118,12 +142,15 @@ This installs the `miden` CLI to `~/.local/bin`. Or download a tarball from
 
 ## Use
 
-Windows app: a small black window with the status card, **Launch Roblox**, **Roblox folder** (opens the newest Roblox
-install folder) and links. Opening the app runs any pending optimization by itself, so Roblox stays locked and
-optimized; **Uninstall Miden** sits in the footer.
+Windows app: a small black window with the new mark, the status card, **Launch Roblox**, **Roblox folder** (opens the
+newest Roblox install folder) and GitHub / Website links. There is no Uninstall button: **Uninstall Miden** lives in
+the Start Menu and Apps & Features. Opening the app runs any pending optimization by itself, and installs Roblox
+Player when it is missing. Pressing **Launch Roblox** (or Install Roblox) starts the game and the window exits the
+instant Roblox is up.
 
 `Miden.exe --optimize` strips and locks the newest build. `Miden.exe --restore` unlocks the folders when you want an
 in-place Roblox update. `Miden.exe --uri "roblox-player:..."` optimizes the newest build, then opens the link in Roblox.
+`Miden.exe --keep` is the silent pass used by the Miden Keep task.
 
 Command line (Linux and macOS; Windows flags on `Miden.exe`):
 
@@ -148,12 +175,15 @@ Environment variables:
 
 Run **Uninstall Miden** from the Start Menu, Apps & Features, or `Uninstall Miden.exe`. It:
 
-1. unlocks every Roblox folder and restores inherited permissions
-2. removes Miden's `ClientSettings` when it still matches, and restores the original cursors from the backup
-3. removes the browser link handler keys (and restores any previous handler)
-4. restores the original GPU and Game DVR registry values
-5. deletes the shortcuts, the Apps & Features entry and Miden's registry keys
-6. deletes `C:\Program Files\Miden`, including itself
+1. stops and removes the **Miden Keep** scheduled task
+2. unlocks every Roblox folder and restores inherited permissions
+3. removes Miden's `ClientSettings` when it still matches, and restores the original cursors from the backup
+4. removes the browser link handler keys (and restores any previous handler)
+5. restores the original GPU and Game DVR registry values
+6. deletes the shortcuts, the Apps & Features entry and Miden's registry keys
+7. deletes `C:\Program Files\Miden`, including itself
+
+Roblox Player itself stays installed.
 
 On Linux and macOS, delete the `miden` binary and run `miden restore` first so Roblox can update again.
 
@@ -197,6 +227,7 @@ installer/            install.ps1 and install.sh
 
 ## Notes
 
-- Roblox updates arrive as new `version-*` folders. Miden picks the newest one, optimizes it and deletes the older folders on the next launch. There is no Unlock button: run `Miden.exe --restore` (or `miden restore`) when you want an in-place update, and the next launch locks the new build again.
+- Roblox updates arrive as new `version-*` folders. Miden picks the newest one, optimizes it and deletes the older folders on the next launch, window open or Miden Keep check. There is no Unlock button: run `Miden.exe --restore` (or `miden restore`) when you want an in-place update, and the next launch or keep check locks the new build again.
+- The logo is in `assets/` and `docs/` (Aether zero: two folded darts around a four-point pole star with two aura arcs); `tools/make-icon.ps1` redraws every PNG and the app icon, and `docs/logo.svg` / `docs/favicon.svg` hold the vector versions.
 - `RobloxCrashHandler.exe` stays in the version folder: Roblox needs it to start.
 - Not affiliated with Roblox Corporation.

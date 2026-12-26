@@ -434,7 +434,6 @@ enum Hot {
     Close,
     Launch,
     Folder,
-    Uninstall,
     Website,
     GitHub,
 }
@@ -460,7 +459,6 @@ struct Layout {
     close: Box4,
     launch: Box4,
     folder: Box4,
-    uninstall: Box4,
     website: Box4,
     github: Box4,
 }
@@ -475,10 +473,9 @@ impl Layout {
 
         let site_w = p.measure("Website ↗", Weight::Regular, 11.0) / s + 6.0;
         let gh_w = p.measure("GitHub ↗", Weight::Regular, 11.0) / s + 6.0;
-        let un_w = p.measure("Uninstall Miden", Weight::Regular, 11.0) / s + 8.0;
         let bottom_y = lh - 24.0;
         let website_x = lw - pad - site_w;
-        let github_x = website_x - 18.0 - gh_w;
+        let github_x = pad;
 
         let row_w = lw - pad * 2.0;
         let folder_w = (p.measure("Roblox folder", Weight::Regular, 12.0) / s + 32.0).max(102.0);
@@ -490,7 +487,6 @@ impl Layout {
             close: bx(lw - 50.0, 4.0, 34.0, 34.0),
             launch: bx(pad, 176.0, launch_w, 46.0),
             folder: bx(pad + launch_w + 10.0, 176.0, folder_w, 46.0),
-            uninstall: bx(pad - 4.0, bottom_y - 4.0, un_w, 24.0),
             website: bx(website_x - 4.0, bottom_y - 4.0, site_w + 4.0, 24.0),
             github: bx(github_x - 4.0, bottom_y - 4.0, gh_w + 4.0, 24.0),
         }
@@ -508,9 +504,6 @@ impl Layout {
         }
         if self.folder.contains(x, y) {
             return Hot::Folder;
-        }
-        if self.uninstall.contains(x, y) {
-            return Hot::Uninstall;
         }
         if self.website.contains(x, y) {
             return Hot::Website;
@@ -585,14 +578,10 @@ fn start_action(app: &mut App, action: Action) {
     if app.busy.is_some() {
         return;
     }
-    if action == Action::Uninstall {
-        trigger_uninstall(app);
-        return;
-    }
     app.busy = Some(match action {
         Action::Launch => "Launching Roblox…",
         Action::Optimize => "Optimizing…",
-        Action::Uninstall => "Uninstalling…",
+        Action::Install => "Installing Roblox…",
     });
     app.toast.clear();
     app.toast_bright = false;
@@ -619,45 +608,26 @@ fn start_action(app: &mut App, action: Action) {
                 Ok((install, report, status)) => Outcome { info: Info::from_status(&install, &status), toast: ops::outcome_line(&report, &status), bright: false, exit: false },
                 Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false },
             },
-            Action::Uninstall => {
-                let _ = install::uninstall();
-                Outcome { info: Info::gather(), toast: String::new(), bright: false, exit: true }
-            }
+            Action::Install => match ops::ensure_roblox_latest(backup.as_deref()) {
+                Ok((install, report, status, installed)) => {
+                    let info = Info::from_status(&install, &status);
+                    let toast = if installed && report.removed_items > 0 {
+                        format!("Roblox installed · {} removed · {} folders locked", human_bytes(report.removed_bytes), status.locked)
+                    } else if installed {
+                        format!("Roblox installed · {} folders locked", status.locked)
+                    } else {
+                        ops::outcome_line(&report, &status)
+                    };
+                    Outcome { info, toast, bright: false, exit: false }
+                }
+                Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false },
+            },
         };
         let boxed = Box::into_raw(Box::new(outcome)) as isize;
         unsafe {
             PostMessageW(hwnd as Hwnd, WM_APP_DONE, 0, boxed);
         }
     });
-}
-
-fn trigger_uninstall(app: &mut App) {
-    let dir = install::install_dir();
-    let uninstaller = dir.join(install::UNINSTALL_EXE);
-    let current = std::env::current_exe().ok();
-    let installed_copy = uninstaller.is_file()
-        && current
-            .as_ref()
-            .map(|c| match (std::fs::canonicalize(c), std::fs::canonicalize(&uninstaller)) {
-                (Ok(a), Ok(b)) => a != b,
-                _ => true,
-            })
-            .unwrap_or(true);
-    if installed_copy {
-        let started = win::shell_execute("open", &uninstaller.to_string_lossy(), Some("--pause"), Some(&dir), 1);
-        if started {
-            // The uninstaller closes this window (WM_CLOSE) and removes everything.
-            unsafe {
-                PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
-            }
-        } else {
-            app.toast = "Could not start Uninstall Miden.".to_string();
-            app.toast_bright = true;
-            invalidate(app.hwnd);
-        }
-    } else {
-        start_action(app, Action::Uninstall);
-    }
 }
 
 fn on_click(app: &mut App, hot: Hot) {
@@ -672,17 +642,12 @@ fn on_click(app: &mut App, hot: Hot) {
             if app.busy.is_some() {
                 return;
             }
-            if !app.info.found {
-                // Roblox may have been installed after the window opened.
-                app.info = Info::gather();
-                if !app.info.found {
-                    app.toast = "Roblox Player was not found. Install it, then press Launch Roblox.".to_string();
-                    app.toast_bright = true;
-                    invalidate(app.hwnd);
-                    return;
-                }
-            }
+            // Roblox may have been installed or updated after the window opened.
+            app.info = Info::gather();
             app.toast.clear();
+            app.toast_bright = false;
+            // The worker skips the optimize pass on a verified install, installs
+            // Roblox when it is missing (auto-reinstall), then starts the game.
             start_action(app, Action::Launch);
         }
         Hot::Folder => match ops::latest_root() {
@@ -695,12 +660,11 @@ fn on_click(app: &mut App, hot: Hot) {
             }
             None => {
                 app.info = Info::gather();
-                app.toast = "Roblox Player was not found. Install it, then press Launch Roblox.".to_string();
+                app.toast = "Roblox is not installed yet. Press Install Roblox.".to_string();
                 app.toast_bright = true;
                 invalidate(app.hwnd);
             }
         },
-        Hot::Uninstall => start_action(app, Action::Uninstall),
         Hot::Website => {
             win::shell_execute("open", install::WEBSITE, None, None, 1);
         }
@@ -759,7 +723,6 @@ fn wrap_two(text: &str, max_chars: usize) -> Vec<String> {
 fn draw_contents(p: &Painter, app: &App) {
     let s = p.scale;
     let lh = app.height as f32 / s;
-    let pad = PAD;
     let busy = app.busy.is_some();
     let info = &app.info;
 
@@ -771,8 +734,8 @@ fn draw_contents(p: &Painter, app: &App) {
     if logo.is_null() {
         p.text("Miden", Weight::Light, 30.0, C_TEXT, 0.0, 30.0 * s, app.width as f32, 44.0 * s, Align::Center);
     } else {
-        let size = 52.0 * s;
-        p.image(logo, (app.width as f32 - size) / 2.0, 26.0 * s, size, size);
+        let size = 56.0 * s;
+        p.image(logo, (app.width as f32 - size) / 2.0, 22.0 * s, size, size);
     }
 
     // Status card.
@@ -819,16 +782,15 @@ fn draw_contents(p: &Painter, app: &App) {
 
     // Launch button.
     let b = app.layout.launch;
+    let idle_label = if info.found { "Launch Roblox" } else { "Install Roblox" };
     let (fill, line, label_color, label): (u32, u32, u32, &str) = if busy {
         (0xFF161616, 0xFF262626, 0xFF9A9A9A, app.busy.unwrap_or("Working…"))
-    } else if !info.found {
-        (0xFF121212, 0xFF1E1E1E, 0xFF5E5E5E, "Roblox not found")
     } else if app.mouse_down && app.pressed == Hot::Launch {
-        (C_BTN_DOWN, 0, 0xFF0A0A0A, "Launch Roblox")
+        (C_BTN_DOWN, 0, 0xFF0A0A0A, idle_label)
     } else if app.hot == Hot::Launch {
-        (C_BTN_HOVER, 0, 0xFF0A0A0A, "Launch Roblox")
+        (C_BTN_HOVER, 0, 0xFF0A0A0A, idle_label)
     } else {
-        (C_BTN, 0, 0xFF0A0A0A, "Launch Roblox")
+        (C_BTN, 0, 0xFF0A0A0A, idle_label)
     };
     p.fill_round(b.x, b.y, b.w, b.h, b.h / 2.0, fill);
     if line != 0 {
@@ -866,12 +828,10 @@ fn draw_contents(p: &Painter, app: &App) {
     // Bottom bar.
     let bottom_y = (lh - 24.0) * s;
     let bottom_text = |hot: bool| if hot { 0xFFEDEDED } else { 0xFF737373 };
-    let u = app.layout.uninstall;
-    p.text("Uninstall Miden", Weight::Regular, 11.0, bottom_text(app.hot == Hot::Uninstall), pad * s, bottom_y, u.w, 16.0 * s, Align::Left);
-    let wbox = app.layout.website;
-    p.text("Website ↗", Weight::Regular, 11.0, bottom_text(app.hot == Hot::Website), wbox.x + 4.0 * s, bottom_y, wbox.w, 16.0 * s, Align::Left);
     let gbox = app.layout.github;
     p.text("GitHub ↗", Weight::Regular, 11.0, bottom_text(app.hot == Hot::GitHub), gbox.x + 4.0 * s, bottom_y, gbox.w, 16.0 * s, Align::Left);
+    let wbox = app.layout.website;
+    p.text("Website ↗", Weight::Regular, 11.0, bottom_text(app.hot == Hot::Website), wbox.x + 4.0 * s, bottom_y, wbox.w, 16.0 * s, Align::Left);
 }
 
 fn paint(app: &App, hdc: *mut c_void) {
@@ -1060,7 +1020,9 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             app.mouse_down = false;
             invalidate(hwnd);
             if outcome.exit {
+                // Roblox is up: close Miden and end the process at once.
                 DestroyWindow(hwnd);
+                std::process::exit(0);
             }
             0
         }
@@ -1184,8 +1146,10 @@ pub fn run(info: Info) {
         SetForegroundWindow(hwnd);
     }
     // There is no Optimize button: the window keeps Roblox locked and
-    // optimized by itself, starting with any pending pass right now.
-    if app.info.found && !app.info.optimized {
+    // optimized by itself. A missing Roblox Player is installed right now.
+    if !app.info.found {
+        start_action(&mut app, Action::Install);
+    } else if !app.info.optimized {
         start_action(&mut app, Action::Optimize);
     }
 

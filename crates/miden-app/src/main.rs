@@ -21,7 +21,7 @@ use miden_core::model::{human_bytes, Install};
 pub enum Action {
     Launch,
     Optimize,
-    Uninstall,
+    Install,
 }
 
 /// Posted by a worker thread when an action finishes; lParam is a boxed Outcome.
@@ -73,7 +73,7 @@ impl Info {
 
     pub fn title(&self) -> &'static str {
         if !self.found {
-            "Roblox not found"
+            "Roblox not installed"
         } else if self.optimized {
             "Roblox ready"
         } else {
@@ -108,11 +108,12 @@ Usage:
   Miden                 Open the Miden window
   Miden --launch        Optimize, launch Roblox and lock it to Above Normal
   Miden --uri <url>     Optimize, then open a roblox-player: link in Roblox
+  Miden --keep          Re-optimize and re-lock Roblox if needed, then exit
   Miden --optimize      Strip bloat, install settings and cursors, lock folders
   Miden --status        Show the newest Roblox install and its state
   Miden --restore       Unlock the folders so Roblox can update again
   Miden --versions      List every detected Roblox install
-  Miden --install       Install Miden to Program Files with shortcuts
+  Miden --install       Install Miden; install Roblox Player too when it is missing
   Miden --uninstall     Remove every change Miden made
   Miden --version       Print the version
 
@@ -149,6 +150,10 @@ fn main() {
     if has("--uninstall") {
         console::attach();
         cmd_uninstall();
+        return;
+    }
+    if has("--keep") {
+        cmd_keep();
         return;
     }
     if has("--optimize") || has("--status") || has("--restore") || has("--versions") || has("--launch") {
@@ -242,9 +247,15 @@ fn cmd_install(args: &[String]) {
 
     let dir = install::install_dir();
     let backup = dir.join("backup");
-    match ops::optimize_latest(Some(&backup)) {
-        Ok((install, report, status)) => {
+    if miden_core::discover::find_latest().is_none() && !quiet {
+        console::line("Roblox Player is missing. Downloading the official Roblox installer...");
+    }
+    match ops::ensure_roblox_latest(Some(&backup)) {
+        Ok((install, report, status, installed)) => {
             if !quiet {
+                if installed {
+                    console::line(&format!("Installed Roblox {} with the official installer.", install.version));
+                }
                 console::line(&format!("Roblox {}: {}", install.version, ops::outcome_line(&report, &status)));
             }
         }
@@ -259,6 +270,13 @@ fn cmd_install(args: &[String]) {
         let target = dir.join("Miden.exe");
         win::shell_execute("open", &target.to_string_lossy(), None, Some(&dir), 1);
     }
+}
+
+/// Silent pass for the Miden Keep scheduled task.
+#[cfg(windows)]
+fn cmd_keep() {
+    let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(miden_core::ops::backup_dir));
+    let _ = miden_core::ops::keep_locked(backup.as_deref());
 }
 
 #[cfg(windows)]

@@ -20,6 +20,7 @@ const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
 // Access rights and constants.
 pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 pub const PROCESS_SET_INFORMATION: u32 = 0x0200;
+pub const PROCESS_TERMINATE: u32 = 0x0001;
 pub const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
 const TOKEN_QUERY: u32 = 0x0008;
 const TOKEN_DUPLICATE: u32 = 0x0002;
@@ -172,6 +173,9 @@ extern "system" {
     pub fn LoadLibraryW(lpLibFileName: *const u16) -> Hmodule;
     pub fn GetProcAddress(hModule: Hmodule, lpProcName: *const u8) -> *const c_void;
     pub fn LocalFree(hMem: *mut c_void) -> *mut c_void;
+    pub fn WaitForSingleObject(hHandle: Handle, dwMilliseconds: u32) -> u32;
+    pub fn GetExitCodeProcess(hProcess: Handle, lpExitCode: *mut u32) -> Bool;
+    pub fn TerminateProcess(hProcess: Handle, uExitCode: u32) -> Bool;
 }
 
 #[link(name = "advapi32")]
@@ -198,6 +202,19 @@ extern "system" {
 #[link(name = "shell32")]
 extern "system" {
     pub fn ShellExecuteW(hwnd: Hwnd, lpOperation: *const u16, lpFile: *const u16, lpParameters: *const u16, lpDirectory: *const u16, nShowCmd: i32) -> isize;
+    fn SHChangeNotify(wEventId: i32, uFlags: u32, lpItem1: *const c_void, lpItem2: *const c_void);
+}
+
+#[link(name = "winhttp")]
+extern "system" {
+    fn WinHttpOpen(pszAgentW: *const u16, dwAccessType: u32, pszProxyW: *const u16, pszProxyBypassW: *const u16, dwFlags: u32) -> Handle;
+    fn WinHttpConnect(hSession: Handle, pswzServerName: *const u16, nServerPort: u16, dwReserved: u32) -> Handle;
+    fn WinHttpOpenRequest(hConnect: Handle, pwszVerb: *const u16, pwszObjectName: *const u16, pwszVersion: *const u16, pwszReferrer: *const u16, ppwszAcceptTypes: *const *const u16, dwFlags: u32) -> Handle;
+    fn WinHttpSendRequest(hRequest: Handle, lpszHeaders: *const u16, dwHeadersLength: u32, lpOptional: *mut c_void, dwOptionalLength: u32, dwTotalLength: u32, dwContext: usize) -> Bool;
+    fn WinHttpReceiveResponse(hRequest: Handle, lpReserved: *mut c_void) -> Bool;
+    fn WinHttpReadData(hRequest: Handle, lpBuffer: *mut c_void, dwNumberOfBytesToRead: u32, lpdwNumberOfBytesRead: *mut u32) -> Bool;
+    fn WinHttpQueryHeaders(hRequest: Handle, dwInfoLevel: u32, pwszName: *const u16, lpBuffer: *mut c_void, lpdwBufferLength: *mut u32, lpdwIndex: *mut u32) -> Bool;
+    fn WinHttpCloseHandle(hInternet: Handle) -> Bool;
 }
 
 #[link(name = "user32")]
@@ -693,6 +710,127 @@ pub fn is_dacl_protected(path: &Path) -> bool {
         let ok = GetSecurityDescriptorControl(sd, &mut control, &mut revision);
         LocalFree(sd);
         ok != 0 && (control & SE_DACL_PROTECTED) != 0
+    }
+}
+
+/// Run a command line and wait for it. Returns the exit code, or `None` when
+/// the process could not start or did not end within `timeout_ms`.
+pub fn run_wait(command_line: &str, hidden: bool, timeout_ms: u32) -> Option<u32> {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut cmd = wide(command_line);
+    unsafe {
+        let mut si: StartupInfoW = std::mem::zeroed();
+        si.cb = size_of::<StartupInfoW>() as u32;
+        let mut pi: ProcessInformation = std::mem::zeroed();
+        let flags = if hidden { CREATE_NO_WINDOW } else { 0 };
+        if CreateProcessW(ptr::null(), cmd.as_mut_ptr(), ptr::null(), ptr::null(), 0, flags, ptr::null(), ptr::null(), &mut si, &mut pi) == 0 {
+            return None;
+        }
+        let mut code = 0u32;
+        let waited = WaitForSingleObject(pi.h_process, timeout_ms);
+        let ok = if waited == 0 { GetExitCodeProcess(pi.h_process, &mut code) != 0 } else { false };
+        CloseHandle(pi.h_thread);
+        CloseHandle(pi.h_process);
+        if ok { Some(code) } else { None }
+    }
+}
+
+/// Forcibly end one process. Returns true when the call succeeded.
+pub fn terminate_pid(pid: u32) -> bool {
+    unsafe {
+        let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if h.is_null() {
+            return false;
+        }
+        let ok = TerminateProcess(h, 1) != 0;
+        CloseHandle(h);
+        ok
+    }
+}
+
+// ---------- HTTPS download (WinHTTP) ----------
+
+unsafe fn download_inner(host_w: &[u16], path_w: &[u16], verb: &[u16], agent: &[u16], part: &Path, dest: &Path) -> Result<u64, String> {
+    const SECURE: u32 = 0x0080_0000;
+    const QUERY_STATUS: u32 = 19 | 0x2000_0000;
+    // Automatic proxy detection first, plain default proxy as a fallback.
+    let mut session = WinHttpOpen(agent.as_ptr(), 4, ptr::null(), ptr::null(), 0);
+    if session.is_null() {
+        session = WinHttpOpen(agent.as_ptr(), 0, ptr::null(), ptr::null(), 0);
+    }
+    if session.is_null() {
+        return Err("WinHTTP could not start".to_string());
+    }
+    let connect = WinHttpConnect(session, host_w.as_ptr(), 443, 0);
+    if connect.is_null() {
+        WinHttpCloseHandle(session);
+        return Err("could not reach the download server".to_string());
+    }
+    let request = WinHttpOpenRequest(connect, verb.as_ptr(), path_w.as_ptr(), ptr::null(), ptr::null(), ptr::null(), SECURE);
+    let mut out: Result<u64, String> = Err("could not connect to the download server".to_string());
+    if !request.is_null() {
+        let received = WinHttpSendRequest(request, ptr::null(), 0, ptr::null_mut(), 0, 0, 0) != 0
+            && WinHttpReceiveResponse(request, ptr::null_mut()) != 0;
+        if received {
+            let mut status: u32 = 0;
+            let mut size: u32 = 4;
+            let queried = WinHttpQueryHeaders(request, QUERY_STATUS, ptr::null(), &mut status as *mut u32 as *mut c_void, &mut size, ptr::null_mut()) != 0;
+            if queried && (200..300).contains(&status) {
+                out = Err("could not save the download".to_string());
+                if let Ok(mut file) = std::fs::File::create(part) {
+                    let mut total = 0u64;
+                    let mut buf = [0u8; 65536];
+                    let mut failed = false;
+                    loop {
+                        let mut read: u32 = 0;
+                        if WinHttpReadData(request, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut read) == 0 {
+                            failed = true;
+                            break;
+                        }
+                        if read == 0 {
+                            break;
+                        }
+                        if std::io::Write::write_all(&mut file, &buf[..read as usize]).is_err() {
+                            failed = true;
+                            break;
+                        }
+                        total += read as u64;
+                    }
+                    drop(file);
+                    if !failed && total > 0 && std::fs::rename(part, dest).is_ok() {
+                        out = Ok(total);
+                    }
+                }
+            } else {
+                out = Err(format!("the download server answered with HTTP {status}"));
+            }
+        }
+        WinHttpCloseHandle(request);
+    }
+    WinHttpCloseHandle(connect);
+    WinHttpCloseHandle(session);
+    if out.is_err() {
+        let _ = std::fs::remove_file(part);
+    }
+    out
+}
+
+/// Download a file over HTTPS with WinHTTP. Data goes to a `.part` file first,
+/// so a broken transfer never looks like a finished file. Returns the size.
+pub fn download_file(host: &str, path: &str, dest: &Path) -> Result<u64, String> {
+    let agent = wide("Miden");
+    let host_w = wide(host);
+    let path_w = wide(path);
+    let verb = wide("GET");
+    let part = dest.with_extension("part");
+    unsafe { download_inner(&host_w, &path_w, &verb, &agent, &part, dest) }
+}
+
+/// Tell Explorer that icons changed, so shortcuts and the Programs list show
+/// the new logo at once.
+pub fn refresh_shell_icons() {
+    unsafe {
+        SHChangeNotify(0x0800_0000, 0, ptr::null(), ptr::null());
     }
 }
 

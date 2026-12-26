@@ -15,6 +15,8 @@ pub const UNINSTALL_EXE: &str = "Uninstall Miden.exe";
 pub const LAUNCH_EXE: &str = "MidenLaunch.exe";
 /// URL schemes Miden claims so Roblox links from the browser start through Miden.
 pub const URI_SCHEMES: &[&str] = &["roblox-player", "roblox"];
+/// Scheduled task that re-optimizes and re-locks Roblox after updates.
+pub const KEEP_TASK: &str = "Miden Keep";
 const STATE_KEY: &str = "Software\\Miden\\State";
 const UNINSTALL_KEY: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Miden";
 
@@ -114,7 +116,78 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
     } else {
         report.note("Could not register the browser Roblox link handler");
     }
+
+    if register_keep_task(&target) {
+        report.step("Added the Miden Keep task: re-optimizes and re-locks Roblox after every update");
+    } else {
+        report.note("Could not add the Miden Keep scheduled task");
+    }
+    // Shortcuts and the Programs list show the new logo at once.
+    win::refresh_shell_icons();
     Ok(report)
+}
+
+fn keep_task_xml(exe: &Path) -> String {
+    let cmd = exe.to_string_lossy().replace('&', "&amp;").replace('<', "&lt;");
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Keeps Roblox optimized and locked after updates. Removed when Miden is uninstalled.</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger><Enabled>true</Enabled></LogonTrigger>
+    <TimeTrigger>
+      <Repetition><Interval>PT15M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+      <StartBoundary>2026-01-01T00:00:00</StartBoundary>
+      <Enabled>true</Enabled>
+    </TimeTrigger>
+  </Triggers>
+  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <Enabled>true</Enabled>
+    <Hidden>true</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>{cmd}</Command><Arguments>--keep</Arguments></Exec></Actions>
+</Task>"#
+    )
+}
+
+/// Register the Miden Keep task: runs at logon and every 15 minutes as SYSTEM,
+/// calls `Miden.exe --keep`, and skips while Roblox is running.
+pub fn register_keep_task(exe: &Path) -> bool {
+    let xml = keep_task_xml(exe);
+    let path = std::env::temp_dir().join("miden-keep-task.xml");
+    let mut bytes = Vec::with_capacity(xml.len() * 2 + 2);
+    bytes.extend_from_slice(&[0xFF, 0xFE]);
+    for unit in xml.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    if fs::write(&path, &bytes).is_err() {
+        return false;
+    }
+    let comspec = std::env::var("ComSpec").unwrap_or_else(|_| "C:\\Windows\\System32\\cmd.exe".to_string());
+    let line = format!("\"{comspec}\" /d /c schtasks /Create /F /TN \"{KEEP_TASK}\" /XML \"{}\"", path.display());
+    let code = win::run_wait(&line, true, 30_000);
+    let _ = fs::remove_file(&path);
+    code == Some(0)
+}
+
+/// Delete the Miden Keep task. True when a task was removed.
+pub fn remove_keep_task() -> bool {
+    let comspec = std::env::var("ComSpec").unwrap_or_else(|_| "C:\\Windows\\System32\\cmd.exe".to_string());
+    let line = format!("\"{comspec}\" /d /c schtasks /Delete /F /TN \"{KEEP_TASK}\"");
+    win::run_wait(&line, true, 15_000) == Some(0)
 }
 
 fn copy_exe(src: &Path, dst: &Path, label: &str, report: &mut Report) -> Result<(), String> {
@@ -193,6 +266,11 @@ pub fn uninstall() -> Report {
     for install in discover::find_all() {
         let sub = harden::revert(&install, Some(&backup));
         merge(&mut report, sub);
+    }
+
+    // Stop the keep task before the program files go away.
+    if remove_keep_task() {
+        report.step("Removed the Miden Keep scheduled task");
     }
 
     // Release the browser link handler before the saved state is deleted.

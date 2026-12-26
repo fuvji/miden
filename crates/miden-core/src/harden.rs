@@ -315,24 +315,11 @@ fn clean_dead_files(install: &Install, report: &mut Report) {
             }
         }
     }
-    remove_marked(&install.res.join(rules::CONTENT_DIR), &mut batch);
-    batch.report(report, "Removed dead and test files");
-}
-
-fn remove_marked(dir: &Path, batch: &mut Batch) {
-    let entries = match fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return,
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-        if rules::JUNK_NAME_MARKERS.iter().any(|m| name.contains(m)) {
-            batch.purge(&path);
-        } else if path.is_dir() {
-            remove_marked(&path, batch);
-        }
+    let content = install.content();
+    for name in rules::CONTENT_JUNK_DIRS {
+        batch.purge(&content.join(name));
     }
+    batch.report(report, "Removed test places, thumbnail scenes and logger config");
 }
 
 // ---------- ClientSettings and cursors ----------
@@ -614,7 +601,7 @@ pub fn verify(install: &Install) -> Status {
         items += 1;
     }
 
-    // Dead files and test places.
+    // Test places, thumbnail scenes and logger config.
     let mut dead = (0u64, 0u64);
     let places = install.extra_content().join(rules::EXTRA_PLACES_DIR);
     if let Ok(entries) = fs::read_dir(&places) {
@@ -625,7 +612,10 @@ pub fn verify(install: &Install) -> Status {
             }
         }
     }
-    count_marked(&install.res.join(rules::CONTENT_DIR), &mut dead.0, &mut dead.1);
+    let content_dir = install.content();
+    for name in rules::CONTENT_JUNK_DIRS {
+        add(&content_dir.join(name), &mut dead.0, &mut dead.1);
+    }
     bytes += dead.0;
     items += dead.1;
 
@@ -652,25 +642,6 @@ pub fn verify(install: &Install) -> Status {
         locked,
         lock_total,
         optimized: items == 0 && locked == lock_total,
-    }
-}
-
-fn count_marked(dir: &Path, bytes: &mut u64, items: &mut u64) {
-    let entries = match fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return,
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-        if rules::JUNK_NAME_MARKERS.iter().any(|m| name.contains(m)) {
-            if fs::symlink_metadata(&path).is_ok() {
-                *bytes += path_size(&path);
-                *items += 1;
-            }
-        } else if path.is_dir() {
-            count_marked(&path, bytes, items);
-        }
     }
 }
 
@@ -775,6 +746,8 @@ mod tests {
         fs::write(version.join("content/textures/Cursors/ArrowCursor.png"), b"old-cursor").unwrap();
         fs::write(version.join("content/models/AssetImporter/preview.mesh"), b"p").unwrap();
         fs::write(version.join("content/models/Thumbnails/scene.rbxl"), b"t").unwrap();
+        fs::create_dir_all(version.join("content/configs/ReflectionLoggerConfig")).unwrap();
+        fs::write(version.join("content/configs/ReflectionLoggerConfig/logger.json"), b"l").unwrap();
         fs::write(version.join("content/avatar/scripts/humanoid.lua"), b"run").unwrap();
         fs::write(version.join("content/avatar/scripts/humanoid_DEPRECATED_20260101.lua"), b"dead").unwrap();
         fs::write(version.join("content/avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm"), b"dead").unwrap();
@@ -822,6 +795,8 @@ mod tests {
         assert!(!install.extra_content().join("texture").exists());
         assert!(!install.extra_content().join("places/AbuseReportingTest.rbxl").exists());
         assert!(install.extra_content().join("places/Maquettes.rbxl").exists());
+        assert!(!install.content().join("models/Thumbnails").exists());
+        assert!(!install.content().join("configs/ReflectionLoggerConfig").exists());
         assert!(!install.root.join("WebView2RuntimeInstaller").exists());
         assert!(!install.content().join("textures/StudioSharedUI").exists());
         assert!(!install.content().join("textures/ClassImages.PNG").exists());
@@ -829,8 +804,6 @@ mod tests {
         assert!(!install.content().join("avatar/ugcValidation").exists());
         assert!(!install.content().join("avatar/morpherEditorR15.rbxmx").exists());
         assert!(!install.content().join("sky/clouds.dds").exists());
-        assert!(!install.content().join("avatar/scripts/humanoid_DEPRECATED_20260101.lua").exists());
-        assert!(!install.content().join("avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm").exists());
         assert!(install.content().join("avatar/animations/humanoidR15.rbxm").exists());
         assert!(!install.settings.join("ClientAppSettings.json.bak").exists());
 
@@ -839,9 +812,11 @@ mod tests {
         assert!(install.extra_content().join("LuaPackages/keep.lua").exists());
         assert!(install.content().join("textures/ui/health.png").exists());
         assert!(install.content().join("textures/ArrowCursor.png").exists());
-        assert!(install.content().join("models/Thumbnails/scene.rbxl").exists());
         assert!(install.content().join("avatar/character.rbxm").exists());
         assert!(install.content().join("avatar/scripts/humanoid.lua").exists());
+        // The engine still loads *_DEPRECATED_* avatar scripts; they must stay.
+        assert!(install.content().join("avatar/scripts/humanoid_DEPRECATED_20260101.lua").exists());
+        assert!(install.content().join("avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm").exists());
         assert!(install.content().join("sky/bn.dds").exists());
         assert!(install.content().join("fonts/Roboto-Regular.ttf").exists());
         assert!(install.content().join("sounds/jump.mp3").exists());

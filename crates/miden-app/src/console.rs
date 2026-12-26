@@ -12,6 +12,7 @@ extern "system" {
     fn WriteConsoleW(hConsoleOutput: *mut c_void, lpBuffer: *const c_void, nNumberOfCharsToWrite: u32, lpNumberOfCharsWritten: *mut u32, lpReserved: *mut c_void) -> i32;
     fn CreateFileW(lpFileName: *const u16, dwDesiredAccess: u32, dwShareMode: u32, lpSecurityAttributes: *const c_void, dwCreationDisposition: u32, dwFlagsAndAttributes: u32, hTemplateFile: *mut c_void) -> *mut c_void;
     fn CloseHandle(hObject: *mut c_void) -> i32;
+    fn GetFileType(hFile: *mut c_void) -> u32;
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -37,6 +38,13 @@ fn write_utf8(h: *mut c_void, text: &str) -> bool {
 /// Print one line to the attached console, or to redirected stdout.
 pub fn line(text: &str) {
     unsafe {
+        // Redirected stdout (a file or a pipe) takes the text first, so
+        // `Miden --status > file` and pipes capture it.
+        let stdout = GetStdHandle(0xFFFF_FFF5);
+        let kind = GetFileType(stdout);
+        if (kind == 1 /* FILE_TYPE_DISK */ || kind == 3 /* FILE_TYPE_PIPE */) && write_utf8(stdout, text) {
+            return;
+        }
         // A real console handle accepts UTF-16 directly.
         let name = wide("CONOUT$");
         let con = CreateFileW(name.as_ptr(), 0x4000_0000, 3, ptr::null(), 3, 0, ptr::null_mut());
@@ -51,7 +59,7 @@ pub fn line(text: &str) {
                 return;
             }
         }
-        // Redirected output (pipe or file) uses the inherited stdout handle.
+        // A console that is not CONOUT$ (rare): plain inherited handle.
         let stdout = GetStdHandle(0xFFFF_FFF5);
         if !write_utf8(stdout, text) {
             // Last resort: write to CONOUT$ as UTF-8.

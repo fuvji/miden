@@ -82,7 +82,7 @@ fn launch_windows(install: &Install, extra_args: &[String]) -> Result<LaunchRepo
                 quiet_rounds = 0;
             } else {
                 quiet_rounds += 1;
-                if quiet_rounds >= 3 {
+                if quiet_rounds >= 2 {
                     break;
                 }
             }
@@ -90,7 +90,7 @@ fn launch_windows(install: &Install, extra_args: &[String]) -> Result<LaunchRepo
         if Instant::now() >= deadline {
             break;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(15));
     }
 
     let timed_out = boosted.is_empty() || !priority_set;

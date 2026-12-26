@@ -117,17 +117,18 @@ pub const USER_CACHE_PATHS: &[&str] = &[
 /// `ExtraContent` texture folders removed on request.
 pub const EXTRA_TEXTURE_DIRS: &[&str] = &["texture", "textures"];
 
-/// ExtraContent folder scanned for dead or test places.
+/// ExtraContent folder scanned for test places. The real places here
+/// (`Mobile.rbxl` and friends) host the in-app home screen, so they stay.
+/// Files named `*_DEPRECATED_*` in `content/avatar` are still loaded by the
+/// engine, so no file-name marker is treated as junk.
 pub const EXTRA_PLACES_DIR: &str = "places";
-
-/// Content tree scanned for files with the deprecated marker.
-pub const CONTENT_DIR: &str = "content";
-
-/// Files with this marker in the name are dead weight kept by Roblox.
-pub const JUNK_NAME_MARKERS: &[&str] = &["_DEPRECATED_"];
 
 /// Test places shipped with every client.
 pub const JUNK_PLACE_MARKERS: &[&str] = &["Test.rbxl", "UnitTest"];
+
+/// `content` folders that only hold dead weight: thumbnail scene places,
+/// makeup camera rigs and a reflection logger config.
+pub const CONTENT_JUNK_DIRS: &[&str] = &["models/Thumbnails", "configs/ReflectionLoggerConfig"];
 
 /// Shader packs Roblox ships, grouped by renderer.
 pub const METAL_PACKS: &[&str] = &["shaders_metal_osx.pack", "shaders_metal.pack"];

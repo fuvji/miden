@@ -26,7 +26,7 @@
       download: "Download for Windows",
       asset: "miden-windows-x64.zip",
       command: `irm ${RAW}/installer/install.ps1 | iex`,
-      note: "Installs Miden to Program Files, adds the desktop shortcut and Apps & Features entry, then strips and locks every Roblox install on the PC.",
+      note: "Installs Miden to Program Files, adds the desktop shortcut and Apps & Features entry, installs Roblox Player if it is missing, then strips and locks every Roblox install on the PC.",
     },
     macos: {
       title: "macOS",
