@@ -1,0 +1,417 @@
+//! Windows installation, shortcuts and complete removal.
+
+use crate::discover;
+use crate::harden;
+use crate::model::{human_bytes, Report};
+use crate::tweaks;
+use crate::win::{self, RegRoot};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const APP_NAME: &str = "Miden";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const WEBSITE: &str = "https://fuvji.github.io/miden";
+pub const UNINSTALL_EXE: &str = "Uninstall Miden.exe";
+const UNINSTALL_KEY: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Miden";
+
+/// `%ProgramFiles%\Miden`.
+pub fn install_dir() -> PathBuf {
+    std::env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\Program Files"))
+        .join(APP_NAME)
+}
+
+fn public_desktop() -> PathBuf {
+    std::env::var_os("PUBLIC")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\Users\\Public"))
+        .join("Desktop")
+}
+
+fn start_menu_programs() -> PathBuf {
+    std::env::var_os("ProgramData")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\ProgramData"))
+        .join("Microsoft")
+        .join("Windows")
+        .join("Start Menu")
+        .join("Programs")
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+fn merge(report: &mut Report, sub: Report) {
+    report.steps.extend(sub.steps);
+    report.notes.extend(sub.notes);
+    report.removed_bytes += sub.removed_bytes;
+    report.removed_items += sub.removed_items;
+    report.locked = report.locked.max(sub.locked);
+    report.changed |= sub.changed;
+}
+
+/// Install (or repair) Miden: program files, shortcuts, Apps & Features entry.
+/// Must run elevated.
+pub fn install_from(source_exe: &Path) -> Result<Report, String> {
+    if !win::is_elevated() {
+        return Err("Administrator rights are required to install Miden.".to_string());
+    }
+    let dir = install_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let target = dir.join("Miden.exe");
+    let target_uninstall = dir.join(UNINSTALL_EXE);
+    let src_dir = source_exe.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+    let src_uninstall = [src_dir.join(UNINSTALL_EXE), src_dir.join("uninstall-miden.exe")]
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| "Uninstall Miden.exe must sit next to Miden.exe".to_string())?;
+
+    let mut report = Report::default();
+
+    if !same_file(source_exe, &target) {
+        win::clear_readonly_tree(&target);
+        fs::copy(source_exe, &target).map_err(|e| format!("cannot copy Miden.exe: {e}"))?;
+        report.step("Installed Miden.exe to Program Files");
+    }
+    if !same_file(&src_uninstall, &target_uninstall) {
+        win::clear_readonly_tree(&target_uninstall);
+        fs::copy(&src_uninstall, &target_uninstall).map_err(|e| format!("cannot copy Uninstall Miden.exe: {e}"))?;
+        report.step("Installed Uninstall Miden.exe to Program Files");
+    }
+
+    let mut made = 0u32;
+    if write_shortcut(&public_desktop().join("Miden.lnk"), &target, &dir, "", "Miden", Some(&target)).is_ok() {
+        made += 1;
+    }
+    let start = start_menu_programs();
+    let _ = fs::create_dir_all(&start);
+    if write_shortcut(&start.join("Miden.lnk"), &target, &dir, "", "Miden", Some(&target)).is_ok() {
+        made += 1;
+    }
+    if write_shortcut(&start.join("Uninstall Miden.lnk"), &target_uninstall, &dir, "--pause", "Uninstall Miden", Some(&target_uninstall)).is_ok() {
+        made += 1;
+    }
+    if made > 0 {
+        report.step(format!("Created {made} shortcuts (desktop and Start Menu)"));
+    } else {
+        report.note("Could not create shortcuts");
+    }
+
+    if register_uninstall(&dir, &target) {
+        report.step("Registered Miden in Apps & Features");
+    } else {
+        report.note("Could not register the Apps & Features entry");
+    }
+    Ok(report)
+}
+
+/// Everything Uninstall Miden removes. Returns what was done.
+pub fn uninstall() -> Report {
+    let mut report = Report::default();
+    let dir = install_dir();
+    let backup = dir.join("backup");
+    let current = std::env::current_exe().ok();
+
+    // Let any open Miden window close first.
+    close_miden_windows();
+
+    // Undo Miden's work on every Roblox install (unlock, settings, cursors).
+    for install in discover::find_all() {
+        let sub = harden::revert(&install, Some(&backup));
+        merge(&mut report, sub);
+    }
+
+    // Put the Windows tweaks back and delete the saved state.
+    let sub = tweaks::restore(&mut Report::default());
+    if sub {
+        report.step("Restored the original Windows GPU and Game DVR settings");
+    }
+
+    // Shortcuts.
+    let mut shortcuts = 0u32;
+    for lnk in [public_desktop().join("Miden.lnk"), start_menu_programs().join("Miden.lnk"), start_menu_programs().join("Uninstall Miden.lnk")] {
+        if fs::remove_file(&lnk).is_ok() {
+            shortcuts += 1;
+        }
+    }
+    if shortcuts > 0 {
+        report.step(format!("Removed {shortcuts} shortcuts"));
+    }
+
+    // Registry entries: Apps & Features and Miden's own keys.
+    win::reg_delete_tree(RegRoot::LocalMachine, UNINSTALL_KEY);
+    win::reg_delete_tree(RegRoot::LocalMachine, "SOFTWARE\\Miden");
+    win::reg_delete_tree(RegRoot::CurrentUser, "Software\\Miden");
+
+    // Program files.
+    if dir.is_dir() {
+        let running_inside = current
+            .as_ref()
+            .and_then(|c| c.parent())
+            .and_then(|p| fs::canonicalize(p).ok())
+            .zip(fs::canonicalize(&dir).ok())
+            .map(|(a, b)| a == b)
+            .unwrap_or(false);
+
+        let mut freed = 0u64;
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if let Some(cur) = &current {
+                    if running_inside && same_file(cur, &path) {
+                        continue;
+                    }
+                }
+                if let Some(bytes) = harden::remove_path(&path) {
+                    freed += bytes;
+                }
+            }
+        }
+        if freed > 0 {
+            report.removed_bytes += freed;
+            report.step(format!("Removed Miden program files ({})", human_bytes(freed)));
+        }
+
+        if running_inside {
+            let exe_name = current
+                .as_ref()
+                .and_then(|c| c.file_name())
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| UNINSTALL_EXE.to_string());
+            schedule_self_delete(&dir, &exe_name);
+            report.step("Removed the remaining program files and the Miden folder");
+        } else {
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    report
+}
+
+fn close_miden_windows() {
+    const WM_CLOSE: u32 = 0x0010;
+    let class = win::wide("MidenWindow");
+    unsafe {
+        let hwnd = win::FindWindowW(class.as_ptr(), std::ptr::null());
+        if !hwnd.is_null() {
+            win::PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            win::Sleep(300);
+        }
+    }
+}
+
+fn schedule_self_delete(dir: &Path, exe_name: &str) {
+    let comspec = std::env::var("ComSpec").unwrap_or_else(|_| "C:\\Windows\\System32\\cmd.exe".to_string());
+    let self_path = dir.join(exe_name);
+    let miden = dir.join("Miden.exe");
+    // ping gives the uninstaller time to exit before cmd deletes the folder.
+    let command = format!(
+        "\"{comspec}\" /d /c ping -n 3 127.0.0.1 >nul & del /f /q \"{self_path}\" & del /f /q \"{miden}\" & rmdir /s /q \"{dir}\"",
+        self_path = self_path.display(),
+        miden = miden.display(),
+        dir = dir.display(),
+    );
+    win::run_hidden(&command);
+}
+
+fn register_uninstall(dir: &Path, exe: &Path) -> bool {
+    let key = UNINSTALL_KEY;
+    let uninstall = dir.join(UNINSTALL_EXE);
+    let mut ok = true;
+    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "DisplayName", APP_NAME);
+    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "DisplayVersion", VERSION);
+    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "Publisher", "fuvji");
+    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "DisplayIcon", &format!("{},0", exe.display()));
+    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "InstallLocation", &dir.to_string_lossy());
+    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "UninstallString", &format!("\"{}\"", uninstall.display()));
+    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "QuietUninstallString", &format!("\"{}\" --quiet", uninstall.display()));
+    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "URLInfoAbout", WEBSITE);
+    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "HelpLink", WEBSITE);
+    ok &= win::reg_set_dword(RegRoot::LocalMachine, key, "NoModify", 1);
+    ok &= win::reg_set_dword(RegRoot::LocalMachine, key, "NoRepair", 1);
+    let kb = (harden::path_size(dir) / 1024).max(1) as u32;
+    ok &= win::reg_set_dword(RegRoot::LocalMachine, key, "EstimatedSize", kb);
+    ok
+}
+
+// ---------- Shortcuts (IShellLinkW through COM) ----------
+
+#[repr(C)]
+struct Guid {
+    data1: u32,
+    data2: u16,
+    data3: u16,
+    data4: [u8; 8],
+}
+
+const CLSID_SHELL_LINK: Guid = Guid { data1: 0x0002_1401, data2: 0, data3: 0, data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46] };
+const IID_ISHELL_LINK_W: Guid = Guid { data1: 0x0002_14F9, data2: 0, data3: 0, data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46] };
+const IID_IPERSIST_FILE: Guid = Guid { data1: 0x0000_010B, data2: 0, data3: 0, data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46] };
+const RPC_E_CHANGED_MODE: i32 = -2_147_417_850;
+
+#[link(name = "ole32")]
+extern "system" {
+    fn CoInitializeEx(pvReserved: *mut std::ffi::c_void, dwCoInit: u32) -> i32;
+    fn CoUninitialize();
+    fn CoCreateInstance(rclsid: *const Guid, pUnkOuter: *mut std::ffi::c_void, dwClsContext: u32, riid: *const Guid, ppv: *mut *mut std::ffi::c_void) -> i32;
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn com_error(what: &str, hr: i32) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::Other, format!("{what} (0x{:08X})", hr as u32))
+}
+
+/// A COM interface pointer; calling Release on drop.
+struct ComPtr(*mut std::ffi::c_void);
+
+impl ComPtr {
+    unsafe fn call<F: Copy>(&self, slot: usize) -> F {
+        let table = *(self.0 as *const *const *const std::ffi::c_void);
+        std::mem::transmute_copy::<*const std::ffi::c_void, F>(&*table.add(slot))
+    }
+}
+
+impl Drop for ComPtr {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                let release: unsafe extern "system" fn(*mut std::ffi::c_void) -> u32 = self.call(2);
+                release(self.0);
+            }
+        }
+    }
+}
+
+/// Create a real Windows shortcut (.lnk) with the shell's own IShellLinkW.
+pub fn write_shortcut(path: &Path, target: &Path, workdir: &Path, arguments: &str, description: &str, icon: Option<&Path>) -> std::io::Result<()> {
+    unsafe {
+        let init = CoInitializeEx(std::ptr::null_mut(), 0x2 /* COINIT_APARTMENTTHREADED */);
+        if init < 0 && init != RPC_E_CHANGED_MODE {
+            return Err(com_error("could not start COM", init));
+        }
+        let result = write_shortcut_inner(path, target, workdir, arguments, description, icon);
+        if init == 0 {
+            CoUninitialize();
+        }
+        result
+    }
+}
+
+unsafe fn write_shortcut_inner(path: &Path, target: &Path, workdir: &Path, arguments: &str, description: &str, icon: Option<&Path>) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut link_raw: *mut std::ffi::c_void = std::ptr::null_mut();
+    let hr = CoCreateInstance(&CLSID_SHELL_LINK, std::ptr::null_mut(), 1, &IID_ISHELL_LINK_W, &mut link_raw);
+    if hr < 0 || link_raw.is_null() {
+        return Err(com_error("could not create ShellLink", hr));
+    }
+    let link = ComPtr(link_raw);
+
+    let target_w = wide(&target.to_string_lossy());
+    let set_path: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16) -> i32 = link.call(20);
+    let hr = set_path(link.0, target_w.as_ptr());
+    if hr < 0 {
+        return Err(com_error("SetPath failed", hr));
+    }
+    if !description.is_empty() {
+        let text = wide(description);
+        let f: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16) -> i32 = link.call(7);
+        f(link.0, text.as_ptr());
+    }
+    let dir = wide(&workdir.to_string_lossy());
+    let f: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16) -> i32 = link.call(9);
+    f(link.0, dir.as_ptr());
+    if !arguments.is_empty() {
+        let text = wide(arguments);
+        let f: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16) -> i32 = link.call(11);
+        f(link.0, text.as_ptr());
+    }
+    if let Some(icon_path) = icon {
+        let text = wide(&icon_path.to_string_lossy());
+        let f: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, i32) -> i32 = link.call(17);
+        f(link.0, text.as_ptr(), 0);
+    }
+
+    let mut persist_raw: *mut std::ffi::c_void = std::ptr::null_mut();
+    let query: unsafe extern "system" fn(*mut std::ffi::c_void, *const Guid, *mut *mut std::ffi::c_void) -> i32 = link.call(0);
+    let hr = query(link.0, &IID_IPERSIST_FILE, &mut persist_raw);
+    if hr < 0 || persist_raw.is_null() {
+        return Err(com_error("QueryInterface(IPersistFile) failed", hr));
+    }
+    let persist = ComPtr(persist_raw);
+    let file = wide(&path.to_string_lossy());
+    let save: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, i32) -> i32 = persist.call(6);
+    let hr = save(persist.0, file.as_ptr(), 1);
+    if hr < 0 {
+        return Err(com_error("saving the shortcut failed", hr));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read_shortcut(path: &Path) -> (String, String, String) {
+        unsafe {
+            let init = CoInitializeEx(std::ptr::null_mut(), 0x2);
+            let mut link_raw: *mut std::ffi::c_void = std::ptr::null_mut();
+            let hr = CoCreateInstance(&CLSID_SHELL_LINK, std::ptr::null_mut(), 1, &IID_ISHELL_LINK_W, &mut link_raw);
+            assert!(hr >= 0, "CoCreateInstance failed: {hr}");
+            let link = ComPtr(link_raw);
+            let mut persist_raw: *mut std::ffi::c_void = std::ptr::null_mut();
+            let query: unsafe extern "system" fn(*mut std::ffi::c_void, *const Guid, *mut *mut std::ffi::c_void) -> i32 = link.call(0);
+            assert!(query(link.0, &IID_IPERSIST_FILE, &mut persist_raw) >= 0);
+            let persist = ComPtr(persist_raw);
+            let file = wide(&path.to_string_lossy());
+            let load: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, u32) -> i32 = persist.call(5);
+            assert!(load(persist.0, file.as_ptr(), 0) >= 0, "IPersistFile::Load failed");
+
+            let mut target = [0u16; 520];
+            let get_path: unsafe extern "system" fn(*mut std::ffi::c_void, *mut u16, i32, *mut std::ffi::c_void, u32) -> i32 = link.call(3);
+            assert!(get_path(link.0, target.as_mut_ptr(), target.len() as i32, std::ptr::null_mut(), 0) >= 0);
+            let mut args = [0u16; 520];
+            let get_args: unsafe extern "system" fn(*mut std::ffi::c_void, *mut u16, i32) -> i32 = link.call(10);
+            assert!(get_args(link.0, args.as_mut_ptr(), args.len() as i32) >= 0);
+            let mut workdir = [0u16; 520];
+            let get_dir: unsafe extern "system" fn(*mut std::ffi::c_void, *mut u16, i32) -> i32 = link.call(8);
+            assert!(get_dir(link.0, workdir.as_mut_ptr(), workdir.len() as i32) >= 0);
+
+            if init == 0 {
+                CoUninitialize();
+            }
+            let cut = |buf: &[u16]| {
+                let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                String::from_utf16_lossy(&buf[..end])
+            };
+            (cut(&target), cut(&args), cut(&workdir))
+        }
+    }
+
+    #[test]
+    fn writes_a_real_windows_shortcut() {
+        let dir = std::env::temp_dir().join(format!("miden-lnk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("Miden.exe");
+        fs::write(&exe, b"stub").unwrap();
+        let lnk = dir.join("Miden.lnk");
+        write_shortcut(&lnk, &exe, &dir, "--pause", "Miden shortcut", Some(&exe)).unwrap();
+        let (target, args, workdir) = read_shortcut(&lnk);
+        assert_eq!(Path::new(&target), exe.as_path());
+        assert_eq!(args, "--pause");
+        assert_eq!(Path::new(&workdir), dir.as_path());
+        let bytes = fs::read(&lnk).unwrap();
+        assert_eq!(&bytes[0..4], &0x4Cu32.to_le_bytes());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

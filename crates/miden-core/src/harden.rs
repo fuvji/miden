@@ -1,0 +1,837 @@
+//! The optimize pass: strip Roblox, install Miden's settings and cursors,
+//! verify the result and lock the folders so updates cannot undo it.
+
+use crate::assets;
+use crate::lock;
+use crate::model::{human_bytes, Install, Platform, Report};
+use crate::rules;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub struct OptimizeOptions<'a> {
+    /// Folder that receives a backup of the original cursors (the Miden
+    /// install folder). `None` disables the backup.
+    pub backup_dir: Option<&'a Path>,
+    /// Erase Roblox's own logs and crash dumps in the user profile.
+    pub clean_logs: bool,
+    /// Apply the Windows GPU and Game DVR tweaks.
+    pub apply_tweaks: bool,
+}
+
+impl<'a> OptimizeOptions<'a> {
+    pub fn new(backup_dir: Option<&'a Path>) -> Self {
+        Self { backup_dir, clean_logs: true, apply_tweaks: true }
+    }
+}
+
+/// Result of checking an install against Miden's rules.
+#[derive(Clone, Debug)]
+pub struct Status {
+    /// Renderer kept in `shaders`.
+    pub shader: String,
+    /// Bytes of bloat that are still present.
+    pub bloat_bytes: u64,
+    /// Number of bloat items (files, folders, missing settings) still present.
+    pub bloat_items: u64,
+    /// Folders that are locked right now.
+    pub locked: u32,
+    /// Folders Miden locks for this install.
+    pub lock_total: u32,
+    pub optimized: bool,
+}
+
+/// Total size of a file or folder tree in bytes.
+pub fn path_size(path: &Path) -> u64 {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(_) => return 0,
+    };
+    if meta.file_type().is_symlink() {
+        return 0;
+    }
+    if meta.is_dir() {
+        let mut total = 0u64;
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                total += path_size(&entry.path());
+            }
+        }
+        total
+    } else {
+        meta.len()
+    }
+}
+
+fn clear_readonly(path: &Path) {
+    #[cfg(windows)]
+    {
+        crate::win::clear_readonly_tree(path);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+    }
+}
+
+/// Remove a file or folder tree. Returns the freed bytes, or `None` when the
+/// path did not exist or could not be removed.
+pub fn remove_path(path: &Path) -> Option<u64> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    let size = path_size(path);
+    clear_readonly(path);
+    if meta.is_dir() {
+        let _ = fs::remove_dir_all(path);
+    } else {
+        let _ = fs::remove_file(path);
+    }
+    if fs::symlink_metadata(path).is_ok() {
+        None
+    } else {
+        Some(size)
+    }
+}
+
+#[derive(Default)]
+struct Batch {
+    bytes: u64,
+    items: u64,
+}
+
+impl Batch {
+    fn purge(&mut self, path: &Path) -> bool {
+        match remove_path(path) {
+            Some(bytes) => {
+                self.bytes += bytes;
+                self.items += 1;
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn report(self, report: &mut Report, label: &str) {
+        if self.items > 0 {
+            report.removed_bytes += self.bytes;
+            report.removed_items += self.items;
+            report.step(format!("{label} ({} items, {})", self.items, human_bytes(self.bytes)));
+        }
+    }
+}
+
+fn purge_children(dir: &Path, batch: &mut Batch) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            batch.purge(&entry.path());
+        }
+    }
+}
+
+fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&from, &to)?;
+        } else {
+            fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
+fn count_files(dir: &Path) -> usize {
+    let mut count = 0usize;
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                count += count_files(&path);
+            } else {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+// ---------- Individual passes ----------
+
+fn clean_ssl(install: &Install, report: &mut Report) {
+    let mut dirs = vec![install.ssl()];
+    if install.platform == Platform::MacOs {
+        dirs.push(install.root.join("MacOS").join("RobloxPlayerInstaller.app").join("Contents").join("Resources").join("ssl"));
+    }
+    let mut batch = Batch::default();
+    for dir in dirs {
+        if dir.is_dir() {
+            purge_children(&dir, &mut batch);
+        }
+    }
+    batch.report(report, "Erased ssl certificates");
+}
+
+fn clean_platform_content(install: &Install, report: &mut Report) {
+    let mut batch = Batch::default();
+    purge_children(&install.platform_content().join("pc"), &mut batch);
+    batch.report(report, "Erased PlatformContent/pc assets");
+}
+
+fn clean_extra_content(install: &Install, report: &mut Report) {
+    for name in rules::EXTRA_TEXTURE_DIRS {
+        let path = install.extra_content().join(name);
+        if let Some(bytes) = remove_path(&path) {
+            report.removed_bytes += bytes;
+            report.removed_items += 1;
+            report.step(format!("Removed ExtraContent/{name} ({})", human_bytes(bytes)));
+        }
+    }
+}
+
+fn clean_shaders(install: &Install, report: &mut Report) {
+    let dir = install.shaders();
+    if !dir.is_dir() {
+        return;
+    }
+    let entries: Vec<(String, PathBuf)> = fs::read_dir(&dir)
+        .map(|rd| rd.flatten().map(|e| (e.file_name().to_string_lossy().to_string(), e.path())).collect())
+        .unwrap_or_default();
+    let names: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
+    let plan = rules::choose_shaders(install.platform, &names);
+    let mut batch = Batch::default();
+    for (name, path) in &entries {
+        if !plan.keeps(name) {
+            batch.purge(path);
+        }
+    }
+    if batch.items > 0 {
+        report.removed_bytes += batch.bytes;
+        report.removed_items += batch.items;
+        report.step(format!("Trimmed shaders to {} only ({})", plan.active, human_bytes(batch.bytes)));
+    }
+}
+
+fn clean_content(install: &Install, report: &mut Report) {
+    let content = install.content();
+    let textures = content.join("textures");
+
+    let mut batch = Batch::default();
+    for name in rules::STUDIO_TEXTURE_DIRS {
+        batch.purge(&textures.join(name));
+    }
+    for name in rules::STUDIO_TEXTURE_FILES {
+        batch.purge(&textures.join(name));
+    }
+    batch.report(report, "Removed Studio-only textures");
+
+    let mut batch = Batch::default();
+    for name in rules::STUDIO_MODEL_DIRS {
+        batch.purge(&content.join("models").join(name));
+    }
+    batch.report(report, "Removed Studio-only model previews");
+
+    let mut batch = Batch::default();
+    for name in rules::AVATAR_EDITOR_FILES {
+        batch.purge(&content.join("avatar").join(name));
+    }
+    for name in rules::AVATAR_EDITOR_DIRS {
+        batch.purge(&content.join("avatar").join(name));
+    }
+    batch.report(report, "Removed Studio-only avatar editor files");
+
+    let mut batch = Batch::default();
+    for name in rules::SKY_BLOAT {
+        batch.purge(&content.join("sky").join(name));
+    }
+    batch.report(report, "Removed cloud, sun and lighting textures");
+}
+
+fn clean_root_junk(install: &Install, report: &mut Report) {
+    let mut batch = Batch::default();
+    for name in rules::ROOT_JUNK_FILES {
+        batch.purge(&install.root.join(name));
+    }
+    if install.platform == Platform::MacOs {
+        for name in rules::ROOT_JUNK_FILES {
+            batch.purge(&install.root.join("MacOS").join(name));
+        }
+    }
+    for name in rules::ROOT_JUNK_DIRS {
+        batch.purge(&install.root.join(name));
+    }
+    batch.report(report, "Removed crash handler and runtime installer junk");
+}
+
+fn clean_dead_files(install: &Install, report: &mut Report) {
+    let mut batch = Batch::default();
+    let places = install.extra_content().join(rules::EXTRA_PLACES_DIR);
+    if let Ok(entries) = fs::read_dir(&places) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if rules::JUNK_PLACE_MARKERS.iter().any(|m| name.contains(m)) {
+                batch.purge(&entry.path());
+            }
+        }
+    }
+    remove_marked(&install.res.join(rules::AVATAR_SCRIPTS_DIR), &mut batch);
+    batch.report(report, "Removed dead and test files");
+}
+
+fn remove_marked(dir: &Path, batch: &mut Batch) {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if rules::JUNK_NAME_MARKERS.iter().any(|m| name.contains(m)) {
+            batch.purge(&path);
+        } else if path.is_dir() {
+            remove_marked(&path, batch);
+        }
+    }
+}
+
+// ---------- ClientSettings and cursors ----------
+
+/// True when the installed settings file is byte-identical to Miden's.
+pub fn settings_match(install: &Install) -> bool {
+    fs::read(install.settings.join("ClientAppSettings.json"))
+        .map(|data| data == assets::CLIENT_APP_SETTINGS.as_bytes())
+        .unwrap_or(false)
+}
+
+fn install_client_settings(install: &Install, report: &mut Report) {
+    if !settings_match(install) {
+        let target = install.settings.join("ClientAppSettings.json");
+        clear_readonly(&target);
+        if fs::create_dir_all(&install.settings).is_ok() && fs::write(&target, assets::CLIENT_APP_SETTINGS).is_ok() {
+            report.step("Installed tuned ClientSettings");
+        } else {
+            report.note("Could not write ClientSettings; run Miden as administrator");
+        }
+    }
+    let bak = install.settings.join("ClientAppSettings.json.bak");
+    if let Some(bytes) = remove_path(&bak) {
+        report.removed_bytes += bytes;
+        report.removed_items += 1;
+        report.step("Removed ClientSettings backup junk");
+    }
+}
+
+/// True when the Cursors folder contains exactly Miden's cursor files.
+pub fn cursors_match(target: &Path) -> bool {
+    if !target.is_dir() {
+        return false;
+    }
+    for (rel, bytes) in assets::CURSORS {
+        match fs::read(target.join(rel)) {
+            Ok(data) if data == *bytes => {}
+            _ => return false,
+        }
+    }
+    count_files(target) == assets::CURSORS.len()
+}
+
+fn install_cursors(install: &Install, backup_dir: Option<&Path>, report: &mut Report) {
+    let target = install.cursors();
+    if cursors_match(&target) {
+        return;
+    }
+    if target.exists() {
+        // Keep the first original set so Uninstall can put it back.
+        if let Some(dir) = backup_dir {
+            let backup = dir.join("Cursors");
+            if !backup.exists() && count_files(&target) > 0 {
+                let _ = copy_tree(&target, &backup);
+            }
+        }
+        clear_readonly(&target);
+        let _ = fs::remove_dir_all(&target);
+    }
+    let mut ok = true;
+    for (rel, bytes) in assets::CURSORS {
+        let path = target.join(rel);
+        if let Some(parent) = path.parent() {
+            ok &= fs::create_dir_all(parent).is_ok();
+        }
+        ok &= fs::write(&path, bytes).is_ok();
+    }
+    if ok {
+        report.step("Installed the custom Miden cursors");
+    } else {
+        report.note("Could not write custom cursors; run Miden as administrator");
+    }
+}
+
+// ---------- Logs ----------
+
+fn logs_dir(platform: Platform) -> Option<PathBuf> {
+    match platform {
+        Platform::Windows => std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox").join("logs")),
+        Platform::MacOs => std::env::var_os("HOME").map(|v| PathBuf::from(v).join("Library").join("Logs").join("Roblox")),
+        Platform::Linux => None,
+    }
+}
+
+fn clean_logs(platform: Platform, report: &mut Report) {
+    let Some(dir) = logs_dir(platform) else { return };
+    let mut bytes = 0u64;
+    let mut items = 0u64;
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            // Files held open by a running game are skipped, never forced.
+            if let Some(freed) = remove_path(&entry.path()) {
+                bytes += freed;
+                items += 1;
+            }
+        }
+    }
+    if items > 0 {
+        report.removed_bytes += bytes;
+        report.removed_items += items;
+        report.step(format!("Erased Roblox logs and crash dumps ({items} items, {})", human_bytes(bytes)));
+    }
+}
+
+// ---------- Locking ----------
+
+/// Lock every folder Miden owns on this install. Returns how many locked.
+pub fn apply_locks(install: &Install) -> u32 {
+    let ssl = install.ssl();
+    if !ssl.exists() {
+        let _ = fs::create_dir_all(&ssl);
+    }
+    let mut locked = 0u32;
+    for dir in install.locked_dirs() {
+        if dir.is_dir() && lock::lock(&dir) {
+            locked += 1;
+        }
+    }
+    locked
+}
+
+/// Unlock every folder Miden owns on this install.
+pub fn release_locks(install: &Install) -> u32 {
+    let mut unlocked = 0u32;
+    for dir in install.locked_dirs() {
+        if dir.is_dir() && lock::unlock(&dir) {
+            unlocked += 1;
+        }
+    }
+    unlocked
+}
+
+// ---------- Public entry points ----------
+
+/// Strip the install, install Miden's payload, and lock everything.
+pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
+    let mut report = Report::default();
+
+    // On POSIX, locked folders get owner write back for the edit pass.
+    // On Windows Miden runs elevated, so the ACL already lets it in.
+    for dir in install.locked_dirs() {
+        lock::prepare_modify(&dir);
+    }
+
+    clean_ssl(install, &mut report);
+    clean_platform_content(install, &mut report);
+    clean_extra_content(install, &mut report);
+    clean_shaders(install, &mut report);
+    clean_content(install, &mut report);
+    clean_root_junk(install, &mut report);
+    clean_dead_files(install, &mut report);
+    install_client_settings(install, &mut report);
+    install_cursors(install, opts.backup_dir, &mut report);
+    if opts.clean_logs {
+        clean_logs(install.platform, &mut report);
+    }
+    if opts.apply_tweaks {
+        #[cfg(windows)]
+        {
+            if install.platform == Platform::Windows {
+                crate::tweaks::apply(&mut report);
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = &mut report;
+        }
+    }
+
+    report.locked = apply_locks(install);
+    report
+}
+
+/// Check an install against every rule without changing anything.
+pub fn verify(install: &Install) -> Status {
+    let mut bytes = 0u64;
+    let mut items = 0u64;
+    let add = |path: &Path, bytes: &mut u64, items: &mut u64| {
+        if fs::symlink_metadata(path).is_ok() {
+            *bytes += path_size(path);
+            *items += 1;
+        }
+    };
+
+    let mut batch = (0u64, 0u64);
+    let mut count_children = |dir: &Path| {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                add(&entry.path(), &mut batch.0, &mut batch.1);
+            }
+        }
+    };
+    count_children(&install.ssl());
+    count_children(&install.platform_content().join("pc"));
+    bytes += batch.0;
+    items += batch.1;
+
+    for name in rules::EXTRA_TEXTURE_DIRS {
+        add(&install.extra_content().join(name), &mut bytes, &mut items);
+    }
+
+    let mut shader = String::from("none");
+    let shaders = install.shaders();
+    if let Ok(entries) = fs::read_dir(&shaders) {
+        let all: Vec<(String, PathBuf)> = entries.flatten().map(|e| (e.file_name().to_string_lossy().to_string(), e.path())).collect();
+        let names: Vec<String> = all.iter().map(|(n, _)| n.clone()).collect();
+        let plan = rules::choose_shaders(install.platform, &names);
+        shader = plan.active.to_string();
+        for (name, path) in &all {
+            if !plan.keeps(name) {
+                add(path, &mut bytes, &mut items);
+            }
+        }
+    }
+
+    let content = install.content();
+    let textures = content.join("textures");
+    for name in rules::STUDIO_TEXTURE_DIRS {
+        add(&textures.join(name), &mut bytes, &mut items);
+    }
+    for name in rules::STUDIO_TEXTURE_FILES {
+        add(&textures.join(name), &mut bytes, &mut items);
+    }
+    for name in rules::STUDIO_MODEL_DIRS {
+        add(&content.join("models").join(name), &mut bytes, &mut items);
+    }
+    for name in rules::AVATAR_EDITOR_FILES {
+        add(&content.join("avatar").join(name), &mut bytes, &mut items);
+    }
+    for name in rules::AVATAR_EDITOR_DIRS {
+        add(&content.join("avatar").join(name), &mut bytes, &mut items);
+    }
+    for name in rules::SKY_BLOAT {
+        add(&content.join("sky").join(name), &mut bytes, &mut items);
+    }
+    for name in rules::ROOT_JUNK_FILES {
+        add(&install.root.join(name), &mut bytes, &mut items);
+    }
+    for name in rules::ROOT_JUNK_DIRS {
+        add(&install.root.join(name), &mut bytes, &mut items);
+    }
+
+    // Dead files and test places.
+    let mut dead = (0u64, 0u64);
+    let places = install.extra_content().join(rules::EXTRA_PLACES_DIR);
+    if let Ok(entries) = fs::read_dir(&places) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if rules::JUNK_PLACE_MARKERS.iter().any(|m| name.contains(m)) {
+                add(&entry.path(), &mut dead.0, &mut dead.1);
+            }
+        }
+    }
+    count_marked(&install.res.join(rules::AVATAR_SCRIPTS_DIR), &mut dead.0, &mut dead.1);
+    bytes += dead.0;
+    items += dead.1;
+
+    if !settings_match(install) {
+        items += 1;
+    }
+    if !cursors_match(&install.cursors()) {
+        items += 1;
+    }
+
+    let dirs = install.locked_dirs();
+    let mut locked = 0u32;
+    for dir in &dirs {
+        if dir.is_dir() && lock::is_locked(dir) {
+            locked += 1;
+        }
+    }
+    let lock_total = dirs.len() as u32;
+
+    Status {
+        shader,
+        bloat_bytes: bytes,
+        bloat_items: items,
+        locked,
+        lock_total,
+        optimized: items == 0 && locked == lock_total,
+    }
+}
+
+fn count_marked(dir: &Path, bytes: &mut u64, items: &mut u64) {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if rules::JUNK_NAME_MARKERS.iter().any(|m| name.contains(m)) {
+            if fs::symlink_metadata(&path).is_ok() {
+                *bytes += path_size(&path);
+                *items += 1;
+            }
+        } else if path.is_dir() {
+            count_marked(&path, bytes, items);
+        }
+    }
+}
+
+/// Unlock the install so Roblox can update again.
+pub fn restore(install: &Install) -> Report {
+    let mut report = Report::default();
+    let unlocked = release_locks(install);
+    if unlocked > 0 {
+        report.step(format!("Unlocked {unlocked} Roblox folders so Roblox can update again"));
+    }
+    report
+}
+
+/// Undo Miden's payload on an install: unlock, remove injected settings that
+/// still match ours, and put the original cursors back when a backup exists.
+pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
+    let mut report = Report::default();
+    let unlocked = release_locks(install);
+    if unlocked > 0 {
+        report.step(format!("Unlocked {unlocked} Roblox folders"));
+    }
+    if settings_match(install) {
+        for dir in [install.content(), install.settings.clone(), install.ssl(), install.extra_content(), install.platform_content(), install.shaders()] {
+            lock::prepare_modify(&dir);
+        }
+        let path = install.settings.join("ClientAppSettings.json");
+        if remove_path(&path).is_some() {
+            report.step("Removed Miden's ClientSettings from Roblox");
+        }
+    }
+    if let Some(dir) = backup_dir {
+        let backup = dir.join("Cursors");
+        if backup.is_dir() {
+            let target = install.cursors();
+            lock::prepare_modify(&install.content());
+            if target.exists() {
+                clear_readonly(&target);
+                let _ = fs::remove_dir_all(&target);
+            }
+            if let Some(parent) = target.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if copy_tree(&backup, &target).is_ok() {
+                report.step("Restored the original Roblox cursors");
+            }
+        }
+    }
+    report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Runner;
+
+    fn sandbox(name: &str) -> (PathBuf, Install) {
+        let base = std::env::temp_dir().join(format!("miden-harden-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let version = base.join("version-test0001");
+        for dir in [
+            "ssl",
+            "PlatformContent/pc/textures",
+            "PlatformContent/pc/terrain",
+            "ExtraContent/textures",
+            "ExtraContent/texture",
+            "ExtraContent/places",
+            "ExtraContent/LuaPackages",
+            "shaders",
+            "content/textures/StudioSharedUI",
+            "content/textures/ui",
+            "content/textures/Cursors",
+            "content/models/AssetImporter",
+            "content/models/Thumbnails",
+            "content/avatar/scripts",
+            "content/avatar/ugcValidation",
+            "content/sky",
+            "content/fonts",
+            "content/sounds",
+            "ClientSettings",
+            "WebView2RuntimeInstaller",
+        ] {
+            fs::create_dir_all(version.join(dir)).unwrap();
+        }
+        fs::write(version.join("RobloxPlayerBeta.exe"), b"player").unwrap();
+        fs::write(version.join("RobloxCrashHandler.exe"), vec![0u8; 1024]).unwrap();
+        fs::write(version.join("ssl/cacert.pem"), b"cert").unwrap();
+        fs::write(version.join("PlatformContent/pc/textures/a.tex"), vec![1u8; 2048]).unwrap();
+        fs::write(version.join("PlatformContent/pc/terrain/b.tex"), b"terrain").unwrap();
+        fs::write(version.join("ExtraContent/textures/big.tex"), vec![2u8; 4096]).unwrap();
+        fs::write(version.join("ExtraContent/texture/old.tex"), b"x").unwrap();
+        fs::write(version.join("ExtraContent/places/AbuseReportingTest.rbxl"), b"t").unwrap();
+        fs::write(version.join("ExtraContent/places/Maquettes.rbxl"), b"m").unwrap();
+        fs::write(version.join("ExtraContent/LuaPackages/keep.lua"), b"k").unwrap();
+        for pack in ["shaders_d3d10.pack", "shaders_d3d10_1.pack", "shaders_d3d11.pack", "shaders_glsl3.pack", "shaders_vulkan_desktop.pack"] {
+            fs::write(version.join("shaders").join(pack), b"pack").unwrap();
+        }
+        fs::write(version.join("content/textures/StudioSharedUI/x.png"), b"s").unwrap();
+        fs::write(version.join("content/textures/ui/health.png"), b"ui").unwrap();
+        fs::write(version.join("content/textures/ArrowCursor.png"), b"keep").unwrap();
+        fs::write(version.join("content/textures/ClassImages.PNG"), b"studio").unwrap();
+        fs::write(version.join("content/textures/Cursors/ArrowCursor.png"), b"old-cursor").unwrap();
+        fs::write(version.join("content/models/AssetImporter/preview.mesh"), b"p").unwrap();
+        fs::write(version.join("content/models/Thumbnails/scene.rbxl"), b"t").unwrap();
+        fs::write(version.join("content/avatar/scripts/humanoid.lua"), b"run").unwrap();
+        fs::write(version.join("content/avatar/scripts/humanoid_DEPRECATED_20260101.lua"), b"dead").unwrap();
+        fs::write(version.join("content/avatar/ugcValidation/rig.rbxm"), b"u").unwrap();
+        fs::write(version.join("content/avatar/morpherEditorR15.rbxmx"), b"u").unwrap();
+        fs::write(version.join("content/avatar/character.rbxm"), b"keep").unwrap();
+        fs::write(version.join("content/sky/clouds.dds"), vec![3u8; 1024]).unwrap();
+        fs::write(version.join("content/sky/bn.dds"), b"skybox").unwrap();
+        fs::write(version.join("content/fonts/Roboto-Regular.ttf"), b"font").unwrap();
+        fs::write(version.join("content/sounds/jump.mp3"), b"snd").unwrap();
+        fs::write(version.join("ClientSettings/ClientAppSettings.json"), b"{}").unwrap();
+        fs::write(version.join("ClientSettings/ClientAppSettings.json.bak"), b"{}").unwrap();
+        fs::write(version.join("WebView2RuntimeInstaller/setup.exe"), vec![0u8; 512]).unwrap();
+        fs::write(version.join("AppSettings.xml"), b"<Settings/>").unwrap();
+
+        let install = Install {
+            platform: Platform::Windows,
+            version: "version-test0001".to_string(),
+            root: version.clone(),
+            res: version.clone(),
+            settings: version.join("ClientSettings"),
+            player: version.join("RobloxPlayerBeta.exe"),
+            runner: Runner::Direct,
+        };
+        (base, install)
+    }
+
+    #[test]
+    fn optimize_removes_bloat_and_keeps_runtime_assets() {
+        let (base, install) = sandbox("optimize");
+        let backup = base.join("backup");
+        let mut opts = OptimizeOptions::new(Some(&backup));
+        opts.apply_tweaks = false;
+        opts.clean_logs = false;
+        let report = optimize(&install, &opts);
+        assert!(report.changed);
+        assert!(report.removed_items > 0);
+        assert_eq!(report.locked, 7, "all seven folders should be locked: {:?}", report.notes);
+
+        // Removed.
+        assert!(!install.ssl().join("cacert.pem").exists());
+        assert!(fs::read_dir(install.platform_content().join("pc")).unwrap().next().is_none());
+        assert!(!install.extra_content().join("textures").exists());
+        assert!(!install.extra_content().join("texture").exists());
+        assert!(!install.extra_content().join("places/AbuseReportingTest.rbxl").exists());
+        assert!(install.extra_content().join("places/Maquettes.rbxl").exists());
+        assert!(!install.root.join("RobloxCrashHandler.exe").exists());
+        assert!(!install.root.join("WebView2RuntimeInstaller").exists());
+        assert!(!install.content().join("textures/StudioSharedUI").exists());
+        assert!(!install.content().join("textures/ClassImages.PNG").exists());
+        assert!(!install.content().join("models/AssetImporter").exists());
+        assert!(!install.content().join("avatar/ugcValidation").exists());
+        assert!(!install.content().join("avatar/morpherEditorR15.rbxmx").exists());
+        assert!(!install.content().join("sky/clouds.dds").exists());
+        assert!(!install.content().join("avatar/scripts/humanoid_DEPRECATED_20260101.lua").exists());
+        assert!(!install.settings.join("ClientAppSettings.json.bak").exists());
+
+        // Kept.
+        assert!(install.extra_content().join("LuaPackages/keep.lua").exists());
+        assert!(install.content().join("textures/ui/health.png").exists());
+        assert!(install.content().join("textures/ArrowCursor.png").exists());
+        assert!(install.content().join("models/Thumbnails/scene.rbxl").exists());
+        assert!(install.content().join("avatar/character.rbxm").exists());
+        assert!(install.content().join("avatar/scripts/humanoid.lua").exists());
+        assert!(install.content().join("sky/bn.dds").exists());
+        assert!(install.content().join("fonts/Roboto-Regular.ttf").exists());
+        assert!(install.content().join("sounds/jump.mp3").exists());
+        assert!(install.root.join("AppSettings.xml").exists());
+
+        // Shaders: Windows keeps D3D11 only.
+        let shaders: Vec<String> = fs::read_dir(install.shaders()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(shaders, vec!["shaders_d3d11.pack"]);
+
+        // ClientSettings payload installed byte for byte.
+        assert_eq!(fs::read_to_string(install.settings.join("ClientAppSettings.json")).unwrap(), assets::CLIENT_APP_SETTINGS);
+
+        // Cursors replaced with the custom set and the original backed up.
+        assert!(cursors_match(&install.cursors()));
+        assert!(backup.join("Cursors/ArrowCursor.png").is_file());
+
+        // Verify reports a clean, locked install.
+        let status = verify(&install);
+        assert_eq!(status.bloat_items, 0, "unexpected bloat left: {status:?}");
+        assert_eq!(status.shader, "D3D11");
+        assert_eq!(status.locked, 7);
+        assert!(status.optimized);
+
+        // Second run changes nothing.
+        let second = optimize(&install, &opts);
+        assert!(!second.changed, "second pass should be a no-op: {:?}", second.steps);
+        assert_eq!(second.locked, 7);
+
+        // Unlock for cleanup so temp files can be removed.
+        release_locks(&install);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn verify_detects_restored_bloat() {
+        let (base, install) = sandbox("verify");
+        let mut opts = OptimizeOptions::new(None);
+        opts.apply_tweaks = false;
+        opts.clean_logs = false;
+        optimize(&install, &opts);
+        let clean = verify(&install);
+        assert!(clean.optimized);
+
+        // Simulate Roblox restoring something after unlocking.
+        release_locks(&install);
+        fs::create_dir_all(install.extra_content().join("textures")).unwrap();
+        fs::write(install.extra_content().join("textures/restored.tex"), vec![0u8; 100]).unwrap();
+        let dirty = verify(&install);
+        assert!(!dirty.optimized);
+        assert!(dirty.bloat_bytes >= 100);
+        assert!(dirty.locked < dirty.lock_total);
+
+        // The next pass removes it and locks again.
+        optimize(&install, &opts);
+        assert!(verify(&install).optimized);
+
+        release_locks(&install);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn revert_restores_settings_and_cursors() {
+        let (base, install) = sandbox("revert");
+        let backup = base.join("backup");
+        let mut opts = OptimizeOptions::new(Some(&backup));
+        opts.apply_tweaks = false;
+        opts.clean_logs = false;
+        optimize(&install, &opts);
+
+        let report = revert(&install, Some(&backup));
+        assert!(report.changed);
+        assert!(!install.settings.join("ClientAppSettings.json").exists());
+        assert_eq!(fs::read(install.content().join("textures/Cursors/ArrowCursor.png")).unwrap(), b"old-cursor");
+        let status = verify(&install);
+        assert_eq!(status.locked, 0);
+        let _ = fs::remove_dir_all(&base);
+    }
+}

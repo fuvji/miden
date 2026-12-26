@@ -1,0 +1,710 @@
+//! Windows bindings used by Miden: processes, registry, ACL folder locks, shell.
+//! Everything talks to the system DLLs directly; there are no external crates.
+
+#![allow(non_snake_case, non_camel_case_types, dead_code, clippy::missing_safety_doc)]
+
+use std::ffi::c_void;
+use std::mem::size_of;
+use std::path::Path;
+use std::ptr;
+
+pub type Handle = *mut c_void;
+pub type Hwnd = *mut c_void;
+pub type Hmodule = *mut c_void;
+pub type Hkey = *mut c_void;
+pub type Bool = i32;
+pub type Dword = u32;
+
+const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
+
+// Access rights and constants.
+pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+pub const PROCESS_SET_INFORMATION: u32 = 0x0200;
+pub const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
+const TOKEN_QUERY: u32 = 0x0008;
+const TOKEN_DUPLICATE: u32 = 0x0002;
+const TOKEN_ELEVATION: u32 = 20;
+const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
+const SECURITY_IMPERSONATION: u32 = 2;
+const TOKEN_PRIMARY: u32 = 1;
+const LOGON_WITH_PROFILE: u32 = 1;
+const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+pub const PROCESS_POWER_THROTTLING: u32 = 4;
+const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
+const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
+
+// Registry.
+pub const KEY_READ: u32 = 0x20019;
+pub const KEY_WRITE: u32 = 0x20006;
+pub const KEY_SET_VALUE: u32 = 0x0002;
+pub const REG_SZ: u32 = 1;
+pub const REG_DWORD: u32 = 4;
+pub const ERROR_SUCCESS: i32 = 0;
+pub const ERROR_FILE_NOT_FOUND: i32 = 2;
+
+// Security.
+const SE_FILE_OBJECT: u32 = 1;
+const DACL_SECURITY_INFORMATION: u32 = 0x0000_0004;
+const PROTECTED_DACL_SECURITY_INFORMATION: u32 = 0x8000_0000;
+const UNPROTECTED_DACL_SECURITY_INFORMATION: u32 = 0x2000_0000;
+const GRANT_ACCESS: u32 = 1;
+const SUB_CONTAINERS_AND_OBJECTS_INHERIT: u32 = 0x3;
+const TRUSTEE_IS_SID: u32 = 0;
+const TRUSTEE_IS_WELL_KNOWN_GROUP: u32 = 5;
+const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
+const FILE_GENERIC_READ_EXECUTE: u32 = 0x0012_00A9;
+const WIN_LOCAL_SYSTEM_SID: u32 = 22;
+const WIN_BUILTIN_ADMINISTRATORS_SID: u32 = 26;
+const WIN_BUILTIN_USERS_SID: u32 = 27;
+
+#[repr(C)]
+pub struct FilTime {
+    pub low: u32,
+    pub high: u32,
+}
+
+#[repr(C)]
+pub struct Win32FindDataW {
+    pub attributes: u32,
+    pub creation: FilTime,
+    pub access: FilTime,
+    pub write: FilTime,
+    pub size_high: u32,
+    pub size_low: u32,
+    pub reserved0: u32,
+    pub reserved1: u32,
+    pub file_name: [u16; 260],
+    pub alternate_name: [u16; 14],
+}
+
+#[repr(C)]
+pub struct StartupInfoW {
+    pub cb: u32,
+    pub lp_reserved: *mut u16,
+    pub lp_desktop: *mut u16,
+    pub lp_title: *mut u16,
+    pub dw_x: u32,
+    pub dw_y: u32,
+    pub dw_x_size: u32,
+    pub dw_y_size: u32,
+    pub dw_x_count_chars: u32,
+    pub dw_y_count_chars: u32,
+    pub dw_fill_attribute: u32,
+    pub dw_flags: u32,
+    pub w_show_window: u16,
+    pub cb_reserved2: u16,
+    pub lp_reserved2: *mut u8,
+    pub h_std_input: Handle,
+    pub h_std_output: Handle,
+    pub h_std_error: Handle,
+}
+
+#[repr(C)]
+pub struct ProcessInformation {
+    pub h_process: Handle,
+    pub h_thread: Handle,
+    pub dw_process_id: u32,
+    pub dw_thread_id: u32,
+}
+
+#[repr(C)]
+pub struct ProcessEntry32W {
+    pub dw_size: u32,
+    pub cnt_usage: u32,
+    pub th32_process_id: u32,
+    pub th32_default_heap_id: usize,
+    pub th32_module_id: u32,
+    pub cnt_threads: u32,
+    pub th32_parent_process_id: u32,
+    pub pc_pri_class_base: i32,
+    pub dw_flags: u32,
+    pub sz_exe_file: [u16; 260],
+}
+
+#[repr(C)]
+pub struct PowerThrottlingState {
+    pub version: u32,
+    pub control_mask: u32,
+    pub state_mask: u32,
+}
+
+#[repr(C)]
+struct TrusteeW {
+    multiple_trustee: *mut c_void,
+    multiple_trustee_operation: u32,
+    trustee_form: u32,
+    trustee_type: u32,
+    name: *mut c_void,
+}
+
+#[repr(C)]
+struct ExplicitAccessW {
+    access_permissions: u32,
+    access_mode: u32,
+    inheritance: u32,
+    trustee: TrusteeW,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    pub fn GetModuleHandleW(lpModuleName: *const u16) -> Hmodule;
+    pub fn GetModuleFileNameW(hModule: Hmodule, lpFilename: *mut u16, nSize: u32) -> u32;
+    pub fn GetLastError() -> u32;
+    pub fn CloseHandle(hObject: Handle) -> Bool;
+    pub fn CreateFileW(lpFileName: *const u16, dwDesiredAccess: u32, dwShareMode: u32, lpSecurityAttributes: *const c_void, dwCreationDisposition: u32, dwFlagsAndAttributes: u32, hTemplateFile: Handle) -> Handle;
+    pub fn ReadFile(hFile: Handle, lpBuffer: *mut c_void, nNumberOfBytesToRead: u32, lpNumberOfBytesRead: *mut u32, lpOverlapped: *mut c_void) -> Bool;
+    pub fn WriteFile(hFile: Handle, lpBuffer: *const c_void, nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: *mut u32, lpOverlapped: *mut c_void) -> Bool;
+    pub fn GetFileSizeEx(hFile: Handle, lpFileSize: *mut i64) -> Bool;
+    pub fn GetFileAttributesW(lpFileName: *const u16) -> u32;
+    pub fn SetFileAttributesW(lpFileName: *const u16, dwFileAttributes: u32) -> Bool;
+    pub fn DeleteFileW(lpFileName: *const u16) -> Bool;
+    pub fn CreateDirectoryW(lpPathName: *const u16, lpSecurityAttributes: *const c_void) -> Bool;
+    pub fn GetCurrentProcess() -> Handle;
+    pub fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: Bool, dwProcessId: u32) -> Handle;
+    pub fn SetPriorityClass(hProcess: Handle, dwPriorityClass: u32) -> Bool;
+    pub fn SetProcessInformation(hProcess: Handle, ProcessInformationClass: u32, ProcessInformation: *mut c_void, ProcessInformationSize: u32) -> Bool;
+    pub fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> Handle;
+    pub fn Process32FirstW(hSnapshot: Handle, lppe: *mut ProcessEntry32W) -> Bool;
+    pub fn Process32NextW(hSnapshot: Handle, lppe: *mut ProcessEntry32W) -> Bool;
+    pub fn CreateProcessW(lpApplicationName: *const u16, lpCommandLine: *mut u16, lpProcessAttributes: *const c_void, lpThreadAttributes: *const c_void, bInheritHandles: Bool, dwCreationFlags: u32, lpEnvironment: *const c_void, lpCurrentDirectory: *const u16, lpStartupInfo: *mut StartupInfoW, lpProcessInformation: *mut ProcessInformation) -> Bool;
+    pub fn Sleep(dwMilliseconds: u32);
+    pub fn GetSystemTimeAsFileTime(lpSystemTimeAsFileTime: *mut FilTime);
+    pub fn LoadLibraryW(lpLibFileName: *const u16) -> Hmodule;
+    pub fn GetProcAddress(hModule: Hmodule, lpProcName: *const u8) -> *const c_void;
+    pub fn LocalFree(hMem: *mut c_void) -> *mut c_void;
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn RegCreateKeyExW(hKey: Hkey, lpSubKey: *const u16, Reserved: u32, lpClass: *mut u16, dwOptions: u32, samDesired: u32, lpSecurityAttributes: *const c_void, phkResult: *mut Hkey, lpdwDisposition: *mut u32) -> i32;
+    fn RegOpenKeyExW(hKey: Hkey, lpSubKey: *const u16, ulOptions: u32, samDesired: u32, phkResult: *mut Hkey) -> i32;
+    fn RegSetValueExW(hKey: Hkey, lpValueName: *const u16, Reserved: u32, dwType: u32, lpData: *const u8, cbData: u32) -> i32;
+    fn RegQueryValueExW(hKey: Hkey, lpValueName: *const u16, lpReserved: *mut u32, lpType: *mut u32, lpData: *mut u8, lpcbData: *mut u32) -> i32;
+    fn RegDeleteValueW(hKey: Hkey, lpValueName: *const u16) -> i32;
+    fn RegDeleteTreeW(hKey: Hkey, lpSubKey: *const u16) -> i32;
+    fn RegCloseKey(hKey: Hkey) -> i32;
+    fn OpenProcessToken(ProcessHandle: Handle, DesiredAccess: u32, TokenHandle: *mut Handle) -> Bool;
+    fn GetTokenInformation(TokenHandle: Handle, TokenInformationClass: u32, TokenInformation: *mut c_void, TokenInformationLength: u32, ReturnLength: *mut u32) -> Bool;
+    fn DuplicateTokenEx(hExistingToken: Handle, dwDesiredAccess: u32, lpTokenAttributes: *const c_void, ImpersonationLevel: u32, TokenType: u32, phNewToken: *mut Handle) -> Bool;
+    fn CreateProcessWithTokenW(hToken: Handle, dwLogonFlags: u32, lpApplicationName: *const u16, lpCommandLine: *mut u16, dwCreationFlags: u32, lpEnvironment: *const c_void, lpCurrentDirectory: *const u16, lpStartupInfo: *mut StartupInfoW, lpProcessInformation: *mut ProcessInformation) -> Bool;
+    fn CreateWellKnownSid(wellKnownSidType: u32, domainSid: *mut c_void, pSid: *mut c_void, cbSid: *mut u32) -> Bool;
+    fn SetEntriesInAclW(cCountOfExplicitEntries: u32, pListOfExplicitEntries: *const ExplicitAccessW, OldAcl: *mut c_void, NewAcl: *mut *mut c_void) -> u32;
+    fn SetNamedSecurityInfoW(pObjectName: *mut u16, ObjectType: u32, SecurityInfo: u32, psidOwner: *mut c_void, psidGroup: *mut c_void, pDacl: *mut c_void, pSacl: *mut c_void) -> u32;
+    fn InitializeAcl(pAcl: *mut c_void, nAclLength: u32, dwAclRevision: u32) -> Bool;
+    fn GetNamedSecurityInfoW(pObjectName: *mut u16, ObjectType: u32, SecurityInfo: u32, ppsidOwner: *mut *mut c_void, ppsidGroup: *mut *mut c_void, ppDacl: *mut *mut c_void, ppSacl: *mut *mut c_void, ppSecurityDescriptor: *mut *mut c_void) -> u32;
+    fn GetSecurityDescriptorControl(pSecurityDescriptor: *mut c_void, pControl: *mut u16, lpdwRevision: *mut u32) -> Bool;
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    pub fn ShellExecuteW(hwnd: Hwnd, lpOperation: *const u16, lpFile: *const u16, lpParameters: *const u16, lpDirectory: *const u16, nShowCmd: i32) -> isize;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    pub fn GetShellWindow() -> Hwnd;
+    pub fn GetWindowThreadProcessId(hWnd: Hwnd, lpdwProcessId: *mut u32) -> u32;
+    pub fn FindWindowW(lpClassName: *const u16, lpWindowName: *const u16) -> Hwnd;
+    pub fn PostMessageW(hWnd: Hwnd, Msg: u32, wParam: usize, lParam: isize) -> Bool;
+}
+
+// ---------- Strings ----------
+
+/// UTF-16 with a terminating NUL.
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// UTF-16 without a terminating NUL.
+pub fn wide_raw(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
+
+/// Path as UTF-16 with a terminating NUL. Extended-length prefix is added for
+/// paths that are long enough to need it.
+pub fn wide_path(path: &Path) -> Vec<u16> {
+    let text = path.to_string_lossy();
+    wide(&text)
+}
+
+pub fn from_wide(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+// ---------- File attributes ----------
+
+fn walk_tree(dir: &Path, visit: &dyn Fn(&Path, bool)) {
+    let meta = match std::fs::symlink_metadata(dir) {
+        Ok(m) => m,
+        Err(_) => return,
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    let is_dir = meta.is_dir();
+    visit(dir, is_dir);
+    if is_dir {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                walk_tree(&entry.path(), visit);
+            }
+        }
+    }
+}
+
+fn set_attributes(path: &Path, attributes: u32) {
+    let w = wide_path(path);
+    unsafe {
+        SetFileAttributesW(w.as_ptr(), attributes);
+    }
+}
+
+fn clear_readonly(path: &Path, is_dir: bool) {
+    let w = wide_path(path);
+    unsafe {
+        let attrs = GetFileAttributesW(w.as_ptr());
+        if attrs == u32::MAX {
+            return;
+        }
+        if attrs & FILE_ATTRIBUTE_READONLY != 0 {
+            let base = if is_dir { 0x10 } else { FILE_ATTRIBUTE_NORMAL };
+            SetFileAttributesW(w.as_ptr(), (attrs & !FILE_ATTRIBUTE_READONLY) | base);
+        }
+    }
+}
+
+/// Remove the read-only flag from a file or a whole tree.
+pub fn clear_readonly_tree(path: &Path) {
+    walk_tree(path, &clear_readonly);
+}
+
+fn mark_readonly(path: &Path, is_dir: bool) {
+    if is_dir {
+        return;
+    }
+    let w = wide_path(path);
+    unsafe {
+        let attrs = GetFileAttributesW(w.as_ptr());
+        if attrs == u32::MAX || attrs & FILE_ATTRIBUTE_READONLY != 0 {
+            return;
+        }
+        SetFileAttributesW(w.as_ptr(), attrs | FILE_ATTRIBUTE_READONLY);
+    }
+}
+
+/// Mark every file in a tree read-only, like the Properties checkbox.
+pub fn mark_readonly_tree(path: &Path) {
+    walk_tree(path, &mark_readonly);
+}
+
+// ---------- Elevation and processes ----------
+
+pub fn is_elevated() -> bool {
+    unsafe {
+        let mut token: Handle = ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return false;
+        }
+        let mut elevation: u32 = 0;
+        let mut len: u32 = 0;
+        let ok = GetTokenInformation(token, TOKEN_ELEVATION, &mut elevation as *mut u32 as *mut c_void, 4, &mut len);
+        CloseHandle(token);
+        ok != 0 && elevation != 0
+    }
+}
+
+fn explorer_primary_token() -> Option<Handle> {
+    unsafe {
+        let shell = GetShellWindow();
+        if shell.is_null() {
+            return None;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(shell, &mut pid);
+        if pid == 0 {
+            return None;
+        }
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let mut token: Handle = ptr::null_mut();
+        let ok = OpenProcessToken(process, TOKEN_DUPLICATE | TOKEN_QUERY, &mut token);
+        CloseHandle(process);
+        if ok == 0 {
+            return None;
+        }
+        let mut primary: Handle = ptr::null_mut();
+        let dup = DuplicateTokenEx(token, MAXIMUM_ALLOWED, ptr::null(), SECURITY_IMPERSONATION, TOKEN_PRIMARY, &mut primary);
+        CloseHandle(token);
+        if dup == 0 {
+            None
+        } else {
+            Some(primary)
+        }
+    }
+}
+
+/// Start the Roblox player. When Miden runs elevated, the game is started with
+/// the desktop shell's normal user token so the folder locks stay effective.
+pub fn launch_player(player: &Path, cwd: &Path) -> Result<u32, String> {
+    let app = wide_path(player);
+    let cmd = wide(&format!("\"{}\" -app", player.display()));
+    let dir = wide_path(cwd);
+
+    if is_elevated() {
+        if let Some(token) = explorer_primary_token() {
+            let pid = unsafe {
+                let mut si: StartupInfoW = std::mem::zeroed();
+                si.cb = size_of::<StartupInfoW>() as u32;
+                let mut pi: ProcessInformation = std::mem::zeroed();
+                let mut cmd_mut = cmd.clone();
+                let ok = CreateProcessWithTokenW(token, LOGON_WITH_PROFILE, app.as_ptr(), cmd_mut.as_mut_ptr(), 0, ptr::null(), dir.as_ptr(), &mut si, &mut pi);
+                CloseHandle(token);
+                if ok == 0 {
+                    None
+                } else {
+                    CloseHandle(pi.h_thread);
+                    CloseHandle(pi.h_process);
+                    Some(pi.dw_process_id)
+                }
+            };
+            if let Some(pid) = pid {
+                return Ok(pid);
+            }
+        }
+    }
+
+    unsafe {
+        let mut si: StartupInfoW = std::mem::zeroed();
+        si.cb = size_of::<StartupInfoW>() as u32;
+        let mut pi: ProcessInformation = std::mem::zeroed();
+        let mut cmd_mut = cmd.clone();
+        let ok = CreateProcessW(app.as_ptr(), cmd_mut.as_mut_ptr(), ptr::null(), ptr::null(), 0, 0, ptr::null(), dir.as_ptr(), &mut si, &mut pi);
+        if ok == 0 {
+            return Err(format!("could not start Roblox (error {})", GetLastError()));
+        }
+        CloseHandle(pi.h_thread);
+        CloseHandle(pi.h_process);
+        Ok(pi.dw_process_id)
+    }
+}
+
+/// Process ids whose executable name matches (case-insensitive).
+pub fn processes_named(name: &str) -> Vec<u32> {
+    let mut pids = Vec::new();
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap.is_null() || snap == INVALID_HANDLE_VALUE {
+            return pids;
+        }
+        let mut entry: ProcessEntry32W = std::mem::zeroed();
+        entry.dw_size = size_of::<ProcessEntry32W>() as u32;
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                let exe = from_wide(&entry.sz_exe_file);
+                if exe.eq_ignore_ascii_case(name) {
+                    pids.push(entry.th32_process_id);
+                }
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+    }
+    pids
+}
+
+/// Set Above Normal priority and turn off Efficiency Mode power throttling.
+/// Returns `(priority_set, power_throttling_off)`.
+pub fn boost_process(pid: u32) -> (bool, bool) {
+    unsafe {
+        let h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return (false, false);
+        }
+        let priority = SetPriorityClass(h, ABOVE_NORMAL_PRIORITY_CLASS) != 0;
+        let mut state = PowerThrottlingState { version: 1, control_mask: 1, state_mask: 0 };
+        let power = SetProcessInformation(h, PROCESS_POWER_THROTTLING, &mut state as *mut PowerThrottlingState as *mut c_void, size_of::<PowerThrottlingState>() as u32) != 0;
+        CloseHandle(h);
+        (priority, power)
+    }
+}
+
+/// Start a hidden console process (used for delayed self-deletion).
+pub fn run_hidden(command_line: &str) -> bool {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut cmd = wide(command_line);
+    unsafe {
+        let mut si: StartupInfoW = std::mem::zeroed();
+        si.cb = size_of::<StartupInfoW>() as u32;
+        let mut pi: ProcessInformation = std::mem::zeroed();
+        let ok = CreateProcessW(ptr::null(), cmd.as_mut_ptr(), ptr::null(), ptr::null(), 0, CREATE_NO_WINDOW, ptr::null(), ptr::null(), &mut si, &mut pi);
+        if ok == 0 {
+            return false;
+        }
+        CloseHandle(pi.h_thread);
+        CloseHandle(pi.h_process);
+        true
+    }
+}
+
+// ---------- Shell ----------
+
+/// Open a file, folder or URL with ShellExecuteW. Verbs: "open", "runas".
+pub fn shell_execute(verb: &str, file: &str, params: Option<&str>, cwd: Option<&Path>, show: i32) -> bool {
+    let op = wide(verb);
+    let f = wide(file);
+    let p = params.map(wide);
+    let d = cwd.map(wide_path);
+    unsafe {
+        let r = ShellExecuteW(ptr::null_mut(), op.as_ptr(), f.as_ptr(), p.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null()), d.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null()), show);
+        r > 32
+    }
+}
+
+// ---------- Registry ----------
+
+#[derive(Clone, Copy)]
+pub enum RegRoot {
+    CurrentUser,
+    LocalMachine,
+}
+
+impl RegRoot {
+    fn raw(self) -> Hkey {
+        match self {
+            RegRoot::CurrentUser => 0x8000_0001usize as Hkey,
+            RegRoot::LocalMachine => 0x8000_0002usize as Hkey,
+        }
+    }
+}
+
+/// Write a raw registry value.
+pub fn reg_set_raw(root: RegRoot, subkey: &str, value: &str, kind: u32, bytes: &[u8]) -> bool {
+    unsafe {
+        let mut key: Hkey = ptr::null_mut();
+        let sub = wide(subkey);
+        let rc = RegCreateKeyExW(root.raw(), sub.as_ptr(), 0, ptr::null_mut(), 0, KEY_WRITE, ptr::null(), &mut key, ptr::null_mut());
+        if rc != ERROR_SUCCESS {
+            return false;
+        }
+        let name = wide(value);
+        let rc = RegSetValueExW(key, name.as_ptr(), 0, kind, bytes.as_ptr(), bytes.len() as u32);
+        RegCloseKey(key);
+        rc == ERROR_SUCCESS
+    }
+}
+
+pub fn reg_set_sz(root: RegRoot, subkey: &str, value: &str, data: &str) -> bool {
+    let bytes = wide(data);
+    let raw: &[u8] = unsafe { std::slice::from_raw_parts(bytes.as_ptr() as *const u8, bytes.len() * 2) };
+    reg_set_raw(root, subkey, value, REG_SZ, raw)
+}
+
+pub fn reg_set_dword(root: RegRoot, subkey: &str, value: &str, data: u32) -> bool {
+    reg_set_raw(root, subkey, value, REG_DWORD, &data.to_le_bytes())
+}
+
+/// Read a raw registry value as `(kind, bytes)`.
+pub fn reg_get_raw(root: RegRoot, subkey: &str, value: &str) -> Option<(u32, Vec<u8>)> {
+    unsafe {
+        let mut key: Hkey = ptr::null_mut();
+        let sub = wide(subkey);
+        if RegOpenKeyExW(root.raw(), sub.as_ptr(), 0, KEY_READ, &mut key) != ERROR_SUCCESS {
+            return None;
+        }
+        let name = wide(value);
+        let mut kind: u32 = 0;
+        let mut size: u32 = 0;
+        let rc = RegQueryValueExW(key, name.as_ptr(), ptr::null_mut(), &mut kind, ptr::null_mut(), &mut size);
+        if rc != ERROR_SUCCESS {
+            RegCloseKey(key);
+            return None;
+        }
+        let mut buf = vec![0u8; size.max(1) as usize];
+        let rc = RegQueryValueExW(key, name.as_ptr(), ptr::null_mut(), &mut kind, buf.as_mut_ptr(), &mut size);
+        RegCloseKey(key);
+        if rc != ERROR_SUCCESS {
+            return None;
+        }
+        buf.truncate(size as usize);
+        Some((kind, buf))
+    }
+}
+
+pub fn reg_get_sz(root: RegRoot, subkey: &str, value: &str) -> Option<String> {
+    let (kind, bytes) = reg_get_raw(root, subkey, value)?;
+    if kind != REG_SZ || bytes.len() < 2 {
+        return None;
+    }
+    let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    Some(from_wide(&units))
+}
+
+pub fn reg_delete_value(root: RegRoot, subkey: &str, value: &str) -> bool {
+    unsafe {
+        let mut key: Hkey = ptr::null_mut();
+        let sub = wide(subkey);
+        if RegOpenKeyExW(root.raw(), sub.as_ptr(), 0, KEY_SET_VALUE, &mut key) != ERROR_SUCCESS {
+            return false;
+        }
+        let name = wide(value);
+        let rc = RegDeleteValueW(key, name.as_ptr());
+        RegCloseKey(key);
+        rc == ERROR_SUCCESS
+    }
+}
+
+pub fn reg_delete_tree(root: RegRoot, subkey: &str) -> bool {
+    unsafe {
+        let sub = wide(subkey);
+        let rc = RegDeleteTreeW(root.raw(), sub.as_ptr());
+        rc == ERROR_SUCCESS
+    }
+}
+
+// ---------- Folder locks (DACL) ----------
+
+/// Lock a folder: owner rights become read and execute only; SYSTEM and
+/// Administrators keep full control. The DACL is protected, so inherited
+/// write rights (the normal user) are replaced, not merged.
+pub fn lock_dir(path: &Path) -> bool {
+    unsafe {
+        let mut sid_system = [0u64; 12];
+        let mut sid_admins = [0u64; 12];
+        let mut sid_users = [0u64; 12];
+        let mut size: u32 = 68;
+        if CreateWellKnownSid(WIN_LOCAL_SYSTEM_SID, ptr::null_mut(), sid_system.as_mut_ptr() as *mut c_void, &mut size) == 0 {
+            return false;
+        }
+        size = 68;
+        if CreateWellKnownSid(WIN_BUILTIN_ADMINISTRATORS_SID, ptr::null_mut(), sid_admins.as_mut_ptr() as *mut c_void, &mut size) == 0 {
+            return false;
+        }
+        size = 68;
+        if CreateWellKnownSid(WIN_BUILTIN_USERS_SID, ptr::null_mut(), sid_users.as_mut_ptr() as *mut c_void, &mut size) == 0 {
+            return false;
+        }
+
+        let entry = |sid: *mut c_void, mask: u32| ExplicitAccessW {
+            access_permissions: mask,
+            access_mode: GRANT_ACCESS,
+            inheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+            trustee: TrusteeW { multiple_trustee: ptr::null_mut(), multiple_trustee_operation: 0, trustee_form: TRUSTEE_IS_SID, trustee_type: TRUSTEE_IS_WELL_KNOWN_GROUP, name: sid },
+        };
+        let entries = [
+            entry(sid_system.as_mut_ptr() as *mut c_void, FILE_ALL_ACCESS),
+            entry(sid_admins.as_mut_ptr() as *mut c_void, FILE_ALL_ACCESS),
+            entry(sid_users.as_mut_ptr() as *mut c_void, FILE_GENERIC_READ_EXECUTE),
+        ];
+
+        let mut acl: *mut c_void = ptr::null_mut();
+        let rc = SetEntriesInAclW(entries.len() as u32, entries.as_ptr(), ptr::null_mut(), &mut acl);
+        if rc != 0 || acl.is_null() {
+            return false;
+        }
+
+        let mut w = wide_path(path);
+        let rc = SetNamedSecurityInfoW(
+            w.as_mut_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            acl,
+            ptr::null_mut(),
+        );
+        LocalFree(acl);
+        if rc != 0 {
+            return false;
+        }
+        mark_readonly_tree(path);
+        true
+    }
+}
+
+/// Remove a lock and return the folder to inherited permissions. An empty,
+/// unprotected DACL lets Windows rebuild the ACEs from the parent folder,
+/// which is exactly what "reset permissions" does.
+pub fn unlock_dir(path: &Path) -> bool {
+    let ok = unsafe {
+        let mut acl_buf = [0u64; 8];
+        if InitializeAcl(acl_buf.as_mut_ptr() as *mut c_void, (acl_buf.len() * 8) as u32, 2 /* ACL_REVISION */) == 0 {
+            return false;
+        }
+        let mut w = wide_path(path);
+        let rc = SetNamedSecurityInfoW(
+            w.as_mut_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            acl_buf.as_mut_ptr() as *mut c_void,
+            ptr::null_mut(),
+        );
+        rc == 0
+    };
+    clear_readonly_tree(path);
+    ok
+}
+
+/// True when the folder has a protected DACL (the mark Miden's lock leaves).
+pub fn is_dacl_protected(path: &Path) -> bool {
+    const SE_DACL_PROTECTED: u16 = 0x1000;
+    unsafe {
+        let mut w = wide_path(path);
+        let mut sd: *mut c_void = ptr::null_mut();
+        let rc = GetNamedSecurityInfoW(
+            w.as_mut_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut sd,
+        );
+        if rc != 0 || sd.is_null() {
+            return false;
+        }
+        let mut control: u16 = 0;
+        let mut revision: u32 = 0;
+        let ok = GetSecurityDescriptorControl(sd, &mut control, &mut revision);
+        LocalFree(sd);
+        ok != 0 && (control & SE_DACL_PROTECTED) != 0
+    }
+}
+
+// ---------- Dynamic loading (GDI+, DWM) ----------
+
+/// Load a DLL and resolve symbols by name. Used for DLLs that the GNU import
+/// libraries do not ship (gdiplus, dwmapi).
+pub struct DynLib {
+    module: Hmodule,
+}
+
+impl DynLib {
+    pub fn load(name: &str) -> Option<Self> {
+        let w = wide(name);
+        let module = unsafe { LoadLibraryW(w.as_ptr()) };
+        if module.is_null() {
+            None
+        } else {
+            Some(Self { module })
+        }
+    }
+
+    /// # Safety
+    /// The caller must use the right function pointer type for the symbol.
+    pub unsafe fn sym<T: Copy>(&self, name: &str) -> Option<T> {
+        let c = std::ffi::CString::new(name).ok()?;
+        let addr = GetProcAddress(self.module, c.as_ptr() as *const u8);
+        if addr.is_null() {
+            return None;
+        }
+        Some(std::mem::transmute_copy::<*const c_void, T>(&addr))
+    }
+}

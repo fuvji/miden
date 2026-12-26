@@ -1,0 +1,7 @@
+[package]
+name = "miden-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Core logic for Miden, an optimized Roblox launcher."

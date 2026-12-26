@@ -1,0 +1,23 @@
+//! Miden core: find Roblox, strip it, lock it, launch it.
+//!
+//! The crate has no external dependencies. All system work goes straight to
+//! the operating system interfaces.
+
+pub mod assets;
+pub mod discover;
+pub mod harden;
+pub mod launch;
+pub mod lock;
+pub mod model;
+pub mod ops;
+pub mod rules;
+pub mod tweaks;
+
+#[cfg(unix)]
+pub mod unix;
+
+#[cfg(windows)]
+pub mod win;
+
+#[cfg(windows)]
+pub mod install;
