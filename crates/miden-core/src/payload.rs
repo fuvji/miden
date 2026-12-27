@@ -124,16 +124,42 @@ impl<'a> JsonParser<'a> {
     }
 
     fn number(&mut self) -> Result<String, &'static str> {
+        // Strict JSON number: -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?
         let start = self.i;
         if self.b.get(self.i) == Some(&b'-') {
             self.i += 1;
         }
-        let digits = self.i;
-        while self.i < self.b.len() && (self.b[self.i].is_ascii_digit() || matches!(self.b[self.i], b'.' | b'e' | b'E' | b'+' | b'-')) {
-            self.i += 1;
+        match self.b.get(self.i) {
+            Some(b'0') => self.i += 1,
+            Some(b'1'..=b'9') => {
+                while matches!(self.b.get(self.i), Some(b'0'..=b'9')) {
+                    self.i += 1;
+                }
+            }
+            _ => return Err("unexpected token"),
         }
-        if self.i == digits {
-            return Err("unexpected token");
+        if self.b.get(self.i) == Some(&b'.') {
+            self.i += 1;
+            let frac = self.i;
+            while matches!(self.b.get(self.i), Some(b'0'..=b'9')) {
+                self.i += 1;
+            }
+            if self.i == frac {
+                return Err("bad number");
+            }
+        }
+        if matches!(self.b.get(self.i), Some(b'e' | b'E')) {
+            self.i += 1;
+            if matches!(self.b.get(self.i), Some(b'+' | b'-')) {
+                self.i += 1;
+            }
+            let exp = self.i;
+            while matches!(self.b.get(self.i), Some(b'0'..=b'9')) {
+                self.i += 1;
+            }
+            if self.i == exp {
+                return Err("bad number");
+            }
         }
         Ok(String::from_utf8_lossy(&self.b[start..self.i]).into_owned())
     }
@@ -1116,6 +1142,15 @@ mod tests {
         fs::write(dir.join("miden.json"), "not json").unwrap();
         assert_eq!(app_fps_in(&dir), 9999);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn numbers_must_follow_json_syntax() {
+        assert!(parse_json("{\"a\": -12.5e+3}").is_ok());
+        assert!(parse_json("{\"a\": 0.25}").is_ok());
+        for bad in ["{\"a\": 1-2}", "{\"a\": 1e}", "{\"a\": 01}", "{\"a\": 1.}", "{\"a\": -}", "{\"a\": +1}", "{\"a\": 1.2.3}"] {
+            assert!(parse_json(bad).is_err(), "{bad} must be rejected");
+        }
     }
 
     #[test]

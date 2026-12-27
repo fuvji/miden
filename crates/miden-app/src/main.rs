@@ -200,7 +200,9 @@ fn main() {
     }
     if has("--fps") || has("--export") || has("--import") || has("--reset-all") {
         console::attach();
-        cmd_profile(&args);
+        if !cmd_profile(&args) {
+            std::process::exit(1);
+        }
         return;
     }
     if has("--optimize") || has("--status") || has("--restore") || has("--versions") || has("--launch") {
@@ -335,24 +337,26 @@ fn cmd_install(args: &[String]) {
 }
 
 /// `--fps`, `--export`, `--import` and `--reset-all`: the global Miden profile
-/// from a terminal, with the same rules as the Settings panel.
+/// from a terminal, with the same rules as the Settings panel. Returns false
+/// when the command failed, so scripts get a non-zero exit code.
 #[cfg(windows)]
-fn cmd_profile(args: &[String]) {
+fn cmd_profile(args: &[String]) -> bool {
     use miden_core::{fps, ops, payload};
 
     let value_after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
     let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(ops::backup_dir));
+    const RESTART: &str = "FPS cap saved; it applies when Roblox restarts";
 
     if args.iter().any(|a| a == "--fps") {
         match value_after("--fps") {
             Some(text) => {
                 let Ok(v) = text.parse::<u16>() else {
                     console::line("miden: the FPS cap must be a number from 10 to 9999.");
-                    return;
+                    return false;
                 };
                 if let Err(e) = payload::set_app_fps(v) {
                     console::line(&format!("miden: {e}"));
-                    return;
+                    return false;
                 }
                 let detail = match fps::apply() {
                     fps::Outcome::Applied => "Roblox settings file updated",
@@ -369,53 +373,78 @@ fn cmd_profile(args: &[String]) {
                 console::line(&format!("FPS cap {saved} in Miden · {file} in Roblox's settings file"));
             }
         }
-        return;
+        return true;
     }
     if let Some(path) = value_after("--export") {
         let text = payload::export_bundle();
-        match std::fs::write(&path, text) {
-            Ok(()) => console::line(&format!("Exported Miden settings to {path}")),
-            Err(e) => console::line(&format!("miden: could not write {path}: {e}")),
-        }
-        return;
+        return match std::fs::write(&path, text) {
+            Ok(()) => {
+                console::line(&format!("Exported Miden settings to {path}"));
+                true
+            }
+            Err(e) => {
+                console::line(&format!("miden: could not write {path}: {e}"));
+                false
+            }
+        };
     }
     if let Some(path) = value_after("--import") {
         let text = match std::fs::read_to_string(&path) {
             Ok(t) => t,
             Err(e) => {
                 console::line(&format!("miden: could not read {path}: {e}"));
-                return;
+                return false;
             }
         };
-        match payload::import_bundle(&text) {
+        return match payload::import_bundle(&text) {
             Ok(_) => {
                 let applied = ops::apply_payload(backup.as_deref());
                 let fps_out = fps::apply();
-                match applied {
-                    Ok(_) => console::line("Imported Miden settings and applied them"),
-                    Err(e) => console::line(&format!("Imported Miden settings. Not applied: {e}")),
-                }
                 if fps_out == fps::Outcome::RobloxRunning {
-                    console::line("FPS cap saved; it applies when Roblox restarts");
+                    console::line(RESTART);
+                }
+                match applied {
+                    Ok(_) => {
+                        console::line("Imported Miden settings and applied them");
+                        true
+                    }
+                    Err(e) => {
+                        console::line(&format!("Imported Miden settings. Not applied: {e}"));
+                        false
+                    }
                 }
             }
-            Err(e) => console::line(&format!("miden: not imported: {e}")),
-        }
-        return;
+            Err(e) => {
+                console::line(&format!("miden: not imported: {e}"));
+                false
+            }
+        };
     }
     if args.iter().any(|a| a == "--reset-all") {
-        match payload::reset_all() {
+        return match payload::reset_all() {
             Ok(()) => {
                 let applied = ops::apply_payload(backup.as_deref());
-                let _ = fps::apply();
+                if fps::apply() == fps::Outcome::RobloxRunning {
+                    console::line(RESTART);
+                }
                 match applied {
-                    Ok(_) => console::line("Reset ClientSettings, cursors and FPS cap to defaults and applied them"),
-                    Err(e) => console::line(&format!("Reset saved settings. Not applied: {e}")),
+                    Ok(_) => {
+                        console::line("Reset ClientSettings, cursors and FPS cap to defaults and applied them");
+                        true
+                    }
+                    Err(e) => {
+                        console::line(&format!("Reset saved settings. Not applied: {e}"));
+                        false
+                    }
                 }
             }
-            Err(e) => console::line(&format!("miden: not reset: {e}")),
-        }
+            Err(e) => {
+                console::line(&format!("miden: not reset: {e}"));
+                false
+            }
+        };
     }
+    true
 }
 
 /// Silent pass for the Miden Keep scheduled task.

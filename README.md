@@ -42,8 +42,8 @@ install once more and exits.
 - about 550 KB native Windows app, no runtime, no dependencies, zero telemetry
 - installed for this user only, in `%LOCALAPPDATA%\Programs\Miden`: other accounts on the PC cannot see or open it
 - Windows, macOS and Linux from one Rust core
-- **tuned ClientSettings default**: one tidy JSON file, one flag per line with two-space indent in sorted order (A–Z),
-  kept exactly as shipped and written back the same way on every edit, import and export
+- **tuned ClientSettings default**: one tidy JSON file, kept exactly as shipped; edits, imports and exports are
+  written with the same layout, sorted A–Z, one flag per line, two-space indent
 - **ClientSettings table editor**: every flag is one row (FLAG / VALUE); click a row to edit the name or value in
   place, add or remove flags, Save, Import, Export, Reset
 - **Cursors panel**: a large preview of the cursor in use, the four KeyboardMouse slot previews, Save, Import, Export
@@ -373,7 +373,7 @@ cargo build --release
 
 Outputs:
 
-- `target/release/Miden.exe` — Windows app (icon and manifest are embedded at build time; 553 KiB in v1.5.3: 566,272 bytes locally)
+- `target/release/Miden.exe` — Windows app (icon and manifest are embedded at build time; 554 KiB in v1.5.3: 567,808 bytes locally)
 - `target/release/MidenLaunch.exe` — browser link helper for Windows
 - `target/release/uninstall-miden.exe` — uninstaller
 - `target/release/miden-cli` — CLI for Linux and macOS

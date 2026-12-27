@@ -765,7 +765,11 @@ fn add_flag(panel: &mut Panel) {
 }
 
 fn remove_flag(panel: &mut Panel) {
-    let Some(i) = panel.sel else { return };
+    let Some(i) = panel.sel else {
+        panel.last_toast = None;
+        say(panel, "Select a row to remove.", Tone::Neutral);
+        return;
+    };
     if i >= panel.flags.len() {
         return;
     }
@@ -1143,12 +1147,18 @@ fn app_import(panel: &mut Panel) {
             refresh_summary(panel);
             let backup = exe_backup();
             let applied = apply_payload_to(&backup);
-            let _ = fps::apply();
+            let fps_out = fps::apply();
             match applied {
                 Ok(_) => {
-                    let msg = format!("Imported {} · applied and locked.", bits.join(", "));
-                    panel.last_toast = Some(Toast::temp("Settings imported and applied.", Tone::Good));
-                    say(panel, &msg, Tone::Good);
+                    if fps_out == fps::Outcome::RobloxRunning {
+                        let msg = format!("Imported {} · restart Roblox to apply the FPS cap.", bits.join(", "));
+                        panel.last_toast = Some(Toast::temp("Settings imported · restart Roblox for FPS.", Tone::Good));
+                        say(panel, &msg, Tone::Good);
+                    } else {
+                        let msg = format!("Imported {} · applied and locked.", bits.join(", "));
+                        panel.last_toast = Some(Toast::temp("Settings imported and applied.", Tone::Good));
+                        say(panel, &msg, Tone::Good);
+                    }
                 }
                 Err(e) => {
                     panel.last_toast = None;
@@ -1169,8 +1179,12 @@ fn app_reset(panel: &mut Panel) {
             refresh_summary(panel);
             let backup = exe_backup();
             let applied = apply_payload_to(&backup);
-            let _ = fps::apply();
+            let fps_out = fps::apply();
             match applied {
+                Ok(_) if fps_out == fps::Outcome::RobloxRunning => {
+                    panel.last_toast = Some(Toast::temp("All settings reset · restart Roblox for FPS.", Tone::Good));
+                    say(panel, "Reset · default ClientSettings, bundled cursors, FPS 9999 · restart Roblox to apply it.", Tone::Good);
+                }
                 Ok(_) => {
                     panel.last_toast = Some(Toast::temp("All settings reset to defaults.", Tone::Good));
                     say(panel, "Reset · default ClientSettings, bundled cursors, FPS 9999.", Tone::Good);
