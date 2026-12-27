@@ -192,6 +192,19 @@ extern "system" {
     fn GetStockObject(i: i32) -> Hbrush;
 }
 
+#[link(name = "ole32")]
+extern "system" {
+    fn CreateStreamOnHGlobal(hGlobal: *mut c_void, fDeleteOnRelease: i32, ppstm: *mut *mut c_void) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GlobalAlloc(uFlags: u32, dwBytes: usize) -> *mut c_void;
+    fn GlobalLock(hMem: *mut c_void) -> *mut c_void;
+    fn GlobalUnlock(hMem: *mut c_void) -> i32;
+    fn GlobalFree(hMem: *mut c_void) -> *mut c_void;
+}
+
 pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -486,6 +499,44 @@ impl<'a> Painter<'a> {
         }
         bounds.w
     }
+
+    /// Draw a PNG image from memory into a rectangle (physical pixels).
+    /// Returns false when the bytes are not a readable image.
+    pub(crate) fn draw_png(&self, bytes: &[u8], x: f32, y: f32, w: f32, h: f32) -> bool {
+        if bytes.is_empty() {
+            return false;
+        }
+        unsafe {
+            // Copy the PNG into an HGLOBAL and wrap it in a COM stream.
+            let hmem = GlobalAlloc(0x0002 /* GMEM_MOVEABLE */, bytes.len());
+            if hmem.is_null() {
+                return false;
+            }
+            let dst = GlobalLock(hmem) as *mut u8;
+            if dst.is_null() {
+                GlobalFree(hmem);
+                return false;
+            }
+            ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+            GlobalUnlock(hmem);
+            let mut stream: *mut c_void = ptr::null_mut();
+            if CreateStreamOnHGlobal(hmem, 1 /* fDeleteOnRelease */, &mut stream) != 0 || stream.is_null() {
+                GlobalFree(hmem);
+                return false;
+            }
+            let mut bitmap: *mut c_void = ptr::null_mut();
+            let ok = (self.gp.create_bitmap_from_stream)(stream, &mut bitmap) == 0 && !bitmap.is_null();
+            if ok {
+                (self.gp.set_interpolation)(self.g, 7); // HighQualityBicubic
+                (self.gp.draw_image_rect)(self.g, bitmap, x.round() as i32, y.round() as i32, w.round() as i32, h.round() as i32);
+                (self.gp.dispose_image)(bitmap);
+            }
+            let vtable = *(stream as *const *const *const c_void);
+            let release: unsafe extern "system" fn(*mut c_void) -> u32 = std::mem::transmute(*vtable.add(2));
+            release(stream);
+            ok
+        }
+    }
 }
 
 // ---------- Layout ----------
@@ -499,6 +550,8 @@ enum Hot {
     Folder,
     Settings,
     Cursors,
+    Fps,
+    App,
     Website,
     GitHub,
 }
@@ -526,6 +579,8 @@ struct Layout {
     folder: Box4,
     settings: Box4,
     cursors: Box4,
+    fps: Box4,
+    app: Box4,
     website: Box4,
     github: Box4,
 }
@@ -547,8 +602,10 @@ impl Layout {
         let row_w = lw - pad * 2.0;
         let launch_w = row_w - 48.0;
         let tool_y = lh - 30.0;
-        let cursors_x = lw - pad - 26.0;
-        let settings_x = cursors_x - 6.0 - 26.0;
+        let app_x = lw - pad - 26.0;
+        let fps_x = app_x - 28.0;
+        let cursors_x = fps_x - 28.0;
+        let settings_x = cursors_x - 28.0;
 
         Self {
             card: bx(pad, 58.0, row_w, 66.0),
@@ -558,6 +615,8 @@ impl Layout {
             folder: bx(pad + launch_w + 8.0, 132.0, 40.0, 40.0),
             settings: bx(settings_x, tool_y, 26.0, 26.0),
             cursors: bx(cursors_x, tool_y, 26.0, 26.0),
+            fps: bx(fps_x, tool_y, 26.0, 26.0),
+            app: bx(app_x, tool_y, 26.0, 26.0),
             website: bx(website_x - 4.0, bottom_y - 4.0, site_w + 4.0, 24.0),
             github: bx(github_x - 4.0, bottom_y - 4.0, gh_w + 4.0, 24.0),
         }
@@ -581,6 +640,12 @@ impl Layout {
         }
         if self.cursors.contains(x, y) {
             return Hot::Cursors;
+        }
+        if self.fps.contains(x, y) {
+            return Hot::Fps;
+        }
+        if self.app.contains(x, y) {
+            return Hot::App;
         }
         if self.website.contains(x, y) {
             return Hot::Website;
@@ -684,34 +749,15 @@ fn finish_cursor(app: &mut App, result: Result<&'static str, String>) {
     show_toast(app, result_toast(result));
 }
 
-/// Pick a cursor PNG in Explorer and apply it to the KeyboardMouse slots.
-fn pick_cursor(app: &mut App) {
-    let Some(path) = panels::pick_png(app.hwnd) else { return };
-    let result = (|| -> Result<&'static str, String> {
-        let data = std::fs::read(&path).map_err(|_| "Cursors not changed: could not read the file.".to_string())?;
-        let previous = payload::saved_cursor();
-        payload::save_cursor(&data).map_err(|e| format!("Cursors not changed: {e}"))?;
-        match ops::apply_payload(ops::exe_backup_dir().as_deref()) {
-            Ok(_) => Ok("Cursors changed · KeyboardMouse locked in."),
-            Err(e) => {
-                // Roblox did not take the PNG: leave the saved state as it was.
-                let _ = payload::restore_cursor(previous.as_deref());
-                Err(format!("Cursors not changed: {e}"))
-            }
-        }
-    })();
-    finish_cursor(app, result);
-}
-
-/// Shift+click on the reticle icon: drop the saved PNG and go back to the
-/// bundled cursors. No menu; plain click still opens Explorer.
+/// Shift+click on the cursor icon: drop the saved PNG and go back to the
+/// bundled cursors without opening the panel.
 fn restore_cursors(app: &mut App) {
     let result = (|| -> Result<&'static str, String> {
         let previous = payload::saved_cursor();
         payload::restore_cursor(None).map_err(|e| format!("Cursors not changed: {e}"))?;
         match ops::apply_payload(ops::exe_backup_dir().as_deref()) {
-            Ok(_) if previous.is_some() => Ok("Bundled cursors restored · locked in."),
-            Ok(_) => Ok("Bundled cursors already locked in."),
+            Ok(_) if previous.is_some() => Ok("Bundled cursors restored and locked in."),
+            Ok(_) => Ok("Bundled cursors already active."),
             Err(e) => {
                 let _ = payload::restore_cursor(previous.as_deref());
                 Err(format!("Cursors not changed: {e}"))
@@ -726,8 +772,8 @@ fn start_action(app: &mut App, action: Action) {
         return;
     }
     app.busy = Some(match action {
-        Action::Launch => "Launching Roblox…",
-        Action::Optimize => "Wiping bloat…",
+        Action::Launch => "Launching…",
+        Action::Optimize => "Optimizing…",
         Action::Install => "Installing Roblox…",
     });
     show_toast(app, Toast::none());
@@ -764,9 +810,7 @@ fn start_action(app: &mut App, action: Action) {
                 let outcome = match ops::ensure_roblox_latest(backup.as_deref()) {
                     Ok((_install, report, status, installed)) => {
                         let info = Info::from_status(&status);
-                        let toast = if installed && report.removed_items > 0 {
-                            format!("Roblox installed · {} removed · {} folders locked", human_bytes(report.removed_bytes), status.locked)
-                        } else if installed {
+                        let toast = if installed {
                             format!("Roblox installed · {} folders locked", status.locked)
                         } else {
                             ops::outcome_line(&report, &status)
@@ -807,14 +851,18 @@ fn on_click(app: &mut App, hot: Hot) {
             }
             None => {
                 app.info = Info::gather();
-                show_toast(app, Toast::new("Roblox is not installed yet. Press Install Roblox.", Tone::Bad));
+                show_toast(app, Toast::new("Roblox is not installed yet.", Tone::Bad));
             }
         },
-        Hot::Settings => {
+        Hot::Settings | Hot::Fps | Hot::App => {
             if app.busy.is_some() {
                 return;
             }
-            let toast = panels::open_settings(app.hwnd, app.scale);
+            let toast = match hot {
+                Hot::Settings => panels::open_settings(app.hwnd, app.scale),
+                Hot::Fps => panels::open_fps(app.hwnd, app.scale),
+                _ => panels::open_app(app.hwnd, app.scale),
+            };
             app.info = Info::gather();
             app.hot = Hot::None;
             match toast {
@@ -826,11 +874,17 @@ fn on_click(app: &mut App, hot: Hot) {
             if app.busy.is_some() {
                 return;
             }
-            // Shift+click restores the bundled cursors without a menu.
+            // Shift+click restores the bundled cursors without opening the panel.
             if (unsafe { GetAsyncKeyState(0x10) } as u16 & 0x8000) != 0 {
                 restore_cursors(app);
             } else {
-                pick_cursor(app);
+                let toast = panels::open_cursors(app.hwnd, app.scale);
+                app.info = Info::gather();
+                app.hot = Hot::None;
+                match toast {
+                    Some(toast) => show_toast(app, toast),
+                    None => invalidate(app.hwnd),
+                }
             }
         }
         Hot::Website => {
@@ -904,30 +958,64 @@ fn icon_folder(p: &Painter, cx: f32, cy: f32, color: u32) {
     p.fill_poly(&pts, color);
 }
 
-/// Cursors tool icon: an aim reticle with the Miden crystal spark inside, so
-/// it reads as "lock in your aim" instead of a plain mouse pointer.
-fn icon_cursor(p: &Painter, cx: f32, cy: f32, color: u32) {
+/// Cursors tool icon: a light feather quill pointing up-right, with a dark
+/// spine and a short stem. Light as a feather, and nothing like a crosshair
+/// or a plain mouse pointer.
+fn icon_feather(p: &Painter, cx: f32, cy: f32, color: u32, back: u32) {
     let s = p.scale;
-    let w = 1.2 * s + 0.1;
-    let ring = 5.0 * s;
-    p.stroke_round(cx - ring, cy - ring, ring * 2.0, ring * 2.0, ring, color, w);
-    for (dx, dy) in [(0.0f32, -1.0f32), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)] {
-        p.line(cx + dx * 6.4 * s, cy + dy * 6.4 * s, cx + dx * 8.4 * s, cy + dy * 8.4 * s, color, w);
+    let at = |x: f32, y: f32| (cx + (x - 13.0) * s, cy + (y - 13.0) * s);
+    unsafe {
+        // Leaf body.
+        let mut path: *mut c_void = ptr::null_mut();
+        (p.gp.create_path)(0, &mut path);
+        let (a, c1, c2, b) = (at(4.2, 19.8), at(5.6, 12.0), at(10.4, 6.2), at(19.6, 4.4));
+        (p.gp.add_bezier)(path, a.0, a.1, c1.0, c1.1, c2.0, c2.1, b.0, b.1);
+        let (c1, c2, e) = (at(18.6, 12.8), at(13.4, 18.2), at(4.2, 19.8));
+        (p.gp.add_bezier)(path, b.0, b.1, c1.0, c1.1, c2.0, c2.1, e.0, e.1);
+        (p.gp.close_figure)(path);
+        let mut brush: *mut c_void = ptr::null_mut();
+        (p.gp.create_solid_fill)(color, &mut brush);
+        (p.gp.fill_path)(p.g, brush, path);
+        (p.gp.delete_brush)(brush);
+        (p.gp.delete_path)(path);
+        // Spine slit in the background colour.
+        let mut spine: *mut c_void = ptr::null_mut();
+        (p.gp.create_path)(0, &mut spine);
+        let (a, c1, c2, b) = (at(4.4, 19.6), at(8.2, 13.4), at(12.4, 9.2), at(17.6, 6.2));
+        (p.gp.add_bezier)(spine, a.0, a.1, c1.0, c1.1, c2.0, c2.1, b.0, b.1);
+        let mut pen: *mut c_void = ptr::null_mut();
+        (p.gp.create_pen)(back, 1.05 * s, 2, &mut pen);
+        (p.gp.draw_path)(p.g, pen, spine);
+        (p.gp.delete_pen)(pen);
+        (p.gp.delete_path)(spine);
     }
-    // Crystal spark: four points with concave sides pulled toward the center.
-    let at = |x: f32, y: f32| (cx + x * s, cy + y * s);
-    let (top, right, bottom, left) = (at(0.0, -3.4), at(3.4, 0.0), at(0.0, 3.4), at(-3.4, 0.0));
+    // Short stem below the feather.
+    let (a, b) = (at(4.4, 19.6), at(2.6, 21.6));
+    p.line(a.0, a.1, b.0, b.1, color, 1.3 * s + 0.1);
+}
+
+/// FPS tool icon: the three letters, thin and small, centered in the button.
+fn icon_fps_text(p: &Painter, cx: f32, cy: f32, color: u32) {
+    let s = p.scale;
+    p.text("FPS", Weight::SemiLight, 8.6, color, cx - 13.0 * s, cy - 13.0 * s, 26.0 * s, 26.0 * s, Align::Center);
+}
+
+/// Miden tool icon: the crystal spark from the mark, on its own.
+fn icon_spark(p: &Painter, cx: f32, cy: f32, color: u32) {
+    let s = p.scale;
+    let r = 6.6 * s;
+    let k = r * 0.16;
     let segs = [
-        (top, at(0.5, -1.0), at(1.0, -0.5), right),
-        (right, at(1.0, 0.5), at(0.5, 1.0), bottom),
-        (bottom, at(-0.5, 1.0), at(-1.0, 0.5), left),
-        (left, at(-1.0, -0.5), at(-0.5, -1.0), top),
+        ((0.0, -r), (k, -k), (k, -k), (r, 0.0)),
+        ((r, 0.0), (k, k), (k, k), (0.0, r)),
+        ((0.0, r), (-k, k), (-k, k), (-r, 0.0)),
+        ((-r, 0.0), (-k, -k), (-k, -k), (0.0, -r)),
     ];
     unsafe {
         let mut path: *mut c_void = ptr::null_mut();
         (p.gp.create_path)(0, &mut path);
         for (a, c1, c2, e) in segs {
-            (p.gp.add_bezier)(path, a.0, a.1, c1.0, c1.1, c2.0, c2.1, e.0, e.1);
+            (p.gp.add_bezier)(path, cx + a.0, cy + a.1, cx + c1.0, cy + c1.1, cx + c2.0, cy + c2.1, cx + e.0, cy + e.1);
         }
         (p.gp.close_figure)(path);
         let mut brush: *mut c_void = ptr::null_mut();
@@ -1051,7 +1139,8 @@ fn draw_contents(p: &Painter, app: &App) {
         }
     }
 
-    // Bottom bar: links on the left, ClientSettings and Cursors tools on the right.
+    // Bottom bar: links on the left; ClientSettings, Cursors, FPS cap and
+    // Miden profile tools on the right.
     let bottom_y = (lh - 25.0) * s;
     let bottom_text = |hot: bool| if hot { 0xFFEDEDED } else { 0xFF737373 };
     let gbox = app.layout.github;
@@ -1061,6 +1150,7 @@ fn draw_contents(p: &Painter, app: &App) {
 
     let custom_settings = payload::settings_custom();
     let custom_cursors = payload::has_custom_cursor();
+    let custom_fps = payload::app_fps() != payload::FPS_DEFAULT;
     let draw_tool = |hot: Hot, tb: Box4, custom: bool, kind: u8| {
         let is_hot = app.hot == hot;
         let is_down = app.mouse_down && app.pressed == hot;
@@ -1071,18 +1161,22 @@ fn draw_contents(p: &Painter, app: &App) {
             p.fill_round(tb.x, tb.y, tb.w, tb.h, 8.0 * s, bg);
         }
         let color = if is_hot { 0xFFF2F2F2 } else { 0xFFB8B8B8 };
-        if kind == 0 {
-            icon_sliders(p, cx, cy, color, if bg != 0 { bg } else { 0xFF000000 });
-        } else {
-            icon_cursor(p, cx, cy, color);
+        let back = if bg != 0 { bg } else { 0xFF000000 };
+        match kind {
+            0 => icon_sliders(p, cx, cy, color, back),
+            1 => icon_feather(p, cx, cy, color, back),
+            2 => icon_fps_text(p, cx, cy, color),
+            _ => icon_spark(p, cx, cy, color),
         }
-        // A small dot marks a saved custom profile or custom cursors.
+        // A small dot marks saved custom data on that tool.
         if custom {
             p.circle(tb.x + tb.w - 5.5 * s, tb.y + 5.5 * s, 2.0 * s, 0xFFF2F2F2);
         }
     };
     draw_tool(Hot::Settings, app.layout.settings, custom_settings, 0);
     draw_tool(Hot::Cursors, app.layout.cursors, custom_cursors, 1);
+    draw_tool(Hot::Fps, app.layout.fps, custom_fps, 2);
+    draw_tool(Hot::App, app.layout.app, custom_settings || custom_cursors || custom_fps, 3);
 }
 
 /// Draw one frame into a 32-bit buffer, then blit it to `hwnd` in one call.

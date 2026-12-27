@@ -368,6 +368,9 @@ pub fn uninstall() -> Report {
     // Release the browser link handler before the saved state is deleted.
     unregister_uri_handlers(&mut report);
 
+    // Put the original FPS cap back before the saved state is deleted.
+    crate::fps::restore(&mut report);
+
     // Put the Windows tweaks back and delete the saved state.
     let sub = tweaks::restore(&mut Report::default());
     if sub {

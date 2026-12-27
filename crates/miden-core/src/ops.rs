@@ -73,9 +73,10 @@ pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Ins
         Some(install) => {
             let status = harden::verify(&install);
             if status.optimized {
-                // Fast path: keep the Windows tweaks fresh (four registry
-                // reads) and skip the optimize scan entirely.
+                // Fast path: keep the Windows tweaks and the FPS cap fresh and
+                // skip the optimize scan entirely.
                 crate::tweaks::apply(&mut Report::default());
+                let _ = crate::fps::apply();
                 (install, Report::default(), status)
             } else {
                 optimize_latest(backup)?
@@ -183,7 +184,7 @@ pub fn keep_locked(backup: Option<&Path>) -> bool {
     }
     let Some(install) = discover::find_latest() else { return false };
     let status = harden::verify(&install);
-    if status.optimized && status.locked >= status.lock_total && crate::tweaks::matches_all() {
+    if status.optimized && status.locked >= status.lock_total && crate::tweaks::matches_all() && crate::fps::matches() {
         return false;
     }
     optimize_latest(backup).is_ok()
@@ -313,10 +314,10 @@ mod tests {
 /// Human summary of a finished optimize pass.
 pub fn outcome_line(report: &Report, status: &Status) -> String {
     if report.changed && report.removed_items > 0 {
-        format!("{} bloat wiped · {} folders locked", human_bytes(report.removed_bytes), report.locked.max(status.locked))
+        format!("{} removed · {} folders locked", human_bytes(report.removed_bytes), report.locked.max(status.locked))
     } else if report.changed {
-        format!("Maxed out · {} folders locked", report.locked.max(status.locked))
+        format!("Optimized · {} folders locked", report.locked.max(status.locked))
     } else {
-        format!("Already maxed · {} folders locked", status.locked)
+        format!("Already optimized · {} folders locked", status.locked)
     }
 }

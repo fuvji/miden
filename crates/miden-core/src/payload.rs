@@ -1,6 +1,7 @@
-//! Runtime payload saved by the window: a custom ClientSettings profile and a
-//! custom cursor PNG. They live next to Miden.exe in the user's own install
-//! folder, so they survive Roblox updates and belong to this account only.
+//! Runtime payload saved by the window: the ClientSettings profile, the custom
+//! cursor PNG, the FPS cap and the global settings bundle. They live next to
+//! Miden.exe in the user's own install folder, so they survive Roblox updates
+//! and belong to this account only.
 
 use crate::assets;
 use std::fs;
@@ -14,12 +15,539 @@ pub fn data_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+// ---------- Tiny JSON value, parser and pretty writer ----------
+
+/// A JSON value. Object keys keep their order; callers sort when needed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Json {
+    Str(String),
+    Num(String),
+    Bool(bool),
+    Null,
+    Arr(Vec<Json>),
+    Obj(Vec<(String, Json)>),
+}
+
+struct JsonParser<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+impl<'a> JsonParser<'a> {
+    fn ws(&mut self) {
+        while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\r' | b'\n') {
+            self.i += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<u8> {
+        self.ws();
+        self.b.get(self.i).copied()
+    }
+
+    fn hex4(&mut self) -> Result<u32, &'static str> {
+        let mut value = 0u32;
+        for _ in 0..4 {
+            let c = *self.b.get(self.i).ok_or("unterminated escape")?;
+            let d = match c {
+                b'0'..=b'9' => (c - b'0') as u32,
+                b'a'..=b'f' => (c - b'a' + 10) as u32,
+                b'A'..=b'F' => (c - b'A' + 10) as u32,
+                _ => return Err("bad unicode escape"),
+            };
+            value = value * 16 + d;
+            self.i += 1;
+        }
+        Ok(value)
+    }
+
+    fn string(&mut self) -> Result<String, &'static str> {
+        if self.peek() != Some(b'"') {
+            return Err("expected string");
+        }
+        self.i += 1;
+        let mut out = String::new();
+        while let Some(&c) = self.b.get(self.i) {
+            self.i += 1;
+            match c {
+                b'"' => return Ok(out),
+                b'\\' => {
+                    let esc = *self.b.get(self.i).ok_or("unterminated escape")?;
+                    self.i += 1;
+                    match esc {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{8}'),
+                        b'f' => out.push('\u{c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let high = self.hex4()?;
+                            let code = if (0xD800..0xDC00).contains(&high) {
+                                // Surrogate pair: \uD83D\uDE00.
+                                if self.b.get(self.i) == Some(&b'\\') && self.b.get(self.i + 1) == Some(&b'u') {
+                                    self.i += 2;
+                                    let low = self.hex4()?;
+                                    if !(0xDC00..0xE000).contains(&low) {
+                                        return Err("bad surrogate pair");
+                                    }
+                                    0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)
+                                } else {
+                                    return Err("bad surrogate pair");
+                                }
+                            } else {
+                                high
+                            };
+                            out.push(char::from_u32(code).ok_or("bad unicode escape")?);
+                        }
+                        _ => return Err("bad escape"),
+                    }
+                }
+                c if c < 0x20 => return Err("control character"),
+                _ => {
+                    // Copy one whole UTF-8 sequence.
+                    let start = self.i - 1;
+                    let len = utf8_len(c);
+                    let end = start + len;
+                    if end > self.b.len() {
+                        return Err("bad UTF-8");
+                    }
+                    let text = std::str::from_utf8(&self.b[start..end]).map_err(|_| "bad UTF-8")?;
+                    out.push_str(text);
+                    self.i = end;
+                }
+            }
+        }
+        Err("unterminated string")
+    }
+
+    fn number(&mut self) -> Result<String, &'static str> {
+        let start = self.i;
+        if self.b.get(self.i) == Some(&b'-') {
+            self.i += 1;
+        }
+        let digits = self.i;
+        while self.i < self.b.len() && (self.b[self.i].is_ascii_digit() || matches!(self.b[self.i], b'.' | b'e' | b'E' | b'+' | b'-')) {
+            self.i += 1;
+        }
+        if self.i == digits {
+            return Err("unexpected token");
+        }
+        Ok(String::from_utf8_lossy(&self.b[start..self.i]).into_owned())
+    }
+
+    fn literal(&mut self, word: &[u8], value: Json) -> Result<Json, &'static str> {
+        if self.b[self.i..].starts_with(word) {
+            self.i += word.len();
+            Ok(value)
+        } else {
+            Err("unexpected token")
+        }
+    }
+
+    fn value(&mut self, depth: u8) -> Result<Json, &'static str> {
+        if depth > 24 {
+            return Err("nested too deep");
+        }
+        match self.peek().ok_or("unexpected end")? {
+            b'"' => Ok(Json::Str(self.string()?)),
+            b'{' => {
+                self.i += 1;
+                let mut pairs: Vec<(String, Json)> = Vec::new();
+                if self.peek() == Some(b'}') {
+                    self.i += 1;
+                    return Ok(Json::Obj(pairs));
+                }
+                loop {
+                    let key = self.string()?;
+                    if self.peek() != Some(b':') {
+                        return Err("expected ':'");
+                    }
+                    self.i += 1;
+                    let val = self.value(depth + 1)?;
+                    pairs.push((key, val));
+                    match self.peek() {
+                        Some(b',') => self.i += 1,
+                        Some(b'}') => {
+                            self.i += 1;
+                            return Ok(Json::Obj(pairs));
+                        }
+                        _ => return Err("expected ',' or '}'"),
+                    }
+                }
+            }
+            b'[' => {
+                self.i += 1;
+                let mut items: Vec<Json> = Vec::new();
+                if self.peek() == Some(b']') {
+                    self.i += 1;
+                    return Ok(Json::Arr(items));
+                }
+                loop {
+                    items.push(self.value(depth + 1)?);
+                    match self.peek() {
+                        Some(b',') => self.i += 1,
+                        Some(b']') => {
+                            self.i += 1;
+                            return Ok(Json::Arr(items));
+                        }
+                        _ => return Err("expected ',' or ']'"),
+                    }
+                }
+            }
+            b't' => self.literal(b"true", Json::Bool(true)),
+            b'f' => self.literal(b"false", Json::Bool(false)),
+            b'n' => self.literal(b"null", Json::Null),
+            b'-' | b'0'..=b'9' => Ok(Json::Num(self.number()?)),
+            _ => Err("unexpected token"),
+        }
+    }
+}
+
+fn utf8_len(first: u8) -> usize {
+    if first < 0x80 {
+        1
+    } else if first >> 5 == 0b110 {
+        2
+    } else if first >> 4 == 0b1110 {
+        3
+    } else {
+        4
+    }
+}
+
+/// Parse one complete JSON document. A UTF-8 BOM in front is accepted.
+pub fn parse_json(text: &str) -> Result<Json, &'static str> {
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let bytes = body.as_bytes();
+    let mut p = JsonParser { b: bytes, i: 0 };
+    let value = p.value(0)?;
+    p.ws();
+    if p.i != bytes.len() {
+        return Err("extra text after JSON");
+    }
+    Ok(value)
+}
+
+fn write_string(out: &mut String, s: &str) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn write_value(out: &mut String, value: &Json, indent: usize) {
+    let pad = |n: usize| " ".repeat(n);
+    match value {
+        Json::Str(s) => write_string(out, s),
+        Json::Num(n) => out.push_str(n),
+        Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Json::Null => out.push_str("null"),
+        Json::Arr(items) => {
+            if items.is_empty() {
+                out.push_str("[]");
+                return;
+            }
+            out.push_str("[\n");
+            for (i, item) in items.iter().enumerate() {
+                out.push_str(&pad(indent + 2));
+                write_value(out, item, indent + 2);
+                if i + 1 < items.len() {
+                    out.push(',');
+                }
+                out.push('\n');
+            }
+            out.push_str(&pad(indent));
+            out.push(']');
+        }
+        Json::Obj(pairs) => {
+            if pairs.is_empty() {
+                out.push_str("{}");
+                return;
+            }
+            out.push_str("{\n");
+            for (i, (key, val)) in pairs.iter().enumerate() {
+                out.push_str(&pad(indent + 2));
+                write_string(out, key);
+                out.push_str(": ");
+                write_value(out, val, indent + 2);
+                if i + 1 < pairs.len() {
+                    out.push(',');
+                }
+                out.push('\n');
+            }
+            out.push_str(&pad(indent));
+            out.push('}');
+        }
+    }
+}
+
+/// One value per line, two-space indent, no trailing newline: the layout of
+/// the bundled default profile.
+pub fn write_pretty(value: &Json) -> String {
+    let mut out = String::new();
+    write_value(&mut out, value, 0);
+    out
+}
+
+fn write_compact(out: &mut String, value: &Json) {
+    match value {
+        Json::Str(s) => write_string(out, s),
+        Json::Num(n) => out.push_str(n),
+        Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Json::Null => out.push_str("null"),
+        Json::Arr(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_compact(out, item);
+            }
+            out.push(']');
+        }
+        Json::Obj(pairs) => {
+            out.push('{');
+            for (i, (key, val)) in pairs.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_string(out, key);
+                out.push_str(": ");
+                write_compact(out, val);
+            }
+            out.push('}');
+        }
+    }
+}
+
+// ---------- ClientSettings profile ----------
+
+/// Folder that holds the saved custom ClientSettings profile.
 pub fn settings_file() -> PathBuf {
     data_dir().join("ClientAppSettings.json")
 }
 
+fn settings_file_in(dir: &Path) -> PathBuf {
+    dir.join("ClientAppSettings.json")
+}
+
+/// The value of one flag. `Text` is a JSON string (how Roblox stores every
+/// flag); `Json` keeps an imported number, boolean, array or object as typed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Text(String),
+    Json(Json),
+}
+
+impl Value {
+    /// Text shown in the table and edited in the value box.
+    pub fn text(&self) -> String {
+        match self {
+            Value::Text(s) => s.clone(),
+            Value::Json(Json::Str(s)) => s.clone(),
+            Value::Json(Json::Num(n)) => n.clone(),
+            Value::Json(Json::Bool(b)) => if *b { "true" } else { "false" }.to_string(),
+            Value::Json(Json::Null) => "null".to_string(),
+            other => {
+                let mut out = String::new();
+                write_compact(&mut out, &other.to_json());
+                out
+            }
+        }
+    }
+
+    fn to_json(&self) -> Json {
+        match self {
+            Value::Text(s) => Json::Str(s.clone()),
+            Value::Json(j) => j.clone(),
+        }
+    }
+}
+
+/// One ClientSettings flag: the key and its value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flag {
+    pub key: String,
+    pub value: Value,
+}
+
+/// A-Z order by flag name, ignoring case; exact bytes break ties.
+pub fn sort_flags(flags: &mut [Flag]) {
+    flags.sort_by(|a, b| {
+        let al = a.key.to_ascii_lowercase();
+        let bl = b.key.to_ascii_lowercase();
+        al.cmp(&bl).then_with(|| a.key.cmp(&b.key))
+    });
+}
+
+fn flags_from_pairs(pairs: Vec<(String, Json)>) -> Result<Vec<Flag>, &'static str> {
+    let mut flags: Vec<Flag> = Vec::with_capacity(pairs.len());
+    for (key, value) in pairs {
+        let key = key.trim().to_string();
+        if key.is_empty() {
+            return Err("empty flag name");
+        }
+        if flags.iter().any(|f| f.key == key) {
+            return Err("duplicate flag name");
+        }
+        let value = match value {
+            Json::Str(s) => Value::Text(s),
+            other => Value::Json(other),
+        };
+        flags.push(Flag { key, value });
+    }
+    sort_flags(&mut flags);
+    Ok(flags)
+}
+
+/// Validate ClientSettings text (a JSON object) and return its flags sorted.
+pub fn parse_flags(text: &str) -> Result<Vec<Flag>, &'static str> {
+    match parse_json(text)? {
+        Json::Obj(pairs) => flags_from_pairs(pairs),
+        _ => Err("not a JSON object { ... }"),
+    }
+}
+
+/// The bundled default profile: the 29 tuned flags, kept as shipped.
+pub fn default_flags() -> Vec<Flag> {
+    parse_flags(assets::CLIENT_APP_SETTINGS).expect("bundled default profile is valid")
+}
+
+/// True when the flags match the bundled default (same keys and values).
+pub fn flags_are_default(flags: &[Flag]) -> bool {
+    let mut sorted = flags.to_vec();
+    sort_flags(&mut sorted);
+    sorted == default_flags()
+}
+
+/// Sorted, one flag per line with two-space indent. The default profile
+/// itself is written back byte for byte as shipped.
+pub fn flags_text(flags: &[Flag]) -> String {
+    let mut sorted = flags.to_vec();
+    sort_flags(&mut sorted);
+    if sorted == default_flags() {
+        return assets::CLIENT_APP_SETTINGS.to_string();
+    }
+    let pairs: Vec<(String, Json)> = sorted.iter().map(|f| (f.key.clone(), f.value.to_json())).collect();
+    write_pretty(&Json::Obj(pairs))
+}
+
+/// Effective ClientSettings text: the saved custom profile (re-formatted)
+/// when it is valid and differs from the default, otherwise the default.
+pub fn settings_text_in(dir: &Path) -> String {
+    if let Ok(text) = fs::read_to_string(settings_file_in(dir)) {
+        if let Ok(flags) = parse_flags(&text) {
+            if !flags_are_default(&flags) {
+                return flags_text(&flags);
+            }
+        }
+    }
+    assets::CLIENT_APP_SETTINGS.to_string()
+}
+
+pub fn settings_text() -> String {
+    settings_text_in(&data_dir())
+}
+
+pub fn settings_bytes() -> Vec<u8> {
+    settings_text().into_bytes()
+}
+
+/// Effective flags for the table: the saved custom profile, else the default.
+pub fn effective_flags_in(dir: &Path) -> Vec<Flag> {
+    if let Ok(text) = fs::read_to_string(settings_file_in(dir)) {
+        if let Ok(flags) = parse_flags(&text) {
+            if !flags_are_default(&flags) {
+                return flags;
+            }
+        }
+    }
+    default_flags()
+}
+
+pub fn effective_flags() -> Vec<Flag> {
+    effective_flags_in(&data_dir())
+}
+
+fn save_flags_in(dir: &Path, flags: &[Flag]) -> Result<(), &'static str> {
+    let mut sorted = flags.to_vec();
+    sort_flags(&mut sorted);
+    for f in &sorted {
+        if f.key.is_empty() {
+            return Err("flag name is empty.");
+        }
+        if f.key != f.key.trim() {
+            return Err("flag name has spaces at the ends.");
+        }
+    }
+    for pair in sorted.windows(2) {
+        if pair[0].key == pair[1].key {
+            return Err("duplicate flag name.");
+        }
+    }
+    if sorted == default_flags() {
+        return reset_settings_in(dir);
+    }
+    if fs::create_dir_all(dir).is_err() || fs::write(settings_file_in(dir), flags_text(&sorted)).is_err() {
+        return Err("could not save the file.");
+    }
+    Ok(())
+}
+
+/// Save a custom profile. The flags are sorted and laid out one per line;
+/// saving a profile that equals the default clears the custom file.
+pub fn save_flags(flags: &[Flag]) -> Result<(), &'static str> {
+    save_flags_in(&data_dir(), flags)
+}
+
+fn settings_custom_in(dir: &Path) -> bool {
+    fs::read_to_string(settings_file_in(dir))
+        .ok()
+        .and_then(|text| parse_flags(&text).ok())
+        .map(|flags| !flags_are_default(&flags))
+        .unwrap_or(false)
+}
+
+/// True when a saved custom profile exists and differs from the default.
+pub fn settings_custom() -> bool {
+    settings_custom_in(&data_dir())
+}
+
+fn reset_settings_in(dir: &Path) -> Result<(), &'static str> {
+    match fs::remove_file(settings_file_in(dir)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err("could not reset the profile."),
+    }
+}
+
+/// Drop the custom profile so the bundled default is used again.
+pub fn reset_settings() -> Result<(), &'static str> {
+    reset_settings_in(&data_dir())
+}
+
+// ---------- Custom cursor PNG ----------
+
 pub fn cursors_dir() -> PathBuf {
     data_dir().join("cursors")
+}
+
+fn cursors_dir_in(dir: &Path) -> PathBuf {
+    dir.join("cursors")
 }
 
 /// Cursor slots that a picked cursor PNG replaces: the `KeyboardMouse` set in
@@ -31,94 +559,18 @@ pub const CURSOR_SLOTS: &[&str] = &[
     "KeyboardMouse/IBeamCursor.png",
 ];
 
+/// The four KeyboardMouse slot files, in preview order.
+pub const CURSOR_PREVIEW: &[&str] = CURSOR_SLOTS;
+
 /// File name of the saved custom cursor inside `cursors/`.
 const CUSTOM_CURSOR: &str = "KeyboardMouse.png";
 
-/// Normalize CRLF and lone CR to LF. The Windows editor returns CRLF, while the
-/// embedded profile uses LF; normalizing keeps both byte-identical.
-pub fn normalize_settings(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\r', "\n")
-}
+/// Largest accepted cursor PNG.
+pub const MAX_CURSOR_BYTES: u64 = 2 * 1024 * 1024;
 
-/// Strip every space, tab and line break outside JSON strings. Validates
-/// first, so the result is always a complete object. Roblox's JSON parser does
-/// not need whitespace; dropping it keeps the file compact (one line).
-pub fn compact_settings(text: &str) -> Result<String, &'static str> {
-    validate_settings(text)?;
-    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut out = String::with_capacity(body.len());
-    let mut in_string = false;
-    let mut escaped = false;
-    for c in body.chars() {
-        if in_string {
-            out.push(c);
-            if escaped {
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == '"' {
-                in_string = false;
-            }
-        } else if c == '"' {
-            in_string = true;
-            out.push(c);
-        } else if !matches!(c, ' ' | '\t' | '\r' | '\n') {
-            out.push(c);
-        }
-    }
-    Ok(out)
-}
-
-/// Effective ClientSettings text: the saved custom file (minified) when it is
-/// valid, otherwise the MAX FPS default compiled into Miden.
-pub fn settings_text() -> String {
-    if let Ok(text) = fs::read_to_string(settings_file()) {
-        if let Ok(compact) = compact_settings(&normalize_settings(&text)) {
-            return compact;
-        }
-    }
-    assets::CLIENT_APP_SETTINGS.to_string()
-}
-
-pub fn settings_bytes() -> Vec<u8> {
-    settings_text().into_bytes()
-}
-
-/// Save a custom profile. It must be a valid JSON object; spacing is stripped
-/// before the file is written. Saving the MAX FPS default clears the custom
-/// file, so the install returns to default state.
-pub fn save_settings(text: &str) -> Result<(), &'static str> {
-    let compact = compact_settings(&normalize_settings(text))?;
-    if compact == assets::CLIENT_APP_SETTINGS {
-        return reset_settings();
-    }
-    let dir = data_dir();
-    if fs::create_dir_all(&dir).is_err() || fs::write(settings_file(), compact).is_err() {
-        return Err("Could not save the profile.");
-    }
-    Ok(())
-}
-
-/// True when a saved custom profile exists and differs from the MAX FPS default.
-pub fn settings_custom() -> bool {
-    fs::read_to_string(settings_file())
-        .ok()
-        .and_then(|text| compact_settings(&normalize_settings(&text)).ok())
-        .map(|compact| compact != assets::CLIENT_APP_SETTINGS)
-        .unwrap_or(false)
-}
-
-/// Drop the custom profile so the MAX FPS default is used again.
-pub fn reset_settings() -> Result<(), &'static str> {
-    match fs::remove_file(settings_file()) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(_) => Err("Could not reset the profile."),
-    }
-}
-
-fn custom_cursor_file() -> PathBuf {
-    cursors_dir().join(CUSTOM_CURSOR)
+/// Bundled bytes of one cursor slot.
+pub fn bundled_cursor(rel: &str) -> Option<&'static [u8]> {
+    assets::CURSORS.iter().find(|(r, _)| *r == rel).map(|(_, bytes)| *bytes)
 }
 
 fn is_cursor_slot(rel: &str) -> bool {
@@ -126,7 +578,6 @@ fn is_cursor_slot(rel: &str) -> bool {
 }
 
 const PNG_SIG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-const MAX_CURSOR: u64 = 2 * 1024 * 1024;
 
 /// True when the player has saved a custom cursor PNG. Checks only the file
 /// size and signature, so painting never reads the whole image.
@@ -137,7 +588,7 @@ pub fn has_custom_cursor() -> bool {
 fn has_custom_cursor_in(dir: &Path) -> bool {
     let path = dir.join(CUSTOM_CURSOR);
     let Ok(meta) = fs::metadata(&path) else { return false };
-    if !meta.is_file() || meta.len() > MAX_CURSOR {
+    if !meta.is_file() || meta.len() > MAX_CURSOR_BYTES {
         return false;
     }
     let Ok(mut file) = fs::File::open(&path) else { return false };
@@ -146,13 +597,17 @@ fn has_custom_cursor_in(dir: &Path) -> bool {
 }
 
 /// Bytes of the saved custom cursor, when a valid one exists.
-pub fn saved_cursor() -> Option<Vec<u8>> {
-    let data = fs::read(custom_cursor_file()).ok()?;
+pub fn saved_cursor_in(dir: &Path) -> Option<Vec<u8>> {
+    let data = fs::read(dir.join(CUSTOM_CURSOR)).ok()?;
     if is_png(&data) {
         Some(data)
     } else {
         None
     }
+}
+
+pub fn saved_cursor() -> Option<Vec<u8>> {
+    saved_cursor_in(&cursors_dir())
 }
 
 fn cursor_bytes_in(dir: &Path, rel: &str) -> Vec<u8> {
@@ -163,7 +618,7 @@ fn cursor_bytes_in(dir: &Path, rel: &str) -> Vec<u8> {
             }
         }
     }
-    assets::CURSORS.iter().find(|(r, _)| *r == rel).map(|(_, bytes)| bytes.to_vec()).unwrap_or_default()
+    bundled_cursor(rel).map(|b| b.to_vec()).unwrap_or_default()
 }
 
 /// Effective bytes of a cursor slot: the custom PNG for the KeyboardMouse
@@ -227,7 +682,7 @@ pub fn is_png(data: &[u8]) -> bool {
 }
 
 fn save_cursor_in(dir: &Path, png: &[u8]) -> Result<(), &'static str> {
-    if png.len() as u64 > MAX_CURSOR {
+    if png.len() as u64 > MAX_CURSOR_BYTES {
         return Err("PNG is larger than 2 MB.");
     }
     if !is_png(png) {
@@ -263,181 +718,254 @@ pub fn restore_cursor(previous: Option<&[u8]>) -> Result<(), &'static str> {
     restore_cursor_in(&cursors_dir(), previous)
 }
 
-// ---------- JSON profile check ----------
+// ---------- App settings: FPS cap ----------
 
-struct Json<'a> {
-    b: &'a [u8],
-    i: usize,
+/// Default FPS cap: 9999 means uncapped.
+pub const FPS_DEFAULT: u16 = 9999;
+pub const FPS_MIN: u16 = 10;
+pub const FPS_MAX: u16 = 9999;
+
+/// Global Miden settings file next to Miden.exe (currently the FPS cap).
+pub fn app_settings_file() -> PathBuf {
+    data_dir().join("miden.json")
 }
 
-impl<'a> Json<'a> {
-    fn ws(&mut self) {
-        while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\r' | b'\n') {
-            self.i += 1;
-        }
-    }
-
-    fn peek(&mut self) -> Option<u8> {
-        self.ws();
-        self.b.get(self.i).copied()
-    }
-
-    fn string(&mut self) -> Result<(), &'static str> {
-        if self.peek() != Some(b'"') {
-            return Err("expected string");
-        }
-        self.i += 1;
-        while let Some(&c) = self.b.get(self.i) {
-            self.i += 1;
-            match c {
-                b'"' => return Ok(()),
-                b'\\' => {
-                    if self.i >= self.b.len() {
-                        return Err("unterminated string");
-                    }
-                    self.i += 1;
-                }
-                c if c < 0x20 => return Err("control character"),
-                _ => {}
-            }
-        }
-        Err("unterminated string")
-    }
-
-    fn literal(&mut self, word: &[u8]) -> Result<(), &'static str> {
-        if self.b[self.i..].starts_with(word) {
-            self.i += word.len();
-            Ok(())
-        } else {
-            Err("unexpected token")
-        }
-    }
-
-    fn value(&mut self, depth: u8) -> Result<(), &'static str> {
-        if depth > 24 {
-            return Err("nested too deep");
-        }
-        match self.peek().ok_or("unexpected end")? {
-            b'"' => self.string(),
-            b'{' => {
-                self.i += 1;
-                if self.peek() == Some(b'}') {
-                    self.i += 1;
-                    return Ok(());
-                }
-                loop {
-                    self.string()?;
-                    if self.peek() != Some(b':') {
-                        return Err("expected ':'");
-                    }
-                    self.i += 1;
-                    self.value(depth + 1)?;
-                    match self.peek() {
-                        Some(b',') => self.i += 1,
-                        Some(b'}') => {
-                            self.i += 1;
-                            return Ok(());
-                        }
-                        _ => return Err("expected ',' or '}'"),
+fn app_fps_in(dir: &Path) -> u16 {
+    let Ok(text) = fs::read_to_string(dir.join("miden.json")) else { return FPS_DEFAULT };
+    let Ok(Json::Obj(pairs)) = parse_json(&text) else { return FPS_DEFAULT };
+    for (key, value) in pairs {
+        if key == "fps" {
+            if let Json::Num(n) = value {
+                if let Ok(v) = n.parse::<u16>() {
+                    if (FPS_MIN..=FPS_MAX).contains(&v) {
+                        return v;
                     }
                 }
             }
-            b'[' => {
-                self.i += 1;
-                if self.peek() == Some(b']') {
-                    self.i += 1;
-                    return Ok(());
-                }
-                loop {
-                    self.value(depth + 1)?;
-                    match self.peek() {
-                        Some(b',') => self.i += 1,
-                        Some(b']') => {
-                            self.i += 1;
-                            return Ok(());
-                        }
-                        _ => return Err("expected ',' or ']'"),
-                    }
-                }
-            }
-            b't' => self.literal(b"true"),
-            b'f' => self.literal(b"false"),
-            b'n' => self.literal(b"null"),
-            b'-' | b'0'..=b'9' => {
-                while let Some(&c) = self.b.get(self.i) {
-                    if c.is_ascii_digit() || matches!(c, b'-' | b'+' | b'.' | b'e' | b'E') {
-                        self.i += 1;
-                    } else {
-                        break;
-                    }
-                }
-                Ok(())
-            }
-            _ => Err("unexpected token"),
         }
     }
+    FPS_DEFAULT
 }
 
-/// Number of keys in the top-level JSON object.
-pub fn key_count(text: &str) -> usize {
-    let b = text.as_bytes();
-    let mut i = 0usize;
-    let mut depth = 0i32;
-    let mut keys = 0usize;
-    let mut in_string = false;
-    while i < b.len() {
-        let c = b[i];
-        if in_string {
-            if c == b'\\' {
-                i += 1;
-            } else if c == b'"' {
-                in_string = false;
-            }
-        } else {
-            match c {
-                b'"' => in_string = true,
-                b'{' | b'[' => depth += 1,
-                b'}' | b']' => depth -= 1,
-                b':' if depth == 1 => keys += 1,
-                _ => {}
-            }
-        }
-        i += 1;
-    }
-    keys
+/// Saved FPS cap for Roblox (9999 = uncapped).
+pub fn app_fps() -> u16 {
+    app_fps_in(&data_dir())
 }
 
-/// Check a ClientSettings profile: valid JSON and a top-level object.
-/// Returns the number of top-level keys.
-pub fn validate_settings(text: &str) -> Result<usize, &'static str> {
-    let bytes = text.as_bytes();
-    let start = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) { 3 } else { 0 };
-    let mut parser = Json { b: bytes, i: start };
-    if parser.peek() != Some(b'{') {
-        return         Err("not a JSON object { ... }");
+fn set_app_fps_in(dir: &Path, v: u16) -> Result<(), &'static str> {
+    if !(FPS_MIN..=FPS_MAX).contains(&v) {
+        return Err("FPS value must be from 10 to 9999.");
     }
-    parser.value(0)?;
-    parser.ws();
-    if parser.i != bytes.len() {
-        return Err("extra text after JSON");
+    let path = dir.join("miden.json");
+    if v == FPS_DEFAULT {
+        return match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err("could not save the file."),
+        };
     }
-    Ok(key_count(text))
+    let text = write_pretty(&Json::Obj(vec![("fps".to_string(), Json::Num(v.to_string()))]));
+    if fs::create_dir_all(dir).is_err() || fs::write(&path, text).is_err() {
+        return Err("could not save the file.");
+    }
+    Ok(())
+}
+
+/// Save the FPS cap. The default (9999) removes the override file.
+pub fn set_app_fps(v: u16) -> Result<(), &'static str> {
+    set_app_fps_in(&data_dir(), v)
+}
+
+// ---------- Global settings bundle ----------
+
+fn b64_encode(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+        out.push(TABLE[(n >> 18) as usize & 63] as char);
+        out.push(TABLE[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 { TABLE[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+fn b64_decode(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let mut acc = 0u32;
+    let mut bits = 0u32;
+    for c in text.bytes() {
+        if c == b'=' || c == b'\n' || c == b'\r' {
+            continue;
+        }
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32;
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// What a bundle asks for the cursor.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CursorPart {
+    /// Field absent: keep the cursor as it is.
+    Keep,
+    /// `null`: go back to the bundled cursors.
+    Bundled,
+    /// Base64 PNG.
+    Png(Vec<u8>),
+}
+
+/// What a bundle asks for ClientSettings.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FlagsPart {
+    /// Field absent: keep the profile as it is.
+    Keep,
+    /// `null`: go back to the bundled default profile.
+    Default,
+    /// A full flag object.
+    Custom(Vec<Flag>),
+}
+
+/// What a bundle carries, after validation.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bundle {
+    pub fps: Option<u16>,
+    pub flags: FlagsPart,
+    pub cursor: CursorPart,
+}
+
+/// One file with the whole Miden profile: FPS cap, ClientSettings and cursor.
+fn export_bundle_in(dir: &Path) -> String {
+    let cursor = match saved_cursor_in(&cursors_dir_in(dir)) {
+        Some(png) => Json::Str(b64_encode(&png)),
+        None => Json::Null,
+    };
+    let flags = effective_flags_in(dir);
+    let settings = Json::Obj(flags.iter().map(|f| (f.key.clone(), f.value.to_json())).collect());
+    let bundle = Json::Obj(vec![
+        ("app".to_string(), Json::Str("Miden".to_string())),
+        ("version".to_string(), Json::Str(env!("CARGO_PKG_VERSION").to_string())),
+        ("fps".to_string(), Json::Num(app_fps_in(dir).to_string())),
+        ("clientSettings".to_string(), settings),
+        ("cursor".to_string(), cursor),
+    ]);
+    write_pretty(&bundle)
+}
+
+/// The whole profile as one pretty JSON document (FPS cap, ClientSettings,
+/// cursor PNG as base64).
+pub fn export_bundle() -> String {
+    export_bundle_in(&data_dir())
+}
+
+/// Validate a bundle without changing anything.
+pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
+    let Json::Obj(pairs) = parse_json(text)? else {
+        return Err("not a Miden settings file.");
+    };
+    let mut fps = None;
+    let mut flags = FlagsPart::Keep;
+    let mut cursor = CursorPart::Keep;
+    for (key, value) in pairs {
+        match key.as_str() {
+            "fps" => {
+                let n = match value {
+                    Json::Num(n) => n.parse::<u16>().map_err(|_| "fps must be a number from 10 to 9999.")?,
+                    Json::Str(s) => s.trim().parse::<u16>().map_err(|_| "fps must be a number from 10 to 9999.")?,
+                    _ => return Err("fps must be a number from 10 to 9999."),
+                };
+                if !(FPS_MIN..=FPS_MAX).contains(&n) {
+                    return Err("fps must be a number from 10 to 9999.");
+                }
+                fps = Some(n);
+            }
+            "clientSettings" => match value {
+                Json::Obj(inner) => flags = FlagsPart::Custom(flags_from_pairs(inner).map_err(|_| "clientSettings has an empty or duplicate flag.")?),
+                Json::Null => flags = FlagsPart::Default,
+                _ => return Err("clientSettings must be a JSON object."),
+            },
+            "cursor" => match value {
+                Json::Null => cursor = CursorPart::Bundled,
+                Json::Str(s) => {
+                    let png = b64_decode(&s).ok_or("cursor is not valid base64.")?;
+                    if png.len() as u64 > MAX_CURSOR_BYTES {
+                        return Err("cursor PNG is larger than 2 MB.");
+                    }
+                    if !is_png(&png) {
+                        return Err("cursor is not a valid PNG image.");
+                    }
+                    cursor = CursorPart::Png(png);
+                }
+                _ => return Err("cursor must be base64 PNG text or null."),
+            },
+            _ => {}
+        }
+    }
+    if fps.is_none() && flags == FlagsPart::Keep && cursor == CursorPart::Keep {
+        return Err("no Miden settings found in the file.");
+    }
+    Ok(Bundle { fps, flags, cursor })
+}
+
+fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
+    if let Some(fps) = bundle.fps {
+        set_app_fps_in(dir, fps)?;
+    }
+    match &bundle.flags {
+        FlagsPart::Keep => {}
+        FlagsPart::Default => reset_settings_in(dir)?,
+        FlagsPart::Custom(flags) => save_flags_in(dir, flags)?,
+    }
+    match &bundle.cursor {
+        CursorPart::Keep => {}
+        CursorPart::Bundled => restore_cursor_in(&cursors_dir_in(dir), None)?,
+        CursorPart::Png(png) => save_cursor_in(&cursors_dir_in(dir), png)?,
+    }
+    Ok(())
+}
+
+/// Read a bundle, validate all of it, then save it as this profile.
+pub fn import_bundle(text: &str) -> Result<Bundle, &'static str> {
+    let bundle = parse_bundle(text)?;
+    apply_bundle_in(&data_dir(), &bundle)?;
+    Ok(bundle)
+}
+
+fn reset_all_in(dir: &Path) -> Result<(), &'static str> {
+    set_app_fps_in(dir, FPS_DEFAULT)?;
+    reset_settings_in(dir)?;
+    restore_cursor_in(&cursors_dir_in(dir), None)?;
+    Ok(())
+}
+
+/// Back to the defaults: default ClientSettings, bundled cursors, FPS 9999.
+pub fn reset_all() -> Result<(), &'static str> {
+    reset_all_in(&data_dir())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn validates_client_settings() {
-        assert_eq!(validate_settings("{\"A\": \"1\", \"B\": {\"c\": 2}}"), Ok(2));
-        assert_eq!(validate_settings("{}"), Ok(0));
-        assert_eq!(validate_settings("\u{feff}{\"A\": true}"), Ok(1));
-        assert!(validate_settings("[]").is_err());
-        assert!(validate_settings("{\"A\": }").is_err());
-        assert!(validate_settings("{\"A\": 1} trailing").is_err());
-        assert!(validate_settings("{\"A\": \"unterminated}").is_err());
-        assert!(validate_settings(assets::CLIENT_APP_SETTINGS).unwrap() >= 12);
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("miden-payload-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
     }
 
     /// A complete 1x1 transparent PNG.
@@ -447,6 +975,86 @@ mod tests {
         0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, b'I', b'E', b'N', b'D', 0xAE, 0x42,
         0x60, 0x82,
     ];
+
+    #[test]
+    fn parses_json_values_and_rejects_garbage() {
+        let v = parse_json("{\"A\": \"x\\\\\\\" y\", \"B\": [1, true, null], \"C\": {\"D\": -2.5e3}}").unwrap();
+        let Json::Obj(pairs) = v else { panic!("expected object") };
+        assert_eq!(pairs[0], ("A".to_string(), Json::Str("x\\\" y".to_string())));
+        assert!(parse_json("\u{feff}{\"K\": \"caf\u{e9} \\u263a\"}").is_ok());
+        assert!(parse_json("\"\\uD83D\\uDE00\"").is_ok());
+        assert!(parse_json("[]").is_ok());
+        assert!(parse_json("{\"A\": }").is_err());
+        assert!(parse_json("{\"A\": 1} trailing").is_err());
+        assert!(parse_json("{\"A\": \"unterminated}").is_err());
+        assert!(parse_json("{A: 1}").is_err());
+        assert!(parse_json("[1, 2,]").is_err());
+        assert!(parse_json("{\"A\": \"\\u12\"}").is_err());
+    }
+
+    #[test]
+    fn default_profile_is_the_tuned_29_flag_set_unchanged() {
+        let default = assets::CLIENT_APP_SETTINGS;
+        let flags = default_flags();
+        assert_eq!(flags.len(), 29);
+        // The shipped file keeps its own order; the table is sorted A-Z.
+        assert!(default.starts_with("{\n  \"FIntGrassMovementReducedMotionFactor\": \"0\",\n"));
+        assert!(default.ends_with("\"DFIntDebugFRMQualityLevelOverride\": \"1\"\n}"));
+        assert_eq!(flags[0].key, "DFFlagDebugOverrideDPIScale");
+        assert!(flags.iter().any(|f| f.key == "DFIntDebugFRMQualityLevelOverride" && f.value.text() == "1"));
+        assert!(flags_are_default(&flags));
+        // Writing the default flags back yields the shipped bytes exactly.
+        assert_eq!(flags_text(&flags), default);
+        // Every entry is a plain string value.
+        assert!(flags.iter().all(|f| matches!(f.value, Value::Text(_))));
+    }
+
+    #[test]
+    fn flags_are_sorted_and_layout_matches_the_default_style() {
+        let flags = parse_flags("{ \"b\": \"2\", \"A\": 5, \"C\": true }").unwrap();
+        assert_eq!(flags.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), vec!["A", "b", "C"]);
+        assert_eq!(flags[0].value.text(), "5");
+        let text = flags_text(&flags);
+        assert_eq!(text, "{\n  \"A\": 5,\n  \"b\": \"2\",\n  \"C\": true\n}");
+        // The layout round-trips.
+        assert_eq!(parse_flags(&text).unwrap(), flags);
+        assert!(parse_flags("{\"A\": 1, \"A\": 2}").is_err());
+        assert!(parse_flags("{\"\": 1}").is_err());
+        assert!(parse_flags("[1, 2]").is_err());
+        // Quoting survives a round trip.
+        let odd = parse_flags("{\"K\": \"a \\\"b\\\" \\n c\"}").unwrap();
+        assert_eq!(parse_flags(&flags_text(&odd)).unwrap(), odd);
+    }
+
+    #[test]
+    fn saved_profiles_are_formatted_and_default_resets_clean() {
+        let dir = temp_dir("flags");
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(settings_text_in(&dir), assets::CLIENT_APP_SETTINGS);
+        assert!(!settings_custom_in(&dir));
+
+        let mut flags = default_flags();
+        assert_eq!(flags[0].key, "DFFlagDebugOverrideDPIScale");
+        assert_eq!(flags[0].value.text(), "False");
+        flags[0].value = Value::Text("True".to_string());
+        save_flags_in(&dir, &flags).unwrap();
+        assert!(settings_custom_in(&dir));
+        let saved = fs::read_to_string(settings_file_in(&dir)).unwrap();
+        assert!(saved.contains("  \"DFFlagDebugOverrideDPIScale\": \"True\",\n"));
+        assert!(saved.starts_with("{\n  \""));
+        assert!(!saved.contains("\r"));
+        assert_eq!(effective_flags_in(&dir).len(), 29);
+        // Loading normalizes a messy custom file back to the clean layout.
+        fs::write(settings_file_in(&dir), "{\"Z\":\"1\",\"A\":\"2\"}").unwrap();
+        assert_eq!(settings_text_in(&dir), "{\n  \"A\": \"2\",\n  \"Z\": \"1\"\n}");
+
+        // Saving the default flags again clears the custom file.
+        save_flags_in(&dir, &default_flags()).unwrap();
+        assert!(!settings_file_in(&dir).exists());
+        assert!(!settings_custom_in(&dir));
+        reset_settings_in(&dir).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn png_check_rejects_corrupt_and_fake_files() {
@@ -465,12 +1073,12 @@ mod tests {
 
     #[test]
     fn custom_cursor_replaces_only_the_keyboard_mouse_slots() {
-        let dir = std::env::temp_dir().join(format!("miden-cursors-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = temp_dir("cursors");
         assert_eq!(save_cursor_in(&dir, b"nope"), Err("not a valid PNG image."));
         assert!(!has_custom_cursor_in(&dir));
         save_cursor_in(&dir, TINY_PNG).unwrap();
         assert!(has_custom_cursor_in(&dir));
+        assert_eq!(saved_cursor_in(&dir).as_deref(), Some(TINY_PNG));
         for (rel, _) in assets::CURSORS {
             let got = cursor_bytes_in(&dir, rel);
             if CURSOR_SLOTS.contains(rel) {
@@ -479,31 +1087,112 @@ mod tests {
                 assert_ne!(got, TINY_PNG, "{rel} must keep its bundled cursor");
             }
         }
+        assert_eq!(CURSOR_PREVIEW.len(), 4);
+        for rel in CURSOR_PREVIEW {
+            assert!(bundled_cursor(rel).is_some(), "{rel} has no bundled cursor");
+        }
         // Rolling back the save removes the custom cursor again.
         restore_cursor_in(&dir, None).unwrap();
         assert!(!has_custom_cursor_in(&dir));
-        assert_eq!(cursor_bytes_in(&dir, CURSOR_SLOTS[0]), assets::CURSORS[9].1.to_vec());
+        assert_eq!(cursor_bytes_in(&dir, CURSOR_SLOTS[0]), bundled_cursor(CURSOR_SLOTS[0]).unwrap().to_vec());
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn settings_text_normalizes_line_endings() {
-        let lf = normalize_settings("{\r\n  \"A\": \"1\"\r\n}");
-        assert_eq!(lf, "{\n  \"A\": \"1\"\n}");
-        assert_eq!(normalize_settings("a\rb"), "a\nb");
+    fn fps_setting_defaults_to_9999_and_persists() {
+        let dir = temp_dir("fps");
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(app_fps_in(&dir), 9999);
+        set_app_fps_in(&dir, 240).unwrap();
+        assert_eq!(app_fps_in(&dir), 240);
+        assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"fps\": 240\n}");
+        assert!(set_app_fps_in(&dir, 5).is_err());
+        assert!(set_app_fps_in(&dir, 10000).is_err());
+        // 9999 is the default: it removes the override file.
+        set_app_fps_in(&dir, 9999).unwrap();
+        assert!(!dir.join("miden.json").exists());
+        assert_eq!(app_fps_in(&dir), 9999);
+        // A broken file falls back to the default.
+        fs::write(dir.join("miden.json"), "not json").unwrap();
+        assert_eq!(app_fps_in(&dir), 9999);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn compacts_settings_without_touching_strings() {
-        let pretty = "{ \"A B\": \"x  y\",\n  \"C\": { \"D\": [1, 2, true] } }";
-        assert_eq!(compact_settings(pretty).as_deref(), Ok("{\"A B\":\"x  y\",\"C\":{\"D\":[1,2,true]}}"));
-        assert_eq!(compact_settings("\u{feff}{\"A\": \"a\\\" b\"}\r\n").as_deref(), Ok("{\"A\":\"a\\\" b\"}"));
-        assert_eq!(compact_settings("{\"K\": \"caf\u{e9}\"}").as_deref(), Ok("{\"K\":\"caf\u{e9}\"}"));
-        assert!(compact_settings("{\"A\": }").is_err());
-        // The bundled default is the max-FPS set: all 18 allowlisted flags, already compact.
-        let default = assets::CLIENT_APP_SETTINGS;
-        assert_eq!(validate_settings(default), Ok(18));
-        assert_eq!(compact_settings(default).as_deref(), Ok(default));
-        assert!(!default.chars().any(|c| c == ' ' || c == '\n' || c == '\r' || c == '\t'));
+    fn base64_round_trips() {
+        for len in 0..8 {
+            let data: Vec<u8> = (0..len as u8).map(|i| i.wrapping_mul(37).wrapping_add(11)).collect();
+            let encoded = b64_encode(&data);
+            assert_eq!(encoded.len() % 4, 0);
+            assert_eq!(b64_decode(&encoded).unwrap(), data);
+        }
+        assert_eq!(b64_encode(b"Man"), "TWFu");
+        assert_eq!(b64_encode(b"Ma"), "TWE=");
+        assert_eq!(b64_decode("TW!u"), None);
+    }
+
+    #[test]
+    fn bundle_exports_imports_and_resets_the_whole_profile() {
+        let dir = temp_dir("bundle");
+        fs::create_dir_all(&dir).unwrap();
+
+        // A customized profile: one flag changed, a cursor, a custom FPS cap.
+        let mut flags = default_flags();
+        flags[0].value = Value::Text("True".to_string());
+        save_flags_in(&dir, &flags).unwrap();
+        set_app_fps_in(&dir, 240).unwrap();
+        let cursors = cursors_dir_in(&dir);
+        save_cursor_in(&cursors, TINY_PNG).unwrap();
+        let text = export_bundle_in(&dir);
+        assert!(text.contains("\"fps\": 240"));
+        assert!(text.contains("\"app\": \"Miden\""));
+        assert!(text.contains("\"clientSettings\": {"));
+        assert!(text.contains("\"DFFlagDebugOverrideDPIScale\": \"True\""));
+
+        // Reset everything, then import the bundle: the whole profile is back.
+        reset_all_in(&dir).unwrap();
+        assert!(!settings_custom_in(&dir));
+        assert!(!has_custom_cursor_in(&cursors));
+        assert_eq!(app_fps_in(&dir), 9999);
+
+        let bundle = parse_bundle(&text).unwrap();
+        assert_eq!(bundle.fps, Some(240));
+        assert_eq!(bundle.cursor, CursorPart::Png(TINY_PNG.to_vec()));
+        assert!(matches!(&bundle.flags, FlagsPart::Custom(f) if f.len() == 29));
+        apply_bundle_in(&dir, &bundle).unwrap();
+        assert_eq!(app_fps_in(&dir), 240);
+        assert_eq!(saved_cursor_in(&cursors).as_deref(), Some(TINY_PNG));
+        assert_eq!(effective_flags_in(&dir)[0].value, Value::Text("True".to_string()));
+        assert_eq!(export_bundle_in(&dir), text);
+
+        // A bundle with cursor null brings the bundled cursors back.
+        let default_bundle = "{\"fps\": 9999, \"cursor\": null, \"clientSettings\": null}";
+        apply_bundle_in(&dir, &parse_bundle(default_bundle).unwrap()).unwrap();
+        assert_eq!(app_fps_in(&dir), 9999);
+        assert!(!has_custom_cursor_in(&cursors));
+        assert!(!settings_custom_in(&dir));
+
+        // Bad bundles are rejected whole, with nothing written.
+        for bad in [
+            "not json",
+            "[]",
+            "{\"fps\": 5}",
+            "{\"fps\": 20000}",
+            "{\"fps\": \"fast\"}",
+            "{\"cursor\": \"not base64!\"}",
+            "{\"cursor\": \"aGVsbG8=\"}",
+            "{\"clientSettings\": [1]}",
+            "{\"clientSettings\": {\"A\": 1, \"A\": 2}}",
+            "{\"other\": 1}",
+        ] {
+            assert!(parse_bundle(bad).is_err(), "must reject: {bad}");
+        }
+        assert_eq!(app_fps_in(&dir), 9999);
+        // Unknown extra fields are ignored; a partial bundle applies its part.
+        let partial = parse_bundle("{\"app\": \"Miden\", \"version\": \"9\", \"fps\": 144}").unwrap();
+        assert_eq!(partial, Bundle { fps: Some(144), flags: FlagsPart::Keep, cursor: CursorPart::Keep });
+        apply_bundle_in(&dir, &partial).unwrap();
+        assert_eq!(app_fps_in(&dir), 144);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

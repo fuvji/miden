@@ -347,7 +347,7 @@ fn clean_dead_files(install: &Install, report: &mut Report) {
 // ---------- ClientSettings and cursors ----------
 
 /// True when the installed settings file is byte-identical to the effective
-/// profile (the saved custom one, or Miden's MAX FPS default).
+/// profile (the saved custom one, or Miden's tuned default).
 pub fn settings_match(install: &Install) -> bool {
     fs::read(install.settings.join("ClientAppSettings.json"))
         .map(|data| data == payload::settings_bytes())
@@ -359,7 +359,7 @@ fn install_client_settings(install: &Install, report: &mut Report) {
         let target = install.settings.join("ClientAppSettings.json");
         clear_readonly(&target);
         if fs::create_dir_all(&install.settings).is_ok() && fs::write(&target, payload::settings_bytes()).is_ok() {
-            report.step("Installed MAX FPS ClientSettings");
+            report.step("Installed ClientSettings");
         } else {
             report.note("Could not write ClientSettings; run Miden as administrator");
         }
@@ -538,6 +538,12 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
         {
             if install.platform == Platform::Windows {
                 crate::tweaks::apply(&mut report);
+                // Roblox's own settings file holds the FPS cap (9999 = uncapped).
+                match crate::fps::apply() {
+                    crate::fps::Outcome::Applied => report.step(format!("Set Roblox FPS cap to {}", payload::app_fps())),
+                    crate::fps::Outcome::Failed => report.note("Could not write the FPS cap to Roblox's GlobalBasicSettings_13.xml"),
+                    _ => {}
+                }
             }
         }
         #[cfg(not(windows))]

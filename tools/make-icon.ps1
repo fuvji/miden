@@ -7,10 +7,11 @@
 # Writes:
 #   assets/logo.png            transparent 256 px light mark for dark surfaces
 #   assets/logo-dark.png       transparent 256 px ink mark for light surfaces (README)
-#   assets/miden.ico           multi-size app tile embedded into every exe
-#   docs/favicon.png           browser favicon (app tile)
-#   docs/apple-touch-icon.png  touch icon (app tile)
+#   assets/miden.ico           multi-size app icon embedded into every exe
+#   docs/favicon.png           browser favicon
+#   docs/apple-touch-icon.png  touch icon
 #   docs/og.png                1200x630 social preview card
+# Every icon is the bare mark on a transparent background: no tiles, no boxes.
 # Run from the repository root:  powershell -ExecutionPolicy Bypass -File tools/make-icon.ps1
 
 Add-Type -AssemblyName System.Drawing
@@ -70,36 +71,6 @@ function New-MarkBitmap([int]$size, [bool]$darkMode = $false) {
   return $bmp
 }
 
-# App tile: the light mark on a pure black rounded square, so the icon reads on
-# light and dark taskbars, tabs and home screens.
-function New-TileBitmap([int]$size) {
-  $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-  $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-  $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-  $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-  $g.Clear([System.Drawing.Color]::Transparent)
-  $r = [single]($size * 0.22)
-  $d = [single]($r * 2.0)
-  $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-  $path.AddArc(0, 0, $d, $d, 180, 90)
-  $path.AddArc([single]($size - $d), 0, $d, $d, 270, 90)
-  $path.AddArc([single]($size - $d), [single]($size - $d), $d, $d, 0, 90)
-  $path.AddArc(0, [single]($size - $d), $d, $d, 90, 90)
-  $path.CloseFigure()
-  $bg = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 6, 6, 6))
-  $g.FillPath($bg, $path)
-  $bg.Dispose(); $path.Dispose()
-
-  $markSize = [int][Math]::Round($size * 0.68)
-  $mark = New-MarkBitmap $markSize
-  $off = [single](($size - $markSize) / 2.0)
-  $g.DrawImage($mark, $off, $off, [single]$markSize, [single]$markSize)
-  $mark.Dispose()
-  $g.Dispose()
-  return $bmp
-}
-
 function Save-Png($bmp, [string]$path) {
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
   $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -113,16 +84,16 @@ $dark = New-MarkBitmap 256 $true
 Save-Png $dark (Join-Path $root "assets\logo-dark.png")
 $dark.Dispose()
 
-# Icons: black rounded tile with the mark.
-Save-Png (New-TileBitmap 64) (Join-Path $root "docs\favicon.png")
-Save-Png (New-TileBitmap 180) (Join-Path $root "docs\apple-touch-icon.png")
+# Icons: the bare mark, transparent background.
+Save-Png (New-MarkBitmap 64) (Join-Path $root "docs\favicon.png")
+Save-Png (New-MarkBitmap 180) (Join-Path $root "docs\apple-touch-icon.png")
 
 # The app draws its mark as vectors from the same geometry in ui.rs. Keep the
 # icon set lean: every extra entry is embedded into every Miden exe.
 $sizes = @(16, 20, 24, 32, 48, 64, 256)
 $payloads = @()
 foreach ($s in $sizes) {
-  $bmp = New-TileBitmap $s
+  $bmp = New-MarkBitmap $s
   $ms = New-Object System.IO.MemoryStream
   $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
   $payloads += ,($ms.ToArray())
@@ -165,7 +136,7 @@ $ink = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255
 $mutedBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 170, 170, 170))
 $faintBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 110, 110, 110))
 $cg.DrawString("Miden", $lightFont, $ink, (New-Object System.Drawing.RectangleF(316, 214, 800, 100)), $fmt)
-$cg.DrawString("MAX FPS. ZERO BLOAT. LOCKED IN.", $midFont, $mutedBrush, (New-Object System.Drawing.RectangleF(320, 314, 840, 46)), $fmt)
+$cg.DrawString("Optimized Roblox launcher. Zero bloat.", $midFont, $mutedBrush, (New-Object System.Drawing.RectangleF(320, 314, 840, 46)), $fmt)
 $cg.DrawString("fuvji.github.io/miden  /  by @epufk", $smallFont, $faintBrush, (New-Object System.Drawing.RectangleF(322, 378, 760, 34)), $fmt)
 $cg.Dispose()
 Save-Png $card (Join-Path $root "docs\og.png")

@@ -77,7 +77,7 @@ impl Info {
         if !self.found {
             "Roblox not installed"
         } else if self.optimized {
-            "MAX FPS unlocked"
+            "Roblox ready"
         } else {
             "Roblox needs optimize"
         }
@@ -87,9 +87,9 @@ impl Info {
         if !self.found {
             "NO ROBLOX"
         } else if self.optimized {
-            "MAXED OUT"
+            "OPTIMIZED"
         } else {
-            "NEEDS OPTIMIZE"
+            "OPTIMIZE"
         }
     }
 
@@ -140,16 +140,20 @@ pub struct Outcome {
 }
 
 #[cfg(windows)]
-const HELP: &str = "Miden - an optimized Roblox launcher, not a bootstrapper
+const HELP: &str = "Miden - a light, optimized Roblox launcher
 
 Usage:
   Miden                 Open the Miden window
   Miden --launch        Optimize, launch Roblox, stay resident, clean up on exit
   Miden --uri <url>     Open a roblox-player: link, stay resident, clean up on exit
   Miden --keep          Re-optimize and re-lock Roblox if needed, then exit
-  Miden --optimize      Strip bloat, install settings and cursors, lock folders
+  Miden --optimize      Strip bloat, install settings, cursors and FPS cap, lock folders
   Miden --status        Show the newest Roblox install and its state
   Miden --restore       Unlock the folders so Roblox can update again
+  Miden --fps [value]   Show or set the Roblox FPS cap (10-9999, 9999 = uncapped)
+  Miden --export <file> Write the whole Miden profile to one settings file
+  Miden --import <file> Load a Miden settings file and apply it
+  Miden --reset-all     Reset ClientSettings, cursors and FPS cap to defaults
   Miden --versions      List every detected Roblox install
   Miden --install       Install Miden; install Roblox Player too when it is missing
   Miden --uninstall     Remove every change Miden made
@@ -192,6 +196,11 @@ fn main() {
     }
     if has("--keep") {
         cmd_keep();
+        return;
+    }
+    if has("--fps") || has("--export") || has("--import") || has("--reset-all") {
+        console::attach();
+        cmd_profile(&args);
         return;
     }
     if has("--optimize") || has("--status") || has("--restore") || has("--versions") || has("--launch") {
@@ -325,6 +334,90 @@ fn cmd_install(args: &[String]) {
     }
 }
 
+/// `--fps`, `--export`, `--import` and `--reset-all`: the global Miden profile
+/// from a terminal, with the same rules as the Settings panel.
+#[cfg(windows)]
+fn cmd_profile(args: &[String]) {
+    use miden_core::{fps, ops, payload};
+
+    let value_after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(ops::backup_dir));
+
+    if args.iter().any(|a| a == "--fps") {
+        match value_after("--fps") {
+            Some(text) => {
+                let Ok(v) = text.parse::<u16>() else {
+                    console::line("miden: the FPS cap must be a number from 10 to 9999.");
+                    return;
+                };
+                if let Err(e) = payload::set_app_fps(v) {
+                    console::line(&format!("miden: {e}"));
+                    return;
+                }
+                let detail = match fps::apply() {
+                    fps::Outcome::Applied => "Roblox settings file updated",
+                    fps::Outcome::Already => "Roblox settings file already had this value",
+                    fps::Outcome::NoFile => "Roblox has not written its settings file yet; the cap applies on first run",
+                    fps::Outcome::RobloxRunning => "Roblox is running; the cap applies on its next start",
+                    fps::Outcome::Failed => "Roblox settings file could not be written",
+                };
+                console::line(&format!("FPS cap {v} ({detail})"));
+            }
+            None => {
+                let saved = payload::app_fps();
+                let file = fps::current_file_cap().map(|c| c.to_string()).unwrap_or_else(|| "not written yet".to_string());
+                console::line(&format!("FPS cap {saved} in Miden · {file} in Roblox's settings file"));
+            }
+        }
+        return;
+    }
+    if let Some(path) = value_after("--export") {
+        let text = payload::export_bundle();
+        match std::fs::write(&path, text) {
+            Ok(()) => console::line(&format!("Exported Miden settings to {path}")),
+            Err(e) => console::line(&format!("miden: could not write {path}: {e}")),
+        }
+        return;
+    }
+    if let Some(path) = value_after("--import") {
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) => {
+                console::line(&format!("miden: could not read {path}: {e}"));
+                return;
+            }
+        };
+        match payload::import_bundle(&text) {
+            Ok(_) => {
+                let applied = ops::apply_payload(backup.as_deref());
+                let fps_out = fps::apply();
+                match applied {
+                    Ok(_) => console::line("Imported Miden settings and applied them"),
+                    Err(e) => console::line(&format!("Imported Miden settings. Not applied: {e}")),
+                }
+                if fps_out == fps::Outcome::RobloxRunning {
+                    console::line("FPS cap saved; it applies when Roblox restarts");
+                }
+            }
+            Err(e) => console::line(&format!("miden: not imported: {e}")),
+        }
+        return;
+    }
+    if args.iter().any(|a| a == "--reset-all") {
+        match payload::reset_all() {
+            Ok(()) => {
+                let applied = ops::apply_payload(backup.as_deref());
+                let _ = fps::apply();
+                match applied {
+                    Ok(_) => console::line("Reset ClientSettings, cursors and FPS cap to defaults and applied them"),
+                    Err(e) => console::line(&format!("Reset saved settings. Not applied: {e}")),
+                }
+            }
+            Err(e) => console::line(&format!("miden: not reset: {e}")),
+        }
+    }
+}
+
 /// Silent pass for the Miden Keep scheduled task.
 #[cfg(windows)]
 fn cmd_keep() {
@@ -371,6 +464,8 @@ fn cmd_cli(args: &[String]) {
                 console::line(&format!("Roblox  {}", install.version));
                 console::line(&format!("Path    {}", install.root.display()));
                 console::line(&format!("State   {}", ops::describe(&install, &status)));
+                let file = miden_core::fps::current_file_cap().map(|c| c.to_string()).unwrap_or_else(|| "not written yet".to_string());
+                console::line(&format!("FPS     {} in Miden · {} in Roblox's settings file", miden_core::payload::app_fps(), file));
                 if status.bloat_items > 0 {
                     console::line(&format!("Bloat   {} in {} items still present", human_bytes(status.bloat_bytes), status.bloat_items));
                 }

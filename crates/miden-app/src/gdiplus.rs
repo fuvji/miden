@@ -65,6 +65,8 @@ gdiplus_api! {
     startup: "GdiplusStartup" fn(*mut usize, *const StartupInput, *mut c_void) -> i32;
     shutdown: "GdiplusShutdown" fn(usize) -> ();
     create_bitmap: "GdipCreateBitmapFromScan0" fn(i32, i32, i32, i32, *mut u8, *mut *mut c_void) -> i32;
+    create_bitmap_from_stream: "GdipCreateBitmapFromStream" fn(*mut c_void, *mut *mut c_void) -> i32;
+    set_interpolation: "GdipSetInterpolationMode" fn(*mut c_void, i32) -> i32;
     dispose_image: "GdipDisposeImage" fn(*mut c_void) -> i32;
     get_graphics: "GdipGetImageGraphicsContext" fn(*mut c_void, *mut *mut c_void) -> i32;
     delete_graphics: "GdipDeleteGraphics" fn(*mut c_void) -> i32;

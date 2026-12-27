@@ -1,5 +1,6 @@
-//! Bundled payloads: the MAX FPS ClientSettings and the custom cursors from the
-//! project folders, compiled into the binary so Miden has no runtime assets.
+//! Bundled payloads: the tuned ClientSettings default and the custom cursors
+//! from the project folders, compiled into the binary so Miden has no runtime
+//! assets.
 
 /// Contents of `ClientSettings/ClientAppSettings.json`.
 pub const CLIENT_APP_SETTINGS: &str = include_str!("../../../ClientSettings/ClientAppSettings.json");

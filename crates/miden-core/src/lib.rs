@@ -5,6 +5,7 @@
 
 pub mod assets;
 pub mod discover;
+pub mod fps;
 pub mod harden;
 pub mod launch;
 pub mod lock;
