@@ -9,7 +9,8 @@
 
 use crate::model::Platform;
 
-/// `content/textures` folders that belong to Roblox Studio tooling only.
+/// `content/textures` folders the player never needs: Roblox Studio tooling,
+/// default particle sheets and the avatar editor art.
 pub const STUDIO_TEXTURE_DIRS: &[&str] = &[
     "AssetManager",
     "AvatarImporter",
@@ -25,6 +26,9 @@ pub const STUDIO_TEXTURE_DIRS: &[&str] = &[
     "StudioPlayerEmulator",
     "StudioSharedUI",
     "WindControl",
+    // Unused in game: default particle sheets and the avatar editor art.
+    "particles",
+    "AvatarEditorImages",
 ];
 
 /// Loose `content/textures` files that belong to Roblox Studio tooling only.

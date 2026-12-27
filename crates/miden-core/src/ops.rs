@@ -43,17 +43,33 @@ pub fn update_in_progress() -> bool {
     }
 }
 
-/// Optimize the newest install. Returns the install, what changed, and the
-/// verified state afterwards.
+/// Optimize every detected Roblox install (all version folders on every root),
+/// newest first. Returns the newest install, the combined report and its
+/// verified state.
 pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status), String> {
     if update_in_progress() {
         return Err("Roblox is updating. Miden will check again when the update finishes.".to_string());
     }
-    let install = discover::find_latest().ok_or_else(|| "Roblox Player was not found on this PC.".to_string())?;
+    let installs = discover::find_all();
+    let Some(newest) = installs.first().cloned() else {
+        return Err("Roblox Player was not found on this PC.".to_string());
+    };
     let opts = OptimizeOptions::new(backup);
-    let report = harden::optimize(&install, &opts);
-    let status = harden::verify(&install);
-    Ok((install, report, status))
+    let mut combined = Report::default();
+    for install in &installs {
+        if !install.root.is_dir() {
+            continue;
+        }
+        let sub = harden::optimize(install, &opts);
+        combined.steps.extend(sub.steps);
+        combined.notes.extend(sub.notes);
+        combined.removed_bytes += sub.removed_bytes;
+        combined.removed_items += sub.removed_items;
+        combined.locked = combined.locked.max(sub.locked);
+        combined.changed |= sub.changed;
+    }
+    let status = harden::verify(&newest);
+    Ok((newest, combined, status))
 }
 
 /// Optimize the newest install, then launch it and lock the game priority.
@@ -69,10 +85,12 @@ pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Ins
     if update_in_progress() {
         return Err("Roblox is updating. Try again when the update finishes.".to_string());
     }
-    let (install, report, status) = match discover::find_latest() {
+    let all = discover::find_all();
+    let (install, report, status) = match all.first().cloned() {
         Some(install) => {
             let status = harden::verify(&install);
-            if status.optimized {
+            let others_ok = all.iter().skip(1).all(|i| !i.root.is_dir() || harden::verify(i).optimized);
+            if status.optimized && others_ok {
                 // Fast path: keep the Windows tweaks and the FPS cap fresh and
                 // skip the optimize scan entirely.
                 crate::tweaks::apply(&mut Report::default());
@@ -182,9 +200,15 @@ pub fn keep_locked(backup: Option<&Path>) -> bool {
     if !crate::win::processes_named("RobloxPlayerBeta.exe").is_empty() {
         return false;
     }
-    let Some(install) = discover::find_latest() else { return false };
-    let status = harden::verify(&install);
-    if status.optimized && status.locked >= status.lock_total && crate::tweaks::matches_all() && crate::fps::matches() {
+    let installs = discover::find_all();
+    if installs.is_empty() {
+        return false;
+    }
+    let all_ok = installs.iter().all(|install| {
+        let status = harden::verify(install);
+        status.optimized && status.locked >= status.lock_total
+    });
+    if all_ok && crate::tweaks::matches_all() && crate::fps::matches() {
         return false;
     }
     optimize_latest(backup).is_ok()
@@ -209,21 +233,32 @@ pub fn restore_latest() -> Result<(Install, Report), String> {
     Ok((install, report))
 }
 
-/// Push a saved custom ClientSettings profile or custom cursors into the newest
-/// Roblox install at once (writes the payload files and re-locks).
+/// Push the saved profile into every Roblox install at once: ClientSettings,
+/// cursors, font and the FPS cap. A narrow write pass (no strip, no log purge)
+/// that re-locks each install, so auto-save is near instant.
 pub fn apply_payload(backup: Option<&Path>) -> Result<Status, String> {
     if update_in_progress() {
         return Err("Roblox is updating; the change applies when the update finishes.".to_string());
     }
-    let install = discover::find_latest().ok_or_else(|| "Roblox Player was not found on this PC.".to_string())?;
-    let report = harden::optimize(&install, &OptimizeOptions::new(backup));
-    let status = harden::verify(&install);
-    if status.optimized {
-        Ok(status)
-    } else if let Some(note) = report.notes.first() {
-        Err(note.clone())
+    let installs = discover::find_all();
+    let Some(newest) = installs.first().cloned() else {
+        return Err("Roblox Player was not found on this PC.".to_string());
+    };
+    let mut first_note: Option<String> = None;
+    for install in &installs {
+        if !install.root.is_dir() {
+            continue;
+        }
+        let report = harden::apply_payload(install, backup);
+        if first_note.is_none() {
+            first_note = report.notes.into_iter().next();
+        }
+    }
+    let status = harden::verify(&newest);
+    if let Some(note) = first_note {
+        Err(note)
     } else {
-        Err("Roblox could not be updated right now.".to_string())
+        Ok(status)
     }
 }
 

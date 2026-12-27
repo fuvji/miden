@@ -6,21 +6,21 @@
     <title>Miden — optimized Roblox launcher, zero bloat</title>
     <meta
       name="description"
-      content="Miden is an optimized Roblox launcher: wipes bloat, locks the install, loads a tuned 29-flag ClientSettings profile, takes the FPS cap to 9999 (uncapped), swaps cursors in one PNG and keeps your whole profile in one file. Not a bootstrapper: no other boosters or flags needed. About 550 KB, zero telemetry. Made by @epufk."
+      content="Miden is an optimized Roblox launcher: wipes bloat, locks every Roblox build, loads a tuned 29-flag ClientSettings profile, sets the Minimal UI font (12 fonts, live previews), 17 cursor variants, FPS cap 9999 and auto-saves every change. Uninstall removes Roblox too. About 700 KB, zero telemetry. Made by @epufk."
     />
     <meta name="theme-color" content="#000000" />
     <link rel="canonical" href="https://fuvji.github.io/miden/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Miden" />
     <meta property="og:title" content="Miden — optimized Roblox launcher, zero bloat" />
-    <meta property="og:description" content="Roblox, already optimized for the highest performance. Not bloated like the stock launcher or bootstrappers. About 550 KB, zero telemetry, made by @epufk." />
+    <meta property="og:description" content="Roblox, already optimized: tuned ClientSettings, Minimal UI font, 17 cursors, FPS cap 9999, auto-save, every build locked. About 700 KB, zero telemetry, made by @epufk." />
     <meta property="og:url" content="https://fuvji.github.io/miden/" />
     <meta property="og:image" content="https://fuvji.github.io/miden/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Miden — optimized Roblox launcher" />
-    <meta name="twitter:description" content="Roblox, already optimized: tuned ClientSettings, FPS cap 9999, custom cursors, one-file profile. About 550 KB, zero telemetry." />
+    <meta name="twitter:description" content="Roblox, already optimized: tuned ClientSettings, Minimal UI font, 17 cursors, FPS cap 9999, auto-save, one-file profile. About 700 KB, zero telemetry." />
     <meta name="twitter:image" content="https://fuvji.github.io/miden/og.png" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="./favicon.png" type="image/png" sizes="64x64" />
@@ -56,9 +56,10 @@
         <img class="hero-mark" src="./logo.svg" width="64" height="64" alt="" />
         <h1 id="hero-title">Roblox, optimized.<br /><span class="gradient">Nothing else needed.</span></h1>
         <p class="lede">
-          Miden wipes the junk, locks the install, ships one tuned 29-flag ClientSettings profile, takes the FPS cap to
-          9999 (uncapped) and swaps cursors in one PNG. Not a bootstrapper: no other boosters or flags needed. Hidden
-          at 0% CPU. Gone when you quit.
+          Miden wipes the junk, locks every Roblox build, ships one tuned 29-flag ClientSettings profile, sets the clean
+          Minimal UI font (12 fonts with previews), 17 cursor variants and an FPS cap of 9999 (uncapped). Every change
+          auto-saves at once. Not a bootstrapper: no other boosters or flags needed. Hidden at 0% CPU. Gone when you
+          quit.
         </p>
 
         <div class="installer" id="installer">
@@ -101,7 +102,7 @@
 
         <p class="under-hero">
           Works on <strong>Windows</strong>, <strong>macOS</strong> and <strong>Linux</strong>.
-          Written in Rust. About 550 KB. Zero telemetry. Made by <strong>@epufk</strong>.
+          Written in Rust. About 700 KB. Zero telemetry. Made by <strong>@epufk</strong>.
         </p>
       </section>
 
@@ -111,14 +112,14 @@
             src="./app.png"
             width="336"
             height="238"
-            alt="The Miden window: the aura crescent and crystal spark mark, a status card reading Roblox ready with the OPTIMIZED badge, 0 B bloat left, 6/6 folders locked and Above normal priority, a Launch Roblox button, a Roblox folder button, GitHub and Website links, and four tool icons without backgrounds: sliders, a feather, the letters FPS and a crystal spark"
+            alt="The Miden window: the aura crescent and crystal spark mark, a status card reading Roblox ready with the OPTIMIZED badge, 0 B bloat left, 6/6 folders locked and Above normal priority, a Launch Roblox button, a Roblox folder button, GitHub and Website links, and five tool icons without backgrounds, all the same size: sliders, a pointer in an aura ring, Aa, a speedometer gauge and a crystal spark"
           />
         </div>
         <ul class="chips" aria-label="Highlights">
-          <li><strong>About 550 KB</strong> native app</li>
+          <li><strong>About 700 KB</strong> native app</li>
           <li><strong>29-flag</strong> tuned profile</li>
+          <li><strong>17 cursors · 12 fonts</strong></li>
           <li><strong>9999</strong> FPS cap (uncapped)</li>
-          <li><strong>6</strong> locked folders</li>
           <li><strong>0%</strong> idle usage</li>
         </ul>
       </section>
@@ -135,7 +136,7 @@
               <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M6.5 7l.8 11.6A1.6 1.6 0 0 0 8.9 20h6.2a1.6 1.6 0 0 0 1.6-1.4L17.5 7M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
             </span>
             <h3>Wiped to the metal</h3>
-            <p>ssl, PlatformContent\pc, extra textures and translations, the extra ExtraContent\models folders (only UniversalApp and InExperience stay), the Lua FoundationImages pack, Studio-only assets, sky packs, test places, thumbnail scenes, logger configs, old Roblox versions, installers and logs. If Roblox does not need it, it is gone.</p>
+            <p>ssl, PlatformContent\pc, extra textures and translations, the extra ExtraContent\models folders (only UniversalApp and InExperience stay), the Lua FoundationImages pack, Studio-only assets, sky packs, particle sheets, avatar editor art, test places, thumbnail scenes, logger configs, installers, logs and every old Roblox build. BuilderIcons.json is compacted to the same faces with no whitespace. If Roblox does not need it, it is gone.</p>
           </article>
 
           <article class="card">
@@ -159,7 +160,7 @@
               <svg viewBox="0 0 24 24"><path d="M13 2.5 4.8 13.4H11l-1 8.1 8.2-10.9H12l1-8.1Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg>
             </span>
             <h3>Boost on focus, idle in the background</h3>
-            <p>Miden stays hidden at 0% idle CPU while Roblox runs. Focused Roblox gets Above Normal priority with power throttling off; switch tabs or minimize and it drops to Idle priority with Efficiency Mode at once, still connected. Quit Roblox and Miden wipes every log, cache and trace it left, re-verifies the install, then exits.</p>
+            <p>Miden stays hidden at 0% idle CPU while Roblox runs. Roblox in a fullscreen game gets Above Normal priority with power throttling off. In the Roblox menu, in the background or minimized it drops to Idle priority, Efficiency Mode, the lowest memory priority and a trimmed working set at once, still connected. Quit Roblox and Miden wipes every log, cache and trace it left, re-verifies every build, then exits.</p>
           </article>
 
           <article class="card">
@@ -167,15 +168,15 @@
               <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4" /><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
             </span>
             <h3>ClientSettings table. Every flag on its row.</h3>
-            <p>The tuned 29-flag profile is the default, kept exactly as shipped: one flag per line, two-space indent. The sliders icon opens a sorted table (FLAG / VALUE): click a row, edit the flag or value in place, add or remove flags, then Save, Import, Export or Reset. Edited, imported and exported files keep the same clean layout.</p>
+            <p>The tuned 29-flag profile is the default, kept exactly as shipped: one flag per line, two-space indent. The sliders icon opens a sorted table (FLAG / VALUE): click a row, edit the flag or value in place, add or remove flags. Every change saves, applies to Roblox and re-locks at once: there are no Save buttons. Import, Export and Reset keep the same clean layout.</p>
           </article>
 
           <article class="card">
             <span class="icon" aria-hidden="true">
               <svg viewBox="0 0 24 24"><path d="M13 3.5c-1 6.4-3.6 9-10 10 6.4 1 9 3.6 10 10 1-6.4 3.6-9 10-10-6.4-1-9-3.6-10-10ZM5 16.5l1.2 2.8 2.8 1.2-2.8 1.2L5 24.5l-1.2-2.8L1 20.5l2.8-1.2L5 16.5Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" transform="translate(1 -1) scale(0.92)" /></svg>
             </span>
-            <h3>FPS cap, cursors and one-file profile</h3>
-            <p>The feather icon previews your cursor (saved PNG or bundled), with Save, Import, Export and Reset. The FPS icon sets Roblox's real frame cap: 9999 uncapped by default, with a slider, presets and a value box. The spark icon exports your whole Miden profile (ClientSettings, cursor, FPS cap) to one file, imports it on a new PC and resets everything.</p>
+            <h3>Cursors, fonts, FPS cap and one-file profile</h3>
+            <p>The aura-ring icon shows one preview of the active cursor and a grid of 17 cursors (Miden Aura plus osuskinner.com picks): one click applies. The Aa icon lists 12 Roblox UI fonts, each row drawn in its own font: Minimal is the default, Builder Sans restores Roblox's own. The gauge icon sets Roblox's real frame cap (9999 uncapped, slider, presets, value box). The spark icon exports your whole profile (ClientSettings, cursor, font, FPS cap) to one file and imports it on a new PC. No Save buttons anywhere: everything saves and locks at once.</p>
           </article>
 
           <article class="card">
@@ -221,7 +222,7 @@
             <span class="step-no">02</span>
             <div>
               <h3>Strip, tune &amp; lock</h3>
-              <p>Deletes bloat, ssl, translations, extra ExtraContent models and Lua FoundationImages, test places, thumbnail scenes and logger configs, keeps the right shaders, installs the tuned ClientSettings, cursors and FPS cap, then locks six folders with a protected ACL and read-only attributes.</p>
+              <p>Detects every Roblox build, deletes bloat, ssl, translations, extra ExtraContent models and Lua FoundationImages, particle sheets, avatar editor art, test places, thumbnail scenes and logger configs, compacts BuilderIcons.json, keeps the right shaders, installs the tuned ClientSettings, Minimal font, cursors and FPS cap, applies Windows tweaks (GPU, Game Mode, hibernation off, exclusive fullscreen layer), then locks six folders per build with a protected ACL and read-only attributes.</p>
             </div>
           </li>
           <li>
@@ -242,26 +243,28 @@
         <ul class="included">
           <li><span aria-hidden="true">✓</span> ssl folder, PlatformContent\pc and ExtraContent translations erased</li>
           <li><span aria-hidden="true">✓</span> ExtraContent textures, models extras and Lua FoundationImages removed</li>
-          <li><span aria-hidden="true">✓</span> Studio assets removed; only UniversalApp and InExperience stay in ExtraContent\models</li>
-          <li><span aria-hidden="true">✓</span> Test places, thumbnail scenes and logger config removed</li>
+          <li><span aria-hidden="true">✓</span> Studio assets, default particle sheets and avatar editor art removed; only UniversalApp and InExperience stay in ExtraContent\models</li>
+          <li><span aria-hidden="true">✓</span> Test places, thumbnail scenes and logger config removed; BuilderIcons.json compacted with no whitespace</li>
           <li><span aria-hidden="true">✓</span> D3D11, Vulkan or Metal shader filter per OS</li>
           <li><span aria-hidden="true">✓</span> Tuned 29-flag ClientSettings default, kept exactly as shipped; edits, imports and exports stay sorted and aligned</li>
-          <li><span aria-hidden="true">✓</span> ClientSettings table editor: edit flag and value on each row, add, remove, save, import, export, reset</li>
-          <li><span aria-hidden="true">✓</span> Cursors panel: big preview, slot previews, save, import, export, reset</li>
-          <li><span aria-hidden="true">✓</span> FPS cap panel: 9999 uncapped by default, slider, presets and value box (10–9999)</li>
-          <li><span aria-hidden="true">✓</span> Export all / Import all / Reset all: ClientSettings, cursor and FPS cap in one file</li>
+          <li><span aria-hidden="true">✓</span> ClientSettings table editor with instant auto-save: edit, add, remove, import, export, reset</li>
+          <li><span aria-hidden="true">✓</span> Cursors panel: one preview, 17 cursor variants (Miden Aura + osuskinner.com picks), custom PNG import, export, reset, one-click apply</li>
+          <li><span aria-hidden="true">✓</span> Fonts panel: 12 Roblox UI fonts, each row drawn in its own font with a sample; Minimal default, Builder Sans and 10 Roblox-shipped families</li>
+          <li><span aria-hidden="true">✓</span> FPS cap panel: 9999 uncapped by default, slider, presets and value box (10–9999), auto-save, one Reset button</li>
+          <li><span aria-hidden="true">✓</span> Export all / Import all / Reset all: ClientSettings, cursor, font and FPS cap in one file</li>
+          <li><span aria-hidden="true">✓</span> No Save buttons: every change saves, applies and re-locks instantly; typed values save after a short debounce, on Enter or on close</li>
           <li><span aria-hidden="true">✓</span> Mouse acceleration off while Roblox runs, restored when it exits</li>
-          <li><span aria-hidden="true">✓</span> Protected ACL and read-only lock on 6 folders</li>
-          <li><span aria-hidden="true">✓</span> Above Normal priority when focused, Idle and Efficiency Mode in the background</li>
-          <li><span aria-hidden="true">✓</span> High-performance GPU preference, Game DVR off, capture and history off, Game Mode on</li>
+          <li><span aria-hidden="true">✓</span> Protected ACL and read-only lock on 6 folders, on every Roblox build found</li>
+          <li><span aria-hidden="true">✓</span> Fullscreen game: Above Normal priority, power throttling off. Menu, background or minimized: Idle, Efficiency Mode, lowest memory priority, trimmed working set</li>
+          <li><span aria-hidden="true">✓</span> High-performance GPU preference, Game DVR off, capture and history off, Game Mode on, hibernation off, HIGHDPIAWARE + no fullscreen optimisations layer for Roblox</li>
           <li><span aria-hidden="true">✓</span> Hidden at 0% idle CPU, tiny working set while Roblox runs</li>
           <li><span aria-hidden="true">✓</span> Logs, caches, traces and trackers erased after every session, then Miden exits</li>
-          <li><span aria-hidden="true">✓</span> Installed for this user only, in %LOCALAPPDATA%\Programs\Miden; bare mark icons with no backgrounds</li>
+          <li><span aria-hidden="true">✓</span> Installed for this user only, in %LOCALAPPDATA%\Programs\Miden; bare mark icons with no backgrounds, all the same size</li>
           <li><span aria-hidden="true">✓</span> Browser Roblox links start through Miden on Windows</li>
-          <li><span aria-hidden="true">✓</span> Old Roblox versions removed on every pass</li>
+          <li><span aria-hidden="true">✓</span> Old Roblox versions removed on every pass; every build is optimized and locked</li>
           <li><span aria-hidden="true">✓</span> Miden Keep task re-tunes and re-locks after Roblox updates</li>
           <li><span aria-hidden="true">✓</span> Installs Roblox Player when missing, reinstalls it after removal</li>
-          <li><span aria-hidden="true">✓</span> No Uninstall button in the app; Uninstall Miden stays in Start Menu</li>
+          <li><span aria-hidden="true">✓</span> Uninstall Miden erases Miden and Roblox completely: no files, keys, logs or history left</li>
         </ul>
       </section>
 
@@ -281,11 +284,11 @@
           </details>
           <details>
             <summary>What is in the default ClientSettings?</summary>
-            <p>The tuned 29-flag <code>ClientAppSettings.json</code> from the repository, kept exactly as shipped: one flag per line with two-space indent. Roblox honors the flags on its official FastFlag allowlist and ignores the rest, so every flag is either active or harmless, and Miden never removes one. In the app, the sliders icon opens the profile as a sorted table: click a flag to edit its name or value in place, add or remove flags, then save, import, export or reset. Edited and imported files, and any custom export, come out clean: sorted A–Z, one flag per line, two-space indent, no trailing newline. Exporting the untouched default gives the shipped file byte for byte.</p>
+            <p>The tuned 29-flag <code>ClientAppSettings.json</code> from the repository, kept exactly as shipped: one flag per line with two-space indent. Roblox honors the flags on its official FastFlag allowlist and ignores the rest, so every flag is either active or harmless, and Miden never removes one. In the app, the sliders icon opens the profile as a sorted table: click a flag to edit its name or value in place, add or remove flags. Every edit saves, applies and re-locks by itself. Edited and imported files, and any custom export, come out clean: sorted A–Z, one flag per line, two-space indent, no trailing newline. Exporting the untouched default gives the shipped file byte for byte.</p>
           </details>
           <details>
             <summary>How does the FPS cap work?</summary>
-            <p>Roblox's frame limit is the <code>FramerateCap</code> value in <code>%LOCALAPPDATA%\Roblox\GlobalBasicSettings_13.xml</code> (the old <code>DFIntTaskSchedulerTargetFps</code> flag is no longer on Roblox's allowlist and does nothing). Miden sets it to 9999 (uncapped) by default. The FPS icon opens the panel: drag the slider (30–240), click a preset (60, 120, 144, 240, Uncapped) or type any value from 10 to 9999, then Save. Save writes Roblox's file and your Miden settings; Reset goes back to 9999. If Roblox is running, the new cap applies on its next start. Uninstall puts the original value back.</p>
+            <p>Roblox's frame limit is the <code>FramerateCap</code> value in <code>%LOCALAPPDATA%\Roblox\GlobalBasicSettings_13.xml</code> (the old <code>DFIntTaskSchedulerTargetFps</code> flag is no longer on Roblox's allowlist and does nothing). Miden sets it to 9999 (uncapped) by default. The gauge icon opens the panel: drag the slider (30–240), click a preset (60, 120, 144, 240, Uncapped) or type any value from 10 to 9999. Each change saves at once and writes Roblox's file and your Miden settings; Reset goes back to 9999. If Roblox is running, the new cap applies on its next start. Uninstall puts the original value back.</p>
           </details>
           <details>
             <summary>Does Miden change my mouse settings?</summary>
@@ -293,7 +296,7 @@
           </details>
           <details>
             <summary>What does Miden do while I play?</summary>
-            <p>It hides its window and stays resident with almost no footprint: Idle priority, Efficiency Mode and the lowest memory priority for itself, and 0% CPU. It turns mouse acceleration off for the session and puts it back on exit. When Roblox has focus, Miden lifts every <code>RobloxPlayerBeta.exe</code> process to Above Normal priority and turns power throttling off. When you switch tabs or minimize Roblox, they drop to Idle priority with Efficiency Mode at once, so the game goes quiet without disconnecting. Focus Roblox again and the boost returns at once. When you quit, Miden erases the logs, caches, traces and trackers of the session, verifies the install once more and exits.</p>
+            <p>It hides its window and stays resident with almost no footprint: Idle priority, Efficiency Mode and the lowest memory priority for itself, and 0% CPU. It turns mouse acceleration off for the session and puts it back on exit. When Roblox is in a fullscreen game, Miden lifts every <code>RobloxPlayerBeta.exe</code> process to Above Normal priority and turns power throttling off. In the Roblox menu (a smaller window), in the background or minimized, they drop to Idle priority with Efficiency Mode, the lowest memory priority and a trimmed working set at once, so the game goes quiet without disconnecting. Focus a game again and the boost returns at once. When you quit, Miden erases the logs, caches, traces and trackers of the session, verifies every install once more and exits.</p>
           </details>
           <details>
             <summary>Do browser Roblox links go through Miden?</summary>
@@ -305,11 +308,11 @@
           </details>
           <details>
             <summary>How do I change ClientSettings, cursors or the FPS cap?</summary>
-            <p>Use the four tool icons in the bottom-right corner of the window (bare marks, no backgrounds): sliders for ClientSettings, a feather for Cursors, FPS for the FPS cap, and a crystal spark for Miden settings. Cursors shows a large preview of the cursor in use and all four KeyboardMouse slots: Import a PNG (up to 2 MB), Save to apply it, Export the active cursor, or Reset to the bundled cursors. A small white dot on an icon marks saved custom data. Shift+click the feather icon to restore bundled cursors without opening the panel. Save, Import, Export and Reset are in every panel; Ctrl+S saves and Esc closes.</p>
+            <p>Use the five tool icons in the bottom-right corner of the window (bare marks, no backgrounds, all the same size): sliders for ClientSettings, a pointer in an aura ring for Cursors, Aa for Fonts, a speedometer gauge for the FPS cap and a crystal spark for Miden settings. There are no Save buttons: a click applies at once, typed values save after a short pause, on Enter or on close, and every change is pushed into Roblox and re-locked instantly. <strong>Cursors</strong> shows one preview of the cursor in use and a grid of 17 cursors (Miden Aura plus 16 picks from osuskinner.com/interface/cursor); clicking a tile or importing a PNG (up to 2 MB) applies it at once. <strong>Fonts</strong> lists 12 Roblox UI fonts, each row drawn in its own font with a sample: Minimal (dafont.com/de/minimal.font) is the default, Builder Sans restores Roblox's own, and 10 more come from Roblox's own files. A white dot marks custom data; Shift+click the Cursors icon to restore Miden Aura; Esc closes any panel without losing an edit.</p>
           </details>
           <details>
             <summary>Why is there no Re-optimize, Unlock or Uninstall button?</summary>
-            <p>Because you never need them in the window. The app keeps Roblox tuned and locked at all times: opening it runs any pending optimization by itself, and a missing Roblox Player is installed on the spot. Uninstall Miden lives in the Start Menu and Apps &amp; Features. For advanced use, <code>Miden.exe --optimize</code>, <code>--restore</code>, <code>--keep</code>, <code>--fps</code>, <code>--export</code>, <code>--import</code> and <code>--reset-all</code> stay available from a terminal.</p>
+            <p>Because you never need them in the window. The app keeps Roblox tuned and locked at all times: opening it runs any pending optimization by itself, and a missing Roblox Player is installed on the spot. Uninstall Miden lives in the Start Menu and Apps &amp; Features. For advanced use, <code>Miden.exe --optimize</code>, <code>--restore</code>, <code>--keep</code>, <code>--fps</code>, <code>--font</code>, <code>--cursors</code>, <code>--export</code>, <code>--import</code> and <code>--reset-all</code> stay available from a terminal.</p>
           </details>
           <details>
             <summary>Can other accounts on this PC see Miden?</summary>
@@ -325,11 +328,11 @@
           </details>
           <details>
             <summary>Does Miden phone home?</summary>
-            <p>No telemetry, no analytics, no update checks, no logs of its own. The only network request is the download of the official Roblox installer from Roblox's CDN, and only when Roblox Player is missing. The Windows app is a single native file of about 550 KB and uses zero CPU while idle.</p>
+            <p>No telemetry, no analytics, no update checks, no logs of its own. The only network request is the download of the official Roblox installer from Roblox's CDN, and only when Roblox Player is missing. The Windows app is a single native file of about 700 KB and uses zero CPU while idle.</p>
           </details>
           <details>
             <summary>How do I remove it completely?</summary>
-            <p>Run Uninstall Miden from the Start Menu or Apps &amp; Features. It removes the Miden Keep scheduled task, unlocks every Roblox folder, removes Miden's ClientSettings and restores the original cursors, puts Roblox's original FPS cap back, restores the GPU, Game DVR, capture, history and Game Mode registry values, removes the browser link handler, deletes shortcuts, registry entries and its own files, then removes your user folder copy. Roblox Player itself stays installed.</p>
+            <p>Run Uninstall Miden from the Start Menu or Apps &amp; Features. It removes the Miden Keep scheduled task, unlocks every Roblox folder, restores the original cursors, fonts and FPS cap, restores the GPU, Game DVR, capture, history, Game Mode, hibernation and Roblox layer registry values, then erases Roblox Player completely: every install folder, <code>%LOCALAPPDATA%\Roblox</code> (settings, logs, caches, LocalStorage), <code>%APPDATA%\Roblox</code>, ProgramData, shortcuts and Roblox registry keys. Finally it removes the browser link handler, Miden's shortcuts, registry entries, temp files and its own user folder copy. Nothing is left behind: no Miden files, no Roblox files, no logs, no history. Close Roblox first if it is running.</p>
           </details>
         </div>
       </section>

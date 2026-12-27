@@ -354,6 +354,149 @@ pub fn settings_match(install: &Install) -> bool {
         .unwrap_or(false)
 }
 
+// ---------- Fonts and BuilderIcons ----------
+
+fn builder_icons_path(install: &Install) -> PathBuf {
+    install.extra_content().join("LuaPackages").join("Packages").join("_Index").join("BuilderIcons").join("BuilderIcons").join("BuilderIcons.json")
+}
+
+fn builder_icons_match(install: &Install) -> bool {
+    match fs::read(builder_icons_path(install)) {
+        Ok(data) => data == assets::BUILDER_ICONS.as_bytes(),
+        Err(_) => true,
+    }
+}
+
+/// Rewrite BuilderIcons.json without whitespace: same faces, same asset IDs,
+/// fewer bytes, no visual change.
+fn install_builder_icons(install: &Install, report: &mut Report) {
+    let path = builder_icons_path(install);
+    let Ok(old) = fs::read(&path) else { return };
+    if old == assets::BUILDER_ICONS.as_bytes() {
+        return;
+    }
+    clear_readonly(&path);
+    match fs::write(&path, assets::BUILDER_ICONS) {
+        Ok(()) => {
+            let saved = (old.len() as u64).saturating_sub(assets::BUILDER_ICONS.len() as u64);
+            report.removed_bytes += saved;
+            report.step(format!("Compacted BuilderIcons.json ({saved} bytes lighter)"));
+        }
+        Err(_) => report.note("Could not write BuilderIcons.json; run Miden as administrator"),
+    }
+}
+
+fn font_bytes_for(install: &Install, choice: &payload::FontChoice, slot: usize, backup_dir: Option<&Path>) -> Option<Vec<u8>> {
+    if choice.name == payload::FONT_DEFAULT {
+        return Some(assets::FONT_MINIMAL.to_vec());
+    }
+    if choice.name == payload::FONT_ORIGINAL {
+        let dir = backup_dir?;
+        return fs::read(dir.join("Fonts").join(payload::FONT_SLOTS[slot])).ok();
+    }
+    let fonts = install.content().join("fonts");
+    fs::read(fonts.join(choice.faces[slot])).or_else(|_| fs::read(fonts.join(choice.faces[0]))).ok()
+}
+
+fn fonts_match_with(install: &Install, choice: &payload::FontChoice, backup_dir: Option<&Path>) -> bool {
+    let target = install.content().join("fonts");
+    if choice.name == payload::FONT_ORIGINAL {
+        let Some(dir) = backup_dir else { return true };
+        let backup = dir.join("Fonts");
+        if !backup.is_dir() {
+            return true;
+        }
+        for slot in payload::FONT_SLOTS {
+            let Ok(orig) = fs::read(backup.join(slot)) else { continue };
+            if fs::read(target.join(slot)).ok().as_deref() != Some(orig.as_slice()) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if !target.is_dir() {
+        return false;
+    }
+    for (i, slot) in payload::FONT_SLOTS.iter().enumerate() {
+        let Some(want) = font_bytes_for(install, choice, i, backup_dir) else { return false };
+        if fs::read(target.join(slot)).ok().as_deref() != Some(want.as_slice()) {
+            return false;
+        }
+    }
+    true
+}
+
+/// True when Roblox's four Builder Sans UI slots hold the selected font.
+pub fn fonts_match(install: &Install) -> bool {
+    let name = payload::app_font();
+    let choice = payload::font_choice(&name).unwrap_or(&payload::FONTS[0]);
+    let backup = crate::ops::exe_backup_dir();
+    fonts_match_with(install, choice, backup.as_deref())
+}
+
+/// Put the selected font into Roblox's four Builder Sans UI slots. Roblox's
+/// originals are backed up once so Builder Sans and Uninstall can put them back.
+fn install_fonts_with(install: &Install, backup_dir: Option<&Path>, report: &mut Report) {
+    let name = payload::app_font();
+    let choice = payload::font_choice(&name).unwrap_or(&payload::FONTS[0]);
+    let target = install.content().join("fonts");
+    if choice.name == payload::FONT_ORIGINAL {
+        let Some(dir) = backup_dir else { return };
+        let backup = dir.join("Fonts");
+        if !backup.is_dir() {
+            return;
+        }
+        let mut restored = 0u32;
+        for slot in payload::FONT_SLOTS {
+            let Ok(orig) = fs::read(backup.join(slot)) else { continue };
+            let path = target.join(slot);
+            if fs::read(&path).ok().as_deref() == Some(orig.as_slice()) {
+                continue;
+            }
+            let _ = fs::create_dir_all(&target);
+            clear_readonly(&path);
+            if fs::write(&path, &orig).is_ok() {
+                restored += 1;
+            }
+        }
+        if restored > 0 {
+            report.step("Restored Roblox's own Builder Sans font");
+        }
+        return;
+    }
+    let _ = fs::create_dir_all(&target);
+    let mut changed = 0u32;
+    let mut failed = false;
+    for (i, slot) in payload::FONT_SLOTS.iter().enumerate() {
+        let Some(want) = font_bytes_for(install, choice, i, backup_dir) else { continue };
+        let path = target.join(slot);
+        if fs::read(&path).ok().as_deref() == Some(want.as_slice()) {
+            continue;
+        }
+        if let Some(dir) = backup_dir {
+            let backup = dir.join("Fonts");
+            let saved = backup.join(slot);
+            if !saved.exists() {
+                if let Ok(orig) = fs::read(&path) {
+                    let _ = fs::create_dir_all(&backup);
+                    let _ = fs::write(&saved, orig);
+                }
+            }
+        }
+        clear_readonly(&path);
+        if fs::write(&path, &want).is_ok() {
+            changed += 1;
+        } else {
+            failed = true;
+        }
+    }
+    if failed {
+        report.note("Could not write the font; run Miden as administrator");
+    } else if changed > 0 {
+        report.step(format!("Installed the {} font for Roblox UI", choice.name));
+    }
+}
+
 fn install_client_settings(install: &Install, report: &mut Report) {
     if !settings_match(install) {
         let target = install.settings.join("ClientAppSettings.json");
@@ -520,6 +663,8 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     purge_old_versions(install, &mut report);
     install_client_settings(install, &mut report);
     install_cursors(install, opts.backup_dir, &mut report);
+    install_fonts_with(install, opts.backup_dir, &mut report);
+    install_builder_icons(install, &mut report);
     if opts.clean_logs {
         // On Windows clean_post_play already purges the logs folder, so the
         // separate log pass runs on macOS only.
@@ -668,6 +813,17 @@ pub fn verify(install: &Install) -> Status {
     if !cursors_match(&install.cursors()) {
         items += 1;
     }
+    if !builder_icons_match(install) {
+        items += 1;
+    }
+    {
+        let name = payload::app_font();
+        let choice = payload::font_choice(&name).unwrap_or(&payload::FONTS[0]);
+        let backup = crate::ops::exe_backup_dir();
+        if !fonts_match_with(install, choice, backup.as_deref()) {
+            items += 1;
+        }
+    }
 
     let dirs = install.locked_dirs();
     let mut locked = 0u32;
@@ -698,8 +854,33 @@ pub fn restore(install: &Install) -> Report {
     report
 }
 
+/// Write Miden's payload into one install and re-lock it: ClientSettings,
+/// cursors, font and the FPS cap. No strip pass and no log purge, so auto-save
+/// after an edit takes milliseconds.
+pub fn apply_payload(install: &Install, backup_dir: Option<&Path>) -> Report {
+    let mut report = Report::default();
+    for dir in install.locked_dirs() {
+        lock::prepare_modify(&dir);
+    }
+    install_client_settings(install, &mut report);
+    install_cursors(install, backup_dir, &mut report);
+    install_fonts_with(install, backup_dir, &mut report);
+    #[cfg(windows)]
+    if install.platform == Platform::Windows {
+        match crate::fps::apply() {
+            crate::fps::Outcome::Applied => report.step(format!("Set Roblox FPS cap to {}", payload::app_fps())),
+            crate::fps::Outcome::Failed => report.note("Could not write the FPS cap to Roblox's GlobalBasicSettings_13.xml"),
+            _ => {}
+        }
+    }
+    let _ = backup_dir;
+    report.locked = apply_locks(install);
+    report
+}
+
 /// Undo Miden's payload on an install: unlock, remove injected settings that
-/// still match ours, and put the original cursors back when a backup exists.
+/// still match ours, and put the original cursors and fonts back when a backup
+/// exists.
 pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
     let mut report = Report::default();
     let unlocked = release_locks(install);
@@ -729,6 +910,24 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
             }
             if copy_tree(&backup, &target).is_ok() {
                 report.step("Restored the original Roblox cursors");
+            }
+        }
+        let font_backup = dir.join("Fonts");
+        if font_backup.is_dir() {
+            let target = install.content().join("fonts");
+            lock::prepare_modify(&install.content());
+            let mut restored = 0u32;
+            if let Ok(entries) = fs::read_dir(&font_backup) {
+                for entry in entries.flatten() {
+                    let path = target.join(entry.file_name());
+                    clear_readonly(&path);
+                    if fs::copy(entry.path(), &path).is_ok() {
+                        restored += 1;
+                    }
+                }
+            }
+            if restored > 0 {
+                report.step("Restored Roblox's original fonts");
             }
         }
     }
@@ -815,6 +1014,15 @@ mod tests {
         fs::write(version.join("content/sky/clouds.dds"), vec![3u8; 1024]).unwrap();
         fs::write(version.join("content/sky/bn.dds"), b"skybox").unwrap();
         fs::write(version.join("content/fonts/Roboto-Regular.ttf"), b"font").unwrap();
+        for slot in payload::FONT_SLOTS {
+            fs::write(version.join("content/fonts").join(slot), b"orig-font").unwrap();
+        }
+        fs::create_dir_all(version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons")).unwrap();
+        fs::write(
+            version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json"),
+            "{\n  \"name\": \"Builder Icons\"\n}",
+        )
+        .unwrap();
         fs::write(version.join("content/sounds/jump.mp3"), b"snd").unwrap();
         fs::write(version.join("ClientSettings/ClientAppSettings.json"), b"{}").unwrap();
         fs::write(version.join("ClientSettings/ClientAppSettings.json.bak"), b"{}").unwrap();
@@ -893,6 +1101,16 @@ mod tests {
         // ClientSettings payload installed byte for byte.
         assert_eq!(fs::read_to_string(install.settings.join("ClientAppSettings.json")).unwrap(), assets::CLIENT_APP_SETTINGS);
 
+        // Default font: the bundled Minimal fills all four Builder Sans slots;
+        // Roblox's originals are backed up. BuilderIcons.json is compacted.
+        for slot in payload::FONT_SLOTS {
+            assert_eq!(fs::read(install.content().join("fonts").join(slot)).unwrap(), assets::FONT_MINIMAL);
+            assert_eq!(fs::read(backup.join("Fonts").join(slot)).unwrap(), b"orig-font");
+        }
+        assert_eq!(fs::read_to_string(builder_icons_path(&install)).unwrap(), assets::BUILDER_ICONS);
+        assert!(fonts_match_with(&install, &payload::FONTS[0], Some(&backup)));
+        assert!(builder_icons_match(&install));
+
         // Cursors replaced with the custom set and the original backed up.
         assert!(cursors_match(&install.cursors()));
         assert!(backup.join("Cursors/ArrowCursor.png").is_file());
@@ -937,6 +1155,27 @@ mod tests {
         optimize(&install, &opts);
         assert!(verify(&install).optimized);
 
+        release_locks(&install);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn apply_payload_only_writes_payload_and_relocks() {
+        let (base, install) = sandbox("payload");
+        let backup = base.join("backup");
+        let mut opts = OptimizeOptions::new(Some(&backup));
+        opts.apply_tweaks = false;
+        opts.clean_logs = false;
+        optimize(&install, &opts);
+        // New bloat appears: a single-file apply must not run the strip pass.
+        release_locks(&install);
+        fs::create_dir_all(install.ssl()).unwrap();
+        fs::write(install.ssl().join("cacert.pem"), b"cert").unwrap();
+        fs::write(install.settings.join("ClientAppSettings.json"), b"{}").unwrap();
+        let report = apply_payload(&install, Some(&backup));
+        assert!(install.ssl().join("cacert.pem").is_file(), "apply_payload must not strip the install");
+        assert_eq!(fs::read(install.settings.join("ClientAppSettings.json")).unwrap(), assets::CLIENT_APP_SETTINGS.as_bytes());
+        assert_eq!(report.locked, 6);
         release_locks(&install);
         let _ = fs::remove_dir_all(&base);
     }
@@ -1002,6 +1241,7 @@ mod tests {
         assert!(report.changed);
         assert!(!install.settings.join("ClientAppSettings.json").exists());
         assert_eq!(fs::read(install.content().join("textures/Cursors/ArrowCursor.png")).unwrap(), b"old-cursor");
+        assert_eq!(fs::read(install.content().join("fonts/BuilderSans-Regular.otf")).unwrap(), b"orig-font");
         let status = verify(&install);
         assert_eq!(status.locked, 0);
         let _ = fs::remove_dir_all(&base);

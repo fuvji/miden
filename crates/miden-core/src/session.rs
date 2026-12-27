@@ -1,11 +1,12 @@
 //! Resident game session: Miden stays hidden in the background while Roblox
-//! runs. Focused Roblox gets Above Normal priority with power throttling off.
-//! When Roblox is in the background or minimized it drops to Idle priority and
-//! Efficiency Mode (power throttling on) at once, which keeps its network
-//! threads connected while the CPU and GPU go quiet. Mouse acceleration is
-//! turned off for the session (in memory only) and restored on exit. When the
-//! last Roblox player process exits, Miden erases Roblox's logs, caches and
-//! traces and ends itself.
+//! runs. Roblox in a fullscreen game window gets Above Normal priority with
+//! power throttling off. In the Roblox menu (a focused but small window),
+//! unfocused or minimized, it drops to Idle priority, Efficiency Mode (power
+//! throttling on), the lowest memory priority and a trimmed working set at
+//! once. That keeps its network threads connected while CPU, GPU and RAM go
+//! quiet. Mouse acceleration is turned off for the session (in memory only)
+//! and restored on exit. When the last Roblox player process exits, Miden
+//! erases Roblox's logs, caches and traces and ends itself.
 
 #![cfg(windows)]
 
@@ -25,6 +26,8 @@ const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
 const WINEVENT_SKIPOWNPROCESS: u32 = 0x0002;
 const QS_ALLINPUT: u32 = 0x24FF; // QS_ALLINPUT | QS_EVENT
 const PROCESS_MEMORY_PRIORITY: u32 = 0;
+const MEMORY_PRIORITY_NORMAL: u32 = 5;
+const MEMORY_PRIORITY_VERY_LOW: u32 = 1;
 const NORMAL_PRIORITY_CLASS: u32 = 0x0000_0020;
 const PM_REMOVE: u32 = 0x0001;
 const SYNCHRONIZE: u32 = 0x0010_0000;
@@ -32,8 +35,12 @@ const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
 const PROCESS_POWER_THROTTLING: u32 = 4;
 const WAIT_OBJECT_0: u32 = 0;
 const WAIT_TIMEOUT: u32 = 0x0000_0102;
+const MONITOR_DEFAULTTONEAREST: u32 = 2;
 /// Safety-net wakeup: focus changes and process exits wake the loop at once.
 const SAFETY_WAKE_MS: u32 = 4_000;
+/// A window covering at least this share of its monitor counts as in game;
+/// a smaller (menu) window idles like an unfocused one.
+const FULLSCREEN_PERCENT: i64 = 72;
 const SPI_GETMOUSE: u32 = 0x0003;
 const SPI_SETMOUSE: u32 = 0x0004;
 
@@ -47,6 +54,23 @@ struct Msg {
     pt: [i32; 2],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Rect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[repr(C)]
+struct MonitorInfo {
+    cb_size: u32,
+    monitor: Rect,
+    work: Rect,
+    flags: u32,
+}
+
 type WinEventProc = unsafe extern "system" fn(Hook, u32, Hwnd, i32, i32, u32, u32);
 
 #[link(name = "user32")]
@@ -56,6 +80,11 @@ extern "system" {
     fn MsgWaitForMultipleObjectsEx(nCount: u32, pHandles: *const Handle, dwMilliseconds: u32, dwWakeMask: u32, dwFlags: u32) -> u32;
     fn PeekMessageW(lpMsg: *mut Msg, hWnd: Hwnd, wMsgFilterMin: u32, wMsgFilterMax: u32, wRemoveMsg: u32) -> i32;
     fn GetForegroundWindow() -> Hwnd;
+    fn GetWindowRect(hWnd: Hwnd, lpRect: *mut Rect) -> i32;
+    fn IsWindowVisible(hWnd: Hwnd) -> i32;
+    fn IsIconic(hWnd: Hwnd) -> i32;
+    fn MonitorFromWindow(hWnd: Hwnd, dwFlags: u32) -> Hwnd;
+    fn GetMonitorInfoW(hMonitor: Hwnd, lpmi: *mut MonitorInfo) -> i32;
     fn SystemParametersInfoW(uiAction: u32, uiParam: u32, pvParam: *mut c_void, fWinIni: u32) -> i32;
 }
 
@@ -137,6 +166,39 @@ fn foreground_pid() -> u32 {
     }
 }
 
+/// True only when Roblox owns the foreground and its window covers almost the
+/// whole monitor (it is in a game). The Roblox home menu is a smaller window,
+/// so it idles like a background process and gives the PC back its resources.
+fn in_fullscreen_game(pids: &[u32]) -> bool {
+    if !pids.contains(&foreground_pid()) {
+        return false;
+    }
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+            return false;
+        }
+        let mut wr = Rect::default();
+        if GetWindowRect(hwnd, &mut wr) == 0 {
+            return false;
+        }
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if monitor.is_null() {
+            return false;
+        }
+        let mut info: MonitorInfo = std::mem::zeroed();
+        info.cb_size = std::mem::size_of::<MonitorInfo>() as u32;
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return false;
+        }
+        let mw = (info.monitor.right - info.monitor.left) as i64;
+        let mh = (info.monitor.bottom - info.monitor.top) as i64;
+        let ww = (wr.right - wr.left) as i64;
+        let wh = (wr.bottom - wr.top) as i64;
+        ww > 0 && wh > 0 && mw > 0 && mh > 0 && ww * wh * 100 >= mw * mh * FULLSCREEN_PERCENT
+    }
+}
+
 /// Let the system deliver pending WinEvent callbacks. The hook procedure runs
 /// inside PeekMessage, so one call drains every queued foreground event.
 fn drain_messages() {
@@ -161,15 +223,30 @@ impl Tracked {
         }
     }
 
-    /// Active: Above Normal and no power throttling. Idle: Idle priority and
-    /// Efficiency Mode on. Both keep every thread able to run for network I/O.
+    /// Active: Above Normal, no power throttling, normal memory priority.
+    /// Idle (menu, unfocused or minimized): Idle priority, Efficiency Mode,
+    /// the lowest memory priority and a trimmed working set. Both keep every
+    /// thread able to run for network I/O.
     fn set_profile(&self, active: bool) {
         unsafe {
             let class = if active { win::ABOVE_NORMAL_PRIORITY_CLASS } else { IDLE_PRIORITY_CLASS };
             win::SetPriorityClass(self.handle, class);
             let mut state = win::PowerThrottlingState { version: 1, control_mask: 1, state_mask: if active { 0 } else { 1 } };
             win::SetProcessInformation(self.handle, PROCESS_POWER_THROTTLING, &mut state as *mut win::PowerThrottlingState as *mut c_void, std::mem::size_of::<win::PowerThrottlingState>() as u32);
+            let memory = if active { MEMORY_PRIORITY_NORMAL } else { MEMORY_PRIORITY_VERY_LOW };
+            win::SetProcessInformation(self.handle, PROCESS_MEMORY_PRIORITY, &memory as *const u32 as *mut c_void, 4);
+            if !active {
+                trim(&self.handle);
+            }
         }
+    }
+}
+
+/// Trim a process working set: the OS keeps only the pages in use and loads
+/// the rest back from disk when the game comes to the front again.
+fn trim(handle: &Handle) {
+    unsafe {
+        win::SetProcessWorkingSetSize(*handle, usize::MAX, usize::MAX);
     }
 }
 
@@ -219,6 +296,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
     let mut tracked: Vec<Tracked> = Vec::new();
     let mut active = true;
     let mut seen_foreground = false;
+    let mut idle_wakes = 0u32;
 
     // Wait for the first Roblox process (up to 20 s) and boost it at once.
     let appear_deadline = Instant::now() + Duration::from_secs(20);
@@ -248,12 +326,17 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
                 if focused {
                     seen_foreground = true;
                 }
-                let want = focused || (!seen_foreground && active);
-                active = want;
-                sync_tracked(&mut tracked, &pids, active);
-                for t in &tracked {
-                    t.set_profile(active);
+                // In game (fullscreen and focused) gets the full budget. The
+                // menu, background and minimized windows idle at once.
+                let want = if seen_foreground { in_fullscreen_game(&pids) } else { true };
+                if want != active {
+                    active = want;
+                    idle_wakes = 0;
+                    for t in &tracked {
+                        t.set_profile(active);
+                    }
                 }
+                sync_tracked(&mut tracked, &pids, active);
             }
 
             if tracked.is_empty() {
@@ -276,12 +359,32 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
             if result == WAIT_TIMEOUT {
                 // Safety check only: pick up newly started player processes
                 // and stop when none remain. Profiles already set are left
-                // alone, so focus changes stay event-driven.
+                // alone, so focus changes stay event-driven. While idle, keep
+                // the working sets trimmed and Miden's own pages at a minimum.
                 let pids = roblox_pids();
                 if pids.is_empty() {
                     break;
                 }
+                if seen_foreground {
+                    let want = in_fullscreen_game(&pids);
+                    if want != active {
+                        active = want;
+                        idle_wakes = 0;
+                        for t in &tracked {
+                            t.set_profile(active);
+                        }
+                    }
+                }
                 sync_tracked(&mut tracked, &pids, active);
+                if !active {
+                    idle_wakes += 1;
+                    if idle_wakes % 5 == 0 {
+                        for t in &tracked {
+                            trim(&t.handle);
+                        }
+                        win::trim_working_set();
+                    }
+                }
             } else if result >= WAIT_OBJECT_0 && ((result - WAIT_OBJECT_0) as usize) < handles.len() {
                 let index = (result - WAIT_OBJECT_0) as usize;
                 unsafe {

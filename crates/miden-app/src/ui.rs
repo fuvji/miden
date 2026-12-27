@@ -500,6 +500,33 @@ impl<'a> Painter<'a> {
         bounds.w
     }
 
+    /// Draw text with a font family loaded from private font memory (used by
+    /// the font previews). Falls back to nothing when the family is missing.
+    pub(crate) fn text_face(&self, family: *mut c_void, text: &str, size: f32, color: u32, x: f32, y: f32, w: f32, h: f32, align: Align) {
+        if family.is_null() {
+            return;
+        }
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let mut font: *mut c_void = ptr::null_mut();
+        unsafe {
+            (self.gp.create_font)(family, size * self.scale, 0, 2 /* UnitPixel */, &mut font);
+            if font.is_null() {
+                return;
+            }
+            let fmt = match align {
+                Align::Left => self.fonts.fmt_left,
+                Align::Center => self.fonts.fmt_center,
+                Align::Right => self.fonts.fmt_right,
+            };
+            let rect = RectF::new(x, y, w, h);
+            let mut brush: *mut c_void = ptr::null_mut();
+            (self.gp.create_solid_fill)(color, &mut brush);
+            (self.gp.draw_string)(self.g, units.as_ptr(), units.len() as i32, font, &rect, fmt, brush);
+            (self.gp.delete_brush)(brush);
+            (self.gp.delete_font)(font);
+        }
+    }
+
     /// Draw a PNG image from memory into a rectangle (physical pixels).
     /// Returns false when the bytes are not a readable image.
     pub(crate) fn draw_png(&self, bytes: &[u8], x: f32, y: f32, w: f32, h: f32) -> bool {
@@ -539,6 +566,56 @@ impl<'a> Painter<'a> {
     }
 }
 
+/// A font loaded from memory for the font menu previews. The bytes stay alive
+/// as long as the family is in use; both are freed when the panel closes.
+pub(crate) struct PrivateFont {
+    collection: *mut c_void,
+    pub(crate) family: *mut c_void,
+    _bytes: Vec<u8>,
+}
+
+impl PrivateFont {
+    pub(crate) fn load(bytes: Vec<u8>) -> Option<PrivateFont> {
+        let gp = GDIP.get()?;
+        if bytes.is_empty() {
+            return None;
+        }
+        unsafe {
+            let mut collection: *mut c_void = ptr::null_mut();
+            if (gp.new_private_collection)(&mut collection) != 0 || collection.is_null() {
+                return None;
+            }
+            if (gp.add_memory_font)(collection, bytes.as_ptr() as *const c_void, bytes.len() as i32) != 0 {
+                (gp.delete_private_collection)(&mut collection);
+                return None;
+            }
+            let mut count = 0i32;
+            let mut family: *mut c_void = ptr::null_mut();
+            let mut found = 0i32;
+            let ok = (gp.collection_count)(collection, &mut count) == 0
+                && count > 0
+                && (gp.collection_families)(collection, 1, &mut family, &mut found) == 0
+                && found > 0
+                && !family.is_null();
+            if !ok {
+                (gp.delete_private_collection)(&mut collection);
+                return None;
+            }
+            Some(PrivateFont { collection, family, _bytes: bytes })
+        }
+    }
+}
+
+impl Drop for PrivateFont {
+    fn drop(&mut self) {
+        if let Some(gp) = GDIP.get() {
+            unsafe {
+                (gp.delete_private_collection)(&mut self.collection);
+            }
+        }
+    }
+}
+
 // ---------- Layout ----------
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -550,6 +627,7 @@ enum Hot {
     Folder,
     Settings,
     Cursors,
+    Fonts,
     Fps,
     App,
     Website,
@@ -579,6 +657,7 @@ struct Layout {
     folder: Box4,
     settings: Box4,
     cursors: Box4,
+    fonts: Box4,
     fps: Box4,
     app: Box4,
     website: Box4,
@@ -602,9 +681,12 @@ impl Layout {
         let row_w = lw - pad * 2.0;
         let launch_w = row_w - 48.0;
         let tool_y = lh - 30.0;
+        // Five tool buttons on one 28 px pitch, all 26x26, flush with the
+        // right padding.
         let app_x = lw - pad - 26.0;
         let fps_x = app_x - 28.0;
-        let cursors_x = fps_x - 28.0;
+        let fonts_x = fps_x - 28.0;
+        let cursors_x = fonts_x - 28.0;
         let settings_x = cursors_x - 28.0;
 
         Self {
@@ -615,6 +697,7 @@ impl Layout {
             folder: bx(pad + launch_w + 8.0, 132.0, 40.0, 40.0),
             settings: bx(settings_x, tool_y, 26.0, 26.0),
             cursors: bx(cursors_x, tool_y, 26.0, 26.0),
+            fonts: bx(fonts_x, tool_y, 26.0, 26.0),
             fps: bx(fps_x, tool_y, 26.0, 26.0),
             app: bx(app_x, tool_y, 26.0, 26.0),
             website: bx(website_x - 4.0, bottom_y - 4.0, site_w + 4.0, 24.0),
@@ -640,6 +723,9 @@ impl Layout {
         }
         if self.cursors.contains(x, y) {
             return Hot::Cursors;
+        }
+        if self.fonts.contains(x, y) {
+            return Hot::Fonts;
         }
         if self.fps.contains(x, y) {
             return Hot::Fps;
@@ -854,12 +940,13 @@ fn on_click(app: &mut App, hot: Hot) {
                 show_toast(app, Toast::new("Roblox is not installed yet.", Tone::Bad));
             }
         },
-        Hot::Settings | Hot::Fps | Hot::App => {
+        Hot::Settings | Hot::Fonts | Hot::Fps | Hot::App => {
             if app.busy.is_some() {
                 return;
             }
             let toast = match hot {
                 Hot::Settings => panels::open_settings(app.hwnd, app.scale),
+                Hot::Fonts => panels::open_fonts(app.hwnd, app.scale),
                 Hot::Fps => panels::open_fps(app.hwnd, app.scale),
                 _ => panels::open_app(app.hwnd, app.scale),
             };
@@ -958,46 +1045,56 @@ fn icon_folder(p: &Painter, cx: f32, cy: f32, color: u32) {
     p.fill_poly(&pts, color);
 }
 
-/// Cursors tool icon: a light feather quill pointing up-right, with a dark
-/// spine and a short stem. Light as a feather, and nothing like a crosshair
-/// or a plain mouse pointer.
-fn icon_feather(p: &Painter, cx: f32, cy: f32, color: u32, back: u32) {
+/// Cursors tool icon: a mouse pointer inside a smooth aura ring, like an osu!
+/// cursor skin. Bounds match the other tool icons (about 14 px).
+fn icon_aura_cursor(p: &Painter, cx: f32, cy: f32, color: u32) {
     let s = p.scale;
-    let at = |x: f32, y: f32| (cx + (x - 13.0) * s, cy + (y - 13.0) * s);
+    let r = 6.7 * s;
     unsafe {
-        // Leaf body.
         let mut path: *mut c_void = ptr::null_mut();
         (p.gp.create_path)(0, &mut path);
-        let (a, c1, c2, b) = (at(4.2, 19.8), at(5.6, 12.0), at(10.4, 6.2), at(19.6, 4.4));
-        (p.gp.add_bezier)(path, a.0, a.1, c1.0, c1.1, c2.0, c2.1, b.0, b.1);
-        let (c1, c2, e) = (at(18.6, 12.8), at(13.4, 18.2), at(4.2, 19.8));
-        (p.gp.add_bezier)(path, b.0, b.1, c1.0, c1.1, c2.0, c2.1, e.0, e.1);
+        (p.gp.add_arc)(path, cx - r, cy - r, r * 2.0, r * 2.0, 0.0, 360.0);
         (p.gp.close_figure)(path);
-        let mut brush: *mut c_void = ptr::null_mut();
-        (p.gp.create_solid_fill)(color, &mut brush);
-        (p.gp.fill_path)(p.g, brush, path);
-        (p.gp.delete_brush)(brush);
-        (p.gp.delete_path)(path);
-        // Spine slit in the background colour.
-        let mut spine: *mut c_void = ptr::null_mut();
-        (p.gp.create_path)(0, &mut spine);
-        let (a, c1, c2, b) = (at(4.4, 19.6), at(8.2, 13.4), at(12.4, 9.2), at(17.6, 6.2));
-        (p.gp.add_bezier)(spine, a.0, a.1, c1.0, c1.1, c2.0, c2.1, b.0, b.1);
         let mut pen: *mut c_void = ptr::null_mut();
-        (p.gp.create_pen)(back, 1.05 * s, 2, &mut pen);
-        (p.gp.draw_path)(p.g, pen, spine);
+        (p.gp.create_pen)(color, 1.3 * s + 0.1, 2, &mut pen);
+        (p.gp.draw_path)(p.g, pen, path);
         (p.gp.delete_pen)(pen);
-        (p.gp.delete_path)(spine);
+        (p.gp.delete_path)(path);
     }
-    // Short stem below the feather.
-    let (a, b) = (at(4.4, 19.6), at(2.6, 21.6));
-    p.line(a.0, a.1, b.0, b.1, color, 1.3 * s + 0.1);
+    // Classic pointer arrow, centered in the ring.
+    let k = 0.6 * s;
+    let ox = cx - 2.1 * s;
+    let oy = cy - 4.0 * s;
+    let shape: [(f32, f32); 7] = [(0.0, 0.0), (0.0, 11.6), (2.9, 9.0), (5.0, 13.0), (7.2, 12.0), (5.1, 8.05), (8.8, 8.05)];
+    let pts: Vec<(f32, f32)> = shape.iter().map(|(x, y)| (ox + x * k, oy + y * k)).collect();
+    p.fill_poly(&pts, color);
 }
 
-/// FPS tool icon: the three letters, thin and small, centered in the button.
-fn icon_fps_text(p: &Painter, cx: f32, cy: f32, color: u32) {
+/// Fonts tool icon: "Aa" in the light UI face, centered in the button.
+fn icon_font(p: &Painter, cx: f32, cy: f32, color: u32) {
     let s = p.scale;
-    p.text("FPS", Weight::SemiLight, 8.6, color, cx - 13.0 * s, cy - 13.0 * s, 26.0 * s, 26.0 * s, Align::Center);
+    p.text("Aa", Weight::SemiLight, 11.8, color, cx - 13.0 * s, cy - 13.0 * s, 26.0 * s, 26.0 * s, Align::Center);
+}
+
+/// FPS tool icon: a speedometer gauge with an arc dial, a needle and a hub.
+fn icon_gauge(p: &Painter, cx: f32, cy: f32, color: u32) {
+    let s = p.scale;
+    let r = 6.3 * s;
+    let gy = cy + 2.0 * s;
+    unsafe {
+        let mut path: *mut c_void = ptr::null_mut();
+        (p.gp.create_path)(0, &mut path);
+        (p.gp.add_arc)(path, cx - r, gy - r, r * 2.0, r * 2.0, 180.0, 180.0);
+        let mut pen: *mut c_void = ptr::null_mut();
+        (p.gp.create_pen)(color, 1.4 * s + 0.1, 2, &mut pen);
+        (p.gp.draw_path)(p.g, pen, path);
+        (p.gp.delete_pen)(pen);
+        (p.gp.delete_path)(path);
+    }
+    // Needle pointing up-right, hub, and a small left shoulder tick.
+    p.line(cx, gy, cx + 3.1 * s, gy - 3.2 * s, color, 1.4 * s + 0.1);
+    p.circle(cx, gy, 1.7 * s, color);
+    p.line(cx - 4.5 * s, gy - 3.1 * s, cx - 5.1 * s, gy - 4.2 * s, color, 1.2 * s + 0.1);
 }
 
 /// Miden tool icon: the crystal spark from the mark, on its own.
@@ -1151,6 +1248,7 @@ fn draw_contents(p: &Painter, app: &App) {
     let custom_settings = payload::settings_custom();
     let custom_cursors = payload::has_custom_cursor();
     let custom_fps = payload::app_fps() != payload::FPS_DEFAULT;
+    let custom_font = payload::app_font() != payload::FONT_DEFAULT;
     let draw_tool = |hot: Hot, tb: Box4, custom: bool, kind: u8| {
         let is_hot = app.hot == hot;
         let is_down = app.mouse_down && app.pressed == hot;
@@ -1164,8 +1262,9 @@ fn draw_contents(p: &Painter, app: &App) {
         let back = if bg != 0 { bg } else { 0xFF000000 };
         match kind {
             0 => icon_sliders(p, cx, cy, color, back),
-            1 => icon_feather(p, cx, cy, color, back),
-            2 => icon_fps_text(p, cx, cy, color),
+            1 => icon_aura_cursor(p, cx, cy, color),
+            2 => icon_font(p, cx, cy, color),
+            3 => icon_gauge(p, cx, cy, color),
             _ => icon_spark(p, cx, cy, color),
         }
         // A small dot marks saved custom data on that tool.
@@ -1175,8 +1274,9 @@ fn draw_contents(p: &Painter, app: &App) {
     };
     draw_tool(Hot::Settings, app.layout.settings, custom_settings, 0);
     draw_tool(Hot::Cursors, app.layout.cursors, custom_cursors, 1);
-    draw_tool(Hot::Fps, app.layout.fps, custom_fps, 2);
-    draw_tool(Hot::App, app.layout.app, custom_settings || custom_cursors || custom_fps, 3);
+    draw_tool(Hot::Fonts, app.layout.fonts, custom_font, 2);
+    draw_tool(Hot::Fps, app.layout.fps, custom_fps, 3);
+    draw_tool(Hot::App, app.layout.app, custom_settings || custom_cursors || custom_fps || custom_font, 4);
 }
 
 /// Draw one frame into a 32-bit buffer, then blit it to `hwnd` in one call.

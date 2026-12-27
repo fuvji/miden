@@ -147,13 +147,15 @@ Usage:
   Miden --launch        Optimize, launch Roblox, stay resident, clean up on exit
   Miden --uri <url>     Open a roblox-player: link, stay resident, clean up on exit
   Miden --keep          Re-optimize and re-lock Roblox if needed, then exit
-  Miden --optimize      Strip bloat, install settings, cursors and FPS cap, lock folders
+  Miden --optimize      Strip bloat, install settings, cursors, font and FPS cap, lock folders
   Miden --status        Show the newest Roblox install and its state
   Miden --restore       Unlock the folders so Roblox can update again
   Miden --fps [value]   Show or set the Roblox FPS cap (10-9999, 9999 = uncapped)
+  Miden --font [name]   List the Roblox UI fonts, or set one (default: Minimal)
+  Miden --cursors [id]  List the cursor variants, or set one by name or index
   Miden --export <file> Write the whole Miden profile to one settings file
   Miden --import <file> Load a Miden settings file and apply it
-  Miden --reset-all     Reset ClientSettings, cursors and FPS cap to defaults
+  Miden --reset-all     Reset ClientSettings, cursors, font and FPS cap to defaults
   Miden --versions      List every detected Roblox install
   Miden --install       Install Miden; install Roblox Player too when it is missing
   Miden --uninstall     Remove every change Miden made
@@ -198,7 +200,7 @@ fn main() {
         cmd_keep();
         return;
     }
-    if has("--fps") || has("--export") || has("--import") || has("--reset-all") {
+    if has("--fps") || has("--font") || has("--cursors") || has("--export") || has("--import") || has("--reset-all") {
         console::attach();
         if !cmd_profile(&args) {
             std::process::exit(1);
@@ -336,9 +338,10 @@ fn cmd_install(args: &[String]) {
     }
 }
 
-/// `--fps`, `--export`, `--import` and `--reset-all`: the global Miden profile
-/// from a terminal, with the same rules as the Settings panel. Returns false
-/// when the command failed, so scripts get a non-zero exit code.
+/// `--fps`, `--font`, `--cursors`, `--export`, `--import` and `--reset-all`:
+/// the global Miden profile from a terminal, with the same rules as the app
+/// panels. Returns false when the command failed, so scripts get a non-zero
+/// exit code.
 #[cfg(windows)]
 fn cmd_profile(args: &[String]) -> bool {
     use miden_core::{fps, ops, payload};
@@ -371,6 +374,69 @@ fn cmd_profile(args: &[String]) -> bool {
                 let saved = payload::app_fps();
                 let file = fps::current_file_cap().map(|c| c.to_string()).unwrap_or_else(|| "not written yet".to_string());
                 console::line(&format!("FPS cap {saved} in Miden · {file} in Roblox's settings file"));
+            }
+        }
+        return true;
+    }
+    if args.iter().any(|a| a == "--font") {
+        match value_after("--font") {
+            Some(name) => {
+                let Some(choice) = payload::font_choice(&name) else {
+                    console::line("miden: unknown font. Run Miden --font to list the fonts.");
+                    return false;
+                };
+                if let Err(e) = payload::set_app_font(choice.name) {
+                    console::line(&format!("miden: {e}"));
+                    return false;
+                }
+                match ops::apply_payload(backup.as_deref()) {
+                    Ok(_) => console::line(&format!("Roblox UI font set to {}", choice.name)),
+                    Err(e) => {
+                        console::line(&format!("Font saved; not applied: {e}"));
+                        return false;
+                    }
+                }
+            }
+            None => {
+                let current = payload::app_font();
+                for f in payload::FONTS {
+                    let tag = if f.name == current { "  (current)" } else { "" };
+                    console::line(&format!("{}{tag}", f.name));
+                }
+            }
+        }
+        return true;
+    }
+    if args.iter().any(|a| a == "--cursors") {
+        let list = payload::CURSOR_VARIANTS;
+        match value_after("--cursors") {
+            Some(text) => {
+                let index = match text.parse::<usize>() {
+                    Ok(i) => Some(i),
+                    Err(_) => list.iter().position(|(name, _)| name.eq_ignore_ascii_case(text.trim())),
+                };
+                let Some(index) = index.filter(|&i| i < list.len()) else {
+                    console::line("miden: unknown cursor. Run Miden --cursors to list the cursors.");
+                    return false;
+                };
+                if let Err(e) = payload::select_cursor_variant(index) {
+                    console::line(&format!("miden: {e}"));
+                    return false;
+                }
+                match ops::apply_payload(backup.as_deref()) {
+                    Ok(_) => console::line(&format!("Roblox cursor set to {}", list[index].0)),
+                    Err(e) => {
+                        console::line(&format!("Cursor saved; not applied: {e}"));
+                        return false;
+                    }
+                }
+            }
+            None => {
+                let current = payload::cursor_variant_index();
+                for (i, (name, _)) in list.iter().enumerate() {
+                    let tag = if i == current { "  (current)" } else { "" };
+                    console::line(&format!("{i:>2}  {name}{tag}"));
+                }
             }
         }
         return true;
@@ -429,7 +495,7 @@ fn cmd_profile(args: &[String]) -> bool {
                 }
                 match applied {
                     Ok(_) => {
-                        console::line("Reset ClientSettings, cursors and FPS cap to defaults and applied them");
+                        console::line("Reset ClientSettings, cursors, font and FPS cap to defaults and applied them");
                         true
                     }
                     Err(e) => {

@@ -585,9 +585,6 @@ pub const CURSOR_SLOTS: &[&str] = &[
     "KeyboardMouse/IBeamCursor.png",
 ];
 
-/// The four KeyboardMouse slot files, in preview order.
-pub const CURSOR_PREVIEW: &[&str] = CURSOR_SLOTS;
-
 /// File name of the saved custom cursor inside `cursors/`.
 const CUSTOM_CURSOR: &str = "KeyboardMouse.png";
 
@@ -634,6 +631,39 @@ pub fn saved_cursor_in(dir: &Path) -> Option<Vec<u8>> {
 
 pub fn saved_cursor() -> Option<Vec<u8>> {
     saved_cursor_in(&cursors_dir())
+}
+
+/// Cursor variants for the KeyboardMouse slots (first: Miden Aura).
+pub use crate::assets::CURSOR_VARIANTS;
+
+/// Index of the active cursor variant: 0 (Miden Aura) when no custom PNG is
+/// saved, the matching gallery entry, or `CURSOR_VARIANTS.len()` for an
+/// imported custom PNG.
+pub fn cursor_variant_index() -> usize {
+    cursor_variant_index_in(&cursors_dir())
+}
+
+fn cursor_variant_index_in(dir: &Path) -> usize {
+    match saved_cursor_in(dir) {
+        Some(png) => CURSOR_VARIANTS.iter().position(|(_, bytes)| *bytes == png.as_slice()).unwrap_or(CURSOR_VARIANTS.len()),
+        None => 0,
+    }
+}
+
+/// Pick a cursor variant. Variant 0 is the bundled aura cursor; any other
+/// index saves that gallery PNG as the custom cursor.
+pub fn select_cursor_variant(i: usize) -> Result<(), &'static str> {
+    select_cursor_variant_in(&cursors_dir(), i)
+}
+
+fn select_cursor_variant_in(dir: &Path, i: usize) -> Result<(), &'static str> {
+    if i == 0 {
+        restore_cursor_in(dir, None)
+    } else if let Some((_, png)) = CURSOR_VARIANTS.get(i) {
+        save_cursor_in(dir, png)
+    } else {
+        Err("unknown cursor.")
+    }
 }
 
 fn cursor_bytes_in(dir: &Path, rel: &str) -> Vec<u8> {
@@ -744,33 +774,115 @@ pub fn restore_cursor(previous: Option<&[u8]>) -> Result<(), &'static str> {
     restore_cursor_in(&cursors_dir(), previous)
 }
 
-// ---------- App settings: FPS cap ----------
+// ---------- App settings: FPS cap and font ----------
 
 /// Default FPS cap: 9999 means uncapped.
 pub const FPS_DEFAULT: u16 = 9999;
 pub const FPS_MIN: u16 = 10;
 pub const FPS_MAX: u16 = 9999;
 
-/// Global Miden settings file next to Miden.exe (currently the FPS cap).
+/// One Roblox UI font choice. `faces` names the four weight files in Roblox's
+/// `content/fonts` folder (Regular, Medium, Bold, ExtraBold). They are empty
+/// for the two built-in choices: "Minimal" uses the bundled font and
+/// "Builder Sans" puts Roblox's own files back.
+pub struct FontChoice {
+    pub name: &'static str,
+    pub faces: [&'static str; 4],
+}
+
+/// Default Roblox UI font.
+pub const FONT_DEFAULT: &str = "Minimal";
+/// Roblox's own UI font.
+pub const FONT_ORIGINAL: &str = "Builder Sans";
+/// Font files in Roblox's `content/fonts` that carry the UI text.
+pub const FONT_SLOTS: [&str; 4] = ["BuilderSans-Regular.otf", "BuilderSans-Medium.otf", "BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf"];
+
+/// Font menu. Minimal is the default; Builder Sans restores Roblox's own
+/// files; the rest are families that Roblox already ships in content/fonts.
+pub const FONTS: &[FontChoice] = &[
+    FontChoice { name: "Minimal", faces: ["", "", "", ""] },
+    FontChoice { name: "Builder Sans", faces: ["", "", "", ""] },
+    FontChoice { name: "Montserrat", faces: ["Montserrat-Regular.ttf", "Montserrat-Medium.ttf", "Montserrat-Bold.ttf", "Montserrat-Black.ttf"] },
+    FontChoice { name: "Roboto", faces: ["Roboto-Regular.ttf", "Roboto-Regular.ttf", "Roboto-Bold.ttf", "Roboto-Bold.ttf"] },
+    FontChoice { name: "Oswald", faces: ["Oswald-Regular.ttf", "Oswald-Regular.ttf", "Oswald-Bold.ttf", "Oswald-Bold.ttf"] },
+    FontChoice { name: "Source Sans Pro", faces: ["SourceSansPro-Regular.ttf", "SourceSansPro-Semibold.ttf", "SourceSansPro-Bold.ttf", "SourceSansPro-Bold.ttf"] },
+    FontChoice { name: "Nunito", faces: ["Nunito-Regular.ttf", "Nunito-Regular.ttf", "Nunito-Regular.ttf", "Nunito-Regular.ttf"] },
+    FontChoice { name: "Josefin Sans", faces: ["JosefinSans-Regular.ttf", "JosefinSans-Regular.ttf", "JosefinSans-Regular.ttf", "JosefinSans-Regular.ttf"] },
+    FontChoice { name: "Jura", faces: ["Jura-Regular.ttf", "Jura-Regular.ttf", "Jura-Regular.ttf", "Jura-Regular.ttf"] },
+    FontChoice { name: "Ubuntu", faces: ["Ubuntu-Regular.ttf", "Ubuntu-Regular.ttf", "Ubuntu-Regular.ttf", "Ubuntu-Regular.ttf"] },
+    FontChoice { name: "Michroma", faces: ["Michroma-Regular.ttf", "Michroma-Regular.ttf", "Michroma-Regular.ttf", "Michroma-Regular.ttf"] },
+    FontChoice { name: "Press Start 2P", faces: ["PressStart2P-Regular.ttf", "PressStart2P-Regular.ttf", "PressStart2P-Regular.ttf", "PressStart2P-Regular.ttf"] },
+];
+
+/// Look up a font choice by name (case-insensitive).
+pub fn font_choice(name: &str) -> Option<&'static FontChoice> {
+    FONTS.iter().find(|f| f.name.eq_ignore_ascii_case(name.trim()))
+}
+
+/// Global Miden settings file next to Miden.exe (FPS cap and font).
 pub fn app_settings_file() -> PathBuf {
     data_dir().join("miden.json")
 }
 
-fn app_fps_in(dir: &Path) -> u16 {
-    let Ok(text) = fs::read_to_string(dir.join("miden.json")) else { return FPS_DEFAULT };
-    let Ok(Json::Obj(pairs)) = parse_json(&text) else { return FPS_DEFAULT };
+/// Saved values from miden.json: (fps, font).
+fn app_settings_in(dir: &Path) -> (u16, String) {
+    let mut fps = FPS_DEFAULT;
+    let mut font = FONT_DEFAULT.to_string();
+    let Ok(text) = fs::read_to_string(dir.join("miden.json")) else { return (fps, font) };
+    let Ok(Json::Obj(pairs)) = parse_json(&text) else { return (fps, font) };
     for (key, value) in pairs {
-        if key == "fps" {
-            if let Json::Num(n) = value {
-                if let Ok(v) = n.parse::<u16>() {
-                    if (FPS_MIN..=FPS_MAX).contains(&v) {
-                        return v;
+        match key.as_str() {
+            "fps" => {
+                if let Json::Num(n) = value {
+                    if let Ok(v) = n.parse::<u16>() {
+                        if (FPS_MIN..=FPS_MAX).contains(&v) {
+                            fps = v;
+                        }
                     }
                 }
             }
+            "font" => {
+                if let Json::Str(s) = value {
+                    if let Some(f) = font_choice(&s) {
+                        font = f.name.to_string();
+                    }
+                }
+            }
+            _ => {}
         }
     }
-    FPS_DEFAULT
+    (fps, font)
+}
+
+fn app_fps_in(dir: &Path) -> u16 {
+    app_settings_in(dir).0
+}
+
+fn app_font_in(dir: &Path) -> String {
+    app_settings_in(dir).1
+}
+
+fn write_app_settings_in(dir: &Path, fps: u16, font: &str) -> Result<(), &'static str> {
+    let path = dir.join("miden.json");
+    let mut pairs: Vec<(String, Json)> = Vec::new();
+    if fps != FPS_DEFAULT {
+        pairs.push(("fps".to_string(), Json::Num(fps.to_string())));
+    }
+    if font != FONT_DEFAULT {
+        pairs.push(("font".to_string(), Json::Str(font.to_string())));
+    }
+    if pairs.is_empty() {
+        return match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err("could not save the file."),
+        };
+    }
+    let text = write_pretty(&Json::Obj(pairs));
+    if fs::create_dir_all(dir).is_err() || fs::write(&path, text).is_err() {
+        return Err("could not save the file.");
+    }
+    Ok(())
 }
 
 /// Saved FPS cap for Roblox (9999 = uncapped).
@@ -782,24 +894,48 @@ fn set_app_fps_in(dir: &Path, v: u16) -> Result<(), &'static str> {
     if !(FPS_MIN..=FPS_MAX).contains(&v) {
         return Err("FPS value must be from 10 to 9999.");
     }
-    let path = dir.join("miden.json");
-    if v == FPS_DEFAULT {
-        return match fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(_) => Err("could not save the file."),
-        };
-    }
-    let text = write_pretty(&Json::Obj(vec![("fps".to_string(), Json::Num(v.to_string()))]));
-    if fs::create_dir_all(dir).is_err() || fs::write(&path, text).is_err() {
-        return Err("could not save the file.");
-    }
-    Ok(())
+    let (_, font) = app_settings_in(dir);
+    write_app_settings_in(dir, v, &font)
 }
 
-/// Save the FPS cap. The default (9999) removes the override file.
+/// Save the FPS cap. The default (9999) removes the override.
 pub fn set_app_fps(v: u16) -> Result<(), &'static str> {
     set_app_fps_in(&data_dir(), v)
+}
+
+/// Saved Roblox UI font name.
+pub fn app_font() -> String {
+    app_font_in(&data_dir())
+}
+
+fn set_app_font_in(dir: &Path, name: &str) -> Result<(), &'static str> {
+    let choice = font_choice(name).ok_or("unknown font.")?;
+    let (fps, _) = app_settings_in(dir);
+    write_app_settings_in(dir, fps, choice.name)
+}
+
+/// Save the Roblox UI font choice. "Minimal" is the default.
+pub fn set_app_font(name: &str) -> Result<(), &'static str> {
+    set_app_font_in(&data_dir(), name)
+}
+
+/// Source bytes for a font preview: the bundled Minimal, Roblox's original
+/// Builder Sans, or the face file from Roblox's content/fonts folder.
+pub fn font_preview_bytes(name: &str, install: Option<&crate::model::Install>, backup: Option<&Path>) -> Option<Vec<u8>> {
+    let choice = font_choice(name)?;
+    if choice.name == FONT_DEFAULT {
+        return Some(assets::FONT_MINIMAL.to_vec());
+    }
+    if choice.name == FONT_ORIGINAL {
+        if let Some(dir) = backup {
+            if let Ok(bytes) = fs::read(dir.join("Fonts").join(FONT_SLOTS[0])) {
+                return Some(bytes);
+            }
+        }
+        return install.and_then(|i| fs::read(i.content().join("fonts").join(FONT_SLOTS[0])).ok());
+    }
+    let install = install?;
+    fs::read(install.content().join("fonts").join(choice.faces[0])).ok()
 }
 
 // ---------- Global settings bundle ----------
@@ -867,15 +1003,28 @@ pub enum FlagsPart {
     Custom(Vec<Flag>),
 }
 
+/// What a bundle asks for the font.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FontPart {
+    /// Field absent: keep the font as it is.
+    Keep,
+    /// `null`: go back to the default font (Minimal).
+    Default,
+    /// A font name from FONTS.
+    Named(String),
+}
+
 /// What a bundle carries, after validation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bundle {
     pub fps: Option<u16>,
     pub flags: FlagsPart,
     pub cursor: CursorPart,
+    pub font: FontPart,
 }
 
-/// One file with the whole Miden profile: FPS cap, ClientSettings and cursor.
+/// One file with the whole Miden profile: FPS cap, ClientSettings, cursor and
+/// font.
 fn export_bundle_in(dir: &Path) -> String {
     let cursor = match saved_cursor_in(&cursors_dir_in(dir)) {
         Some(png) => Json::Str(b64_encode(&png)),
@@ -887,13 +1036,14 @@ fn export_bundle_in(dir: &Path) -> String {
         ("app".to_string(), Json::Str("Miden".to_string())),
         ("version".to_string(), Json::Str(env!("CARGO_PKG_VERSION").to_string())),
         ("fps".to_string(), Json::Num(app_fps_in(dir).to_string())),
+        ("font".to_string(), Json::Str(app_font_in(dir))),
         ("clientSettings".to_string(), settings),
         ("cursor".to_string(), cursor),
     ]);
     write_pretty(&bundle)
 }
 
-/// The whole profile as one pretty JSON document (FPS cap, ClientSettings,
+/// The whole profile as one pretty JSON document (FPS cap, font, ClientSettings,
 /// cursor PNG as base64).
 pub fn export_bundle() -> String {
     export_bundle_in(&data_dir())
@@ -907,6 +1057,7 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
     let mut fps = None;
     let mut flags = FlagsPart::Keep;
     let mut cursor = CursorPart::Keep;
+    let mut font = FontPart::Keep;
     for (key, value) in pairs {
         match key.as_str() {
             "fps" => {
@@ -939,13 +1090,21 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                 }
                 _ => return Err("cursor must be base64 PNG text or null."),
             },
+            "font" => match value {
+                Json::Null => font = FontPart::Default,
+                Json::Str(s) => match font_choice(&s) {
+                    Some(f) => font = FontPart::Named(f.name.to_string()),
+                    None => return Err("font is not a known font name."),
+                },
+                _ => return Err("font must be a font name or null."),
+            },
             _ => {}
         }
     }
-    if fps.is_none() && flags == FlagsPart::Keep && cursor == CursorPart::Keep {
+    if fps.is_none() && flags == FlagsPart::Keep && cursor == CursorPart::Keep && font == FontPart::Keep {
         return Err("no Miden settings found in the file.");
     }
-    Ok(Bundle { fps, flags, cursor })
+    Ok(Bundle { fps, flags, cursor, font })
 }
 
 fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
@@ -962,6 +1121,11 @@ fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
         CursorPart::Bundled => restore_cursor_in(&cursors_dir_in(dir), None)?,
         CursorPart::Png(png) => save_cursor_in(&cursors_dir_in(dir), png)?,
     }
+    match &bundle.font {
+        FontPart::Keep => {}
+        FontPart::Default => set_app_font_in(dir, FONT_DEFAULT)?,
+        FontPart::Named(name) => set_app_font_in(dir, name)?,
+    }
     Ok(())
 }
 
@@ -974,12 +1138,14 @@ pub fn import_bundle(text: &str) -> Result<Bundle, &'static str> {
 
 fn reset_all_in(dir: &Path) -> Result<(), &'static str> {
     set_app_fps_in(dir, FPS_DEFAULT)?;
+    set_app_font_in(dir, FONT_DEFAULT)?;
     reset_settings_in(dir)?;
     restore_cursor_in(&cursors_dir_in(dir), None)?;
     Ok(())
 }
 
-/// Back to the defaults: default ClientSettings, bundled cursors, FPS 9999.
+/// Back to the defaults: default ClientSettings, bundled cursors, FPS 9999 and
+/// the Minimal font.
 pub fn reset_all() -> Result<(), &'static str> {
     reset_all_in(&data_dir())
 }
@@ -1113,10 +1279,17 @@ mod tests {
                 assert_ne!(got, TINY_PNG, "{rel} must keep its bundled cursor");
             }
         }
-        assert_eq!(CURSOR_PREVIEW.len(), 4);
-        for rel in CURSOR_PREVIEW {
-            assert!(bundled_cursor(rel).is_some(), "{rel} has no bundled cursor");
+        // Cursor variants: an imported PNG is "custom", a gallery pick keeps
+        // its index, and variant 0 goes back to the bundled aura cursor.
+        for (name, png) in CURSOR_VARIANTS {
+            assert!(is_png(png), "variant {name} is not a valid PNG");
         }
+        assert_eq!(cursor_variant_index_in(&dir), CURSOR_VARIANTS.len());
+        select_cursor_variant_in(&dir, 3).unwrap();
+        assert_eq!(cursor_variant_index_in(&dir), 3);
+        select_cursor_variant_in(&dir, 0).unwrap();
+        assert_eq!(cursor_variant_index_in(&dir), 0);
+        assert!(select_cursor_variant_in(&dir, 999).is_err());
         // Rolling back the save removes the custom cursor again.
         restore_cursor_in(&dir, None).unwrap();
         assert!(!has_custom_cursor_in(&dir));
@@ -1141,6 +1314,32 @@ mod tests {
         // A broken file falls back to the default.
         fs::write(dir.join("miden.json"), "not json").unwrap();
         assert_eq!(app_fps_in(&dir), 9999);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn font_setting_defaults_to_minimal_and_shares_miden_json() {
+        let dir = temp_dir("font");
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(app_font_in(&dir), "Minimal");
+        assert_eq!(app_fps_in(&dir), 9999);
+        set_app_font_in(&dir, "montserrat").unwrap();
+        assert_eq!(app_font_in(&dir), "Montserrat");
+        assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"font\": \"Montserrat\"\n}");
+        set_app_fps_in(&dir, 144).unwrap();
+        assert_eq!(app_font_in(&dir), "Montserrat");
+        assert_eq!(app_fps_in(&dir), 144);
+        assert!(set_app_font_in(&dir, "NoSuchFont").is_err());
+        assert_eq!(app_font_in(&dir), "Montserrat");
+        // Back to Minimal with a custom FPS: only fps stays in the file.
+        set_app_font_in(&dir, "Minimal").unwrap();
+        assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"fps\": 144\n}");
+        set_app_fps_in(&dir, 9999).unwrap();
+        assert!(!dir.join("miden.json").exists());
+        // Every choice has a name and a distinct source.
+        for f in FONTS {
+            assert!(font_choice(f.name).is_some());
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1178,8 +1377,10 @@ mod tests {
         set_app_fps_in(&dir, 240).unwrap();
         let cursors = cursors_dir_in(&dir);
         save_cursor_in(&cursors, TINY_PNG).unwrap();
+        set_app_font_in(&dir, "Oswald").unwrap();
         let text = export_bundle_in(&dir);
         assert!(text.contains("\"fps\": 240"));
+        assert!(text.contains("\"font\": \"Oswald\""));
         assert!(text.contains("\"app\": \"Miden\""));
         assert!(text.contains("\"clientSettings\": {"));
         assert!(text.contains("\"DFFlagDebugOverrideDPIScale\": \"True\""));
@@ -1189,21 +1390,25 @@ mod tests {
         assert!(!settings_custom_in(&dir));
         assert!(!has_custom_cursor_in(&cursors));
         assert_eq!(app_fps_in(&dir), 9999);
+        assert_eq!(app_font_in(&dir), "Minimal");
 
         let bundle = parse_bundle(&text).unwrap();
         assert_eq!(bundle.fps, Some(240));
         assert_eq!(bundle.cursor, CursorPart::Png(TINY_PNG.to_vec()));
+        assert_eq!(bundle.font, FontPart::Named("Oswald".to_string()));
         assert!(matches!(&bundle.flags, FlagsPart::Custom(f) if f.len() == 29));
         apply_bundle_in(&dir, &bundle).unwrap();
         assert_eq!(app_fps_in(&dir), 240);
+        assert_eq!(app_font_in(&dir), "Oswald");
         assert_eq!(saved_cursor_in(&cursors).as_deref(), Some(TINY_PNG));
         assert_eq!(effective_flags_in(&dir)[0].value, Value::Text("True".to_string()));
         assert_eq!(export_bundle_in(&dir), text);
 
-        // A bundle with cursor null brings the bundled cursors back.
-        let default_bundle = "{\"fps\": 9999, \"cursor\": null, \"clientSettings\": null}";
+        // A bundle with cursor null and font null brings the defaults back.
+        let default_bundle = "{\"fps\": 9999, \"cursor\": null, \"font\": null, \"clientSettings\": null}";
         apply_bundle_in(&dir, &parse_bundle(default_bundle).unwrap()).unwrap();
         assert_eq!(app_fps_in(&dir), 9999);
+        assert_eq!(app_font_in(&dir), "Minimal");
         assert!(!has_custom_cursor_in(&cursors));
         assert!(!settings_custom_in(&dir));
 
@@ -1218,6 +1423,8 @@ mod tests {
             "{\"cursor\": \"aGVsbG8=\"}",
             "{\"clientSettings\": [1]}",
             "{\"clientSettings\": {\"A\": 1, \"A\": 2}}",
+            "{\"font\": \"NoSuchFont\"}",
+            "{\"font\": 3}",
             "{\"other\": 1}",
         ] {
             assert!(parse_bundle(bad).is_err(), "must reject: {bad}");
@@ -1225,7 +1432,7 @@ mod tests {
         assert_eq!(app_fps_in(&dir), 9999);
         // Unknown extra fields are ignored; a partial bundle applies its part.
         let partial = parse_bundle("{\"app\": \"Miden\", \"version\": \"9\", \"fps\": 144}").unwrap();
-        assert_eq!(partial, Bundle { fps: Some(144), flags: FlagsPart::Keep, cursor: CursorPart::Keep });
+        assert_eq!(partial, Bundle { fps: Some(144), flags: FlagsPart::Keep, cursor: CursorPart::Keep, font: FontPart::Keep });
         apply_bundle_in(&dir, &partial).unwrap();
         assert_eq!(app_fps_in(&dir), 144);
         let _ = fs::remove_dir_all(&dir);

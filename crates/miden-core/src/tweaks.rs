@@ -1,6 +1,8 @@
 //! Windows performance tweaks that pair with the launcher: high-performance GPU
-//! preference for the player and Game DVR capture off. Original values are
-//! saved once so Restore and Uninstall put everything back.
+//! preference for the player, Game DVR capture off, Game Mode on, hibernation
+//! off, and an AppCompat layer for every Roblox player exe (high DPI aware, no
+//! fullscreen optimisation). Original values are saved once so Restore and
+//! Uninstall put everything back.
 
 use crate::model::Report;
 
@@ -15,6 +17,10 @@ mod imp {
     const GAMEDVR_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR";
     const GAMECONFIG_KEY: &str = "System\\GameConfigStore";
     const GAMEBAR_KEY: &str = "Software\\Microsoft\\GameBar";
+    const POWER_KEY: &str = "SYSTEM\\CurrentControlSet\\Control\\Power";
+    const LAYERS_KEY: &str = "Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+    /// High DPI aware + fullscreen optimisations off: the game owns the screen.
+    const LAYERS_VALUE: &str = "~ HIGHDPIAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE";
 
     #[derive(Clone, Copy)]
     enum Desired {
@@ -24,21 +30,24 @@ mod imp {
 
     struct Tweak {
         state_name: &'static str,
+        root: RegRoot,
         subkey: &'static str,
         value: &'static str,
         desired: Desired,
     }
 
-    const fn tweaks() -> [Tweak; 6] {
+    const fn tweaks() -> [Tweak; 7] {
         [
-            Tweak { state_name: "gpu_pref", subkey: GPU_KEY, value: "RobloxPlayerBeta.exe", desired: Desired::Sz("GpuPreference=2;") },
-            Tweak { state_name: "gamedvr", subkey: GAMECONFIG_KEY, value: "GameDVR_Enabled", desired: Desired::Dword(0) },
-            Tweak { state_name: "app_capture", subkey: GAMEDVR_KEY, value: "AppCaptureEnabled", desired: Desired::Dword(0) },
-            Tweak { state_name: "hist_capture", subkey: GAMEDVR_KEY, value: "HistoricalCaptureEnabled", desired: Desired::Dword(0) },
+            Tweak { state_name: "gpu_pref", root: RegRoot::CurrentUser, subkey: GPU_KEY, value: "RobloxPlayerBeta.exe", desired: Desired::Sz("GpuPreference=2;") },
+            Tweak { state_name: "gamedvr", root: RegRoot::CurrentUser, subkey: GAMECONFIG_KEY, value: "GameDVR_Enabled", desired: Desired::Dword(0) },
+            Tweak { state_name: "app_capture", root: RegRoot::CurrentUser, subkey: GAMEDVR_KEY, value: "AppCaptureEnabled", desired: Desired::Dword(0) },
+            Tweak { state_name: "hist_capture", root: RegRoot::CurrentUser, subkey: GAMEDVR_KEY, value: "HistoricalCaptureEnabled", desired: Desired::Dword(0) },
             // Windows Game Mode: tells Windows that Roblox is a game and that
             // it should get the full CPU and GPU budget while it runs.
-            Tweak { state_name: "gamemode_allow", subkey: GAMEBAR_KEY, value: "AllowAutoGameMode", desired: Desired::Dword(1) },
-            Tweak { state_name: "gamemode_on", subkey: GAMEBAR_KEY, value: "AutoGameModeEnabled", desired: Desired::Dword(1) },
+            Tweak { state_name: "gamemode_allow", root: RegRoot::CurrentUser, subkey: GAMEBAR_KEY, value: "AllowAutoGameMode", desired: Desired::Dword(1) },
+            Tweak { state_name: "gamemode_on", root: RegRoot::CurrentUser, subkey: GAMEBAR_KEY, value: "AutoGameModeEnabled", desired: Desired::Dword(1) },
+            // Hibernation off: no hiberfil.sys, instant wake, less disk and RAM.
+            Tweak { state_name: "hibernate", root: RegRoot::LocalMachine, subkey: POWER_KEY, value: "HibernateEnabled", desired: Desired::Dword(0) },
         ]
     }
 
@@ -55,7 +64,7 @@ mod imp {
 
     /// True when the value already holds the desired data.
     fn matches(t: &Tweak) -> bool {
-        match (t.desired, win::reg_get_raw(RegRoot::CurrentUser, t.subkey, t.value)) {
+        match (t.desired, win::reg_get_raw(t.root, t.subkey, t.value)) {
             (Desired::Dword(v), Some((kind, bytes))) => {
                 kind == win::REG_DWORD && bytes.len() >= 4 && u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) == v
             }
@@ -70,6 +79,40 @@ mod imp {
         }
     }
 
+    fn player_paths() -> Vec<std::path::PathBuf> {
+        crate::discover::find_all().into_iter().map(|i| i.player).filter(|p| p.is_file()).collect()
+    }
+
+    fn layers_ok(paths: &[std::path::PathBuf]) -> bool {
+        paths.iter().all(|p| win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, &p.to_string_lossy()).as_deref() == Some(LAYERS_VALUE))
+    }
+
+    /// Set the AppCompat layer for one player exe, saving the old value in the
+    /// Miden state key the first time this path is touched.
+    fn apply_layer(path: &str, changed: &mut bool) -> bool {
+        if win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, path).as_deref() == Some(LAYERS_VALUE) {
+            return true;
+        }
+        let mut list: Vec<String> = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, "layers")
+            .map(|s| s.split('\n').filter(|x| !x.is_empty()).map(|x| x.to_string()).collect())
+            .unwrap_or_default();
+        if !list.iter().any(|p| p == path) {
+            let index = list.len();
+            let saved = match win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, path) {
+                Some(v) => format!("sz:{v}"),
+                None => "absent".to_string(),
+            };
+            win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, &format!("layer{index}"), &saved);
+            list.push(path.to_string());
+            win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, "layers", &list.join("\n"));
+        }
+        let ok = win::reg_set_sz(RegRoot::CurrentUser, LAYERS_KEY, path, LAYERS_VALUE);
+        if ok {
+            *changed = true;
+        }
+        ok
+    }
+
     /// Apply the tweaks, saving each original value the first time. Values
     /// that are already correct are left alone and do not count as a change.
     pub fn apply(report: &mut Report) -> bool {
@@ -79,28 +122,32 @@ mod imp {
                 continue;
             }
             if win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, t.state_name).is_none() {
-                let saved = match win::reg_get_raw(RegRoot::CurrentUser, t.subkey, t.value) {
+                let saved = match win::reg_get_raw(t.root, t.subkey, t.value) {
                     Some((kind, bytes)) => encode(kind, &bytes),
                     None => "absent".to_string(),
                 };
                 win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, t.state_name, &saved);
             }
             let ok = match t.desired {
-                Desired::Sz(v) => win::reg_set_sz(RegRoot::CurrentUser, t.subkey, t.value, v),
-                Desired::Dword(v) => win::reg_set_dword(RegRoot::CurrentUser, t.subkey, t.value, v),
+                Desired::Sz(v) => win::reg_set_sz(t.root, t.subkey, t.value, v),
+                Desired::Dword(v) => win::reg_set_dword(t.root, t.subkey, t.value, v),
             };
             changed |= ok;
         }
+        let paths = player_paths();
+        for path in &paths {
+            apply_layer(&path.to_string_lossy(), &mut changed);
+        }
         if changed {
-            report.step("Applied Windows tweaks: high-performance GPU for Roblox, Game Mode on, Game DVR off");
+            report.step("Applied Windows tweaks: high-performance GPU, Game Mode on, Game DVR off, hibernation off, exclusive fullscreen layer for Roblox");
         }
         changed
     }
 
-    /// True when every tweak already holds the desired value. Cheap: six
+    /// True when every tweak already holds the desired value. Cheap: a few
     /// registry reads, so the launch fast path and keep check can call it.
     pub fn matches_all() -> bool {
-        tweaks().iter().all(matches)
+        tweaks().iter().all(matches) && layers_ok(&player_paths())
     }
 
     /// Put the original values back and remove Miden's state key.
@@ -110,27 +157,43 @@ mod imp {
             match win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, t.state_name).as_deref() {
                 None => {}
                 Some("absent") => {
-                    if win::reg_get_raw(RegRoot::CurrentUser, t.subkey, t.value).is_some() {
-                        win::reg_delete_value(RegRoot::CurrentUser, t.subkey, t.value);
+                    if win::reg_get_raw(t.root, t.subkey, t.value).is_some() {
+                        win::reg_delete_value(t.root, t.subkey, t.value);
                     }
                     restored = true;
                 }
                 Some(v) if v.starts_with("dword:") => {
                     if let Ok(n) = v[6..].parse::<u32>() {
-                        win::reg_set_dword(RegRoot::CurrentUser, t.subkey, t.value, n);
+                        win::reg_set_dword(t.root, t.subkey, t.value, n);
                         restored = true;
                     }
                 }
                 Some(v) if v.starts_with("sz:") => {
-                    win::reg_set_sz(RegRoot::CurrentUser, t.subkey, t.value, &v[3..]);
+                    win::reg_set_sz(t.root, t.subkey, t.value, &v[3..]);
                     restored = true;
                 }
                 _ => {}
             }
         }
+        if let Some(list) = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, "layers") {
+            for (i, path) in list.split('\n').filter(|x| !x.is_empty()).enumerate() {
+                match win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, &format!("layer{i}")).as_deref() {
+                    None => {}
+                    Some("absent") => {
+                        win::reg_delete_value(RegRoot::CurrentUser, LAYERS_KEY, path);
+                        restored = true;
+                    }
+                    Some(v) if v.starts_with("sz:") => {
+                        win::reg_set_sz(RegRoot::CurrentUser, LAYERS_KEY, path, &v[3..]);
+                        restored = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
         win::reg_delete_tree(RegRoot::CurrentUser, "Software\\Miden");
         if restored {
-            report.step("Restored Windows GPU, Game Mode and Game DVR settings to their original values");
+            report.step("Restored Windows GPU, Game Mode, Game DVR, hibernation and Roblox layer settings to their original values");
         }
         restored
     }

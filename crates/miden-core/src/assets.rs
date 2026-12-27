@@ -1,9 +1,38 @@
-//! Bundled payloads: the tuned ClientSettings default and the custom cursors
-//! from the project folders, compiled into the binary so Miden has no runtime
-//! assets.
+//! Bundled payloads: the tuned ClientSettings default, the custom cursors,
+//! the default font and the compacted BuilderIcons.json, compiled into the
+//! binary so Miden has no runtime assets.
 
 /// Contents of `ClientSettings/ClientAppSettings.json`.
 pub const CLIENT_APP_SETTINGS: &str = include_str!("../../../ClientSettings/ClientAppSettings.json");
+
+/// Default Roblox UI font: Minimal by Rita Escobar (dafont.com/minimal.font).
+pub const FONT_MINIMAL: &[u8] = include_bytes!("../../../Fonts/minimal.otf");
+
+/// Roblox's BuilderIcons.json with all whitespace stripped. Same faces, same
+/// asset IDs, 112 bytes lighter.
+pub const BUILDER_ICONS: &str = "{\"name\":\"Builder Icons\",\"loadStrategy\":\"sameFamilyOnly\",\"faces\":[{\"name\":\"Regular\",\"weight\":400,\"style\":\"normal\",\"assetId\":\"rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf\"},{\"name\":\"Bold\",\"weight\":700,\"style\":\"normal\",\"assetId\":\"rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Filled.ttf\"}]}";
+
+/// Cursor variants for the four KeyboardMouse slots. The first one is Miden's
+/// bundled aura cursor. The rest are picks from osuskinner.com/interface/cursor.
+pub const CURSOR_VARIANTS: &[(&str, &[u8])] = &[
+    ("Miden Aura", include_bytes!("../../../Cursors/KeyboardMouse/ArrowCursor.png")),
+    ("Lavender Ring", include_bytes!("../../../Cursors/Variants/s01.png")),
+    ("Magenta Glow", include_bytes!("../../../Cursors/Variants/s02.png")),
+    ("Prism Hex", include_bytes!("../../../Cursors/Variants/s03.png")),
+    ("Pearl", include_bytes!("../../../Cursors/Variants/s04.png")),
+    ("Gold Glow", include_bytes!("../../../Cursors/Variants/s05.png")),
+    ("Ruby Halo", include_bytes!("../../../Cursors/Variants/s06.png")),
+    ("Ice Dot", include_bytes!("../../../Cursors/Variants/s07.png")),
+    ("Aqua Ring", include_bytes!("../../../Cursors/Variants/s08.png")),
+    ("Solar Cross", include_bytes!("../../../Cursors/Variants/s09.png")),
+    ("Sunset", include_bytes!("../../../Cursors/Variants/s10.png")),
+    ("Neon Cyan", include_bytes!("../../../Cursors/Variants/s11.png")),
+    ("Rose Halo", include_bytes!("../../../Cursors/Variants/s12.png")),
+    ("Golden Ring", include_bytes!("../../../Cursors/Variants/s13.png")),
+    ("Ocean", include_bytes!("../../../Cursors/Variants/s14.png")),
+    ("Cobalt", include_bytes!("../../../Cursors/Variants/s15.png")),
+    ("Coral Glow", include_bytes!("../../../Cursors/Variants/s16.png")),
+];
 
 /// Custom cursor files, relative to `content/textures/Cursors`.
 pub const CURSORS: &[(&str, &[u8])] = &[
@@ -27,6 +56,8 @@ pub const CURSORS: &[(&str, &[u8])] = &[
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     /// The mark path lives in the window (ui.rs MARK_PATH), the icon generator
     /// and the two docs SVGs. This test fails as soon as one copy drifts.
     #[test]
@@ -42,5 +73,16 @@ mod tests {
         assert!(logo.contains(normal), "docs/logo.svg is out of sync");
         assert!(tool.contains(&format!("\"{bold}\"")), "make-icon.ps1 Bold is out of sync");
         assert!(favicon.contains(bold), "docs/favicon.svg is out of sync");
+    }
+
+    #[test]
+    fn bundled_assets_are_valid() {
+        assert!(FONT_MINIMAL.starts_with(b"OTTO"), "minimal.otf must be an OpenType font");
+        assert!(BUILDER_ICONS.starts_with('{') && !BUILDER_ICONS.contains('\n'));
+        assert!(CURSOR_VARIANTS.len() >= 10, "expected a full cursor gallery");
+        assert_eq!(CURSOR_VARIANTS[0].1, CURSORS[9].1, "variant 0 is the bundled aura cursor");
+        for (name, bytes) in CURSOR_VARIANTS {
+            assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']), "variant {name} is not a PNG");
+        }
     }
 }

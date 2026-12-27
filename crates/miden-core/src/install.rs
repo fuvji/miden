@@ -377,6 +377,9 @@ pub fn uninstall() -> Report {
         report.step("Restored the original Windows GPU and Game DVR settings");
     }
 
+    // Roblox Player goes too: all installs, user data, caches and keys.
+    erase_roblox(&mut report);
+
     // Shortcuts (this account, plus any leftovers from the old all-users install).
     let mut shortcuts = 0u32;
     for lnk in [
@@ -444,6 +447,85 @@ pub fn uninstall() -> Report {
     }
 
     report
+}
+
+/// Erase Roblox Player and every file it left on this PC: every install folder,
+/// user data, caches, shortcuts and registry keys. Used by Uninstall Miden so
+/// nothing from Miden or Roblox stays behind.
+fn erase_roblox(report: &mut Report) {
+    use crate::win::RegRoot as RR;
+    if !win::processes_named("RobloxPlayerBeta.exe").is_empty() {
+        report.note("Roblox is running; close it and run Uninstall Miden again to remove the rest");
+        return;
+    }
+    let mut bytes = 0u64;
+    let mut removed = 0u64;
+    // Every detected install on every root, unlocked before removal.
+    for install in discover::find_all() {
+        harden::release_locks(&install);
+        if let Some(freed) = harden::remove_path(&install.root) {
+            bytes += freed;
+            removed += 1;
+        }
+    }
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        dirs.push(PathBuf::from(&local).join("Roblox"));
+    }
+    if let Some(roaming) = std::env::var_os("APPDATA") {
+        dirs.push(PathBuf::from(&roaming).join("Roblox"));
+    }
+    for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(base) = std::env::var_os(var) {
+            dirs.push(PathBuf::from(base).join("Roblox"));
+        }
+    }
+    if let Some(pd) = std::env::var_os("ProgramData") {
+        dirs.push(PathBuf::from(pd).join("Roblox"));
+    }
+    let temp = std::env::temp_dir();
+    dirs.push(temp.join("Miden"));
+    dirs.push(temp.join("miden-keep-task.xml"));
+    for dir in dirs {
+        if let Some(freed) = harden::remove_path(&dir) {
+            bytes += freed;
+            removed += 1;
+        }
+    }
+    // Desktop and Start Menu shortcuts that point at Roblox.
+    for dir in [user_desktop(), start_menu_programs(), legacy_public_desktop(), legacy_start_menu_programs()] {
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if name.starts_with("roblox") && (name.ends_with(".lnk") || name.ends_with(".url")) && harden::remove_path(&entry.path()).is_some() {
+                    removed += 1;
+                }
+            }
+        }
+    }
+    // Roblox registry keys: settings, history, link handlers, file types.
+    let mut keys = 0u32;
+    for (root, key) in [
+        (RR::CurrentUser, "Software\\Roblox"),
+        (RR::CurrentUser, "Software\\Classes\\roblox-player"),
+        (RR::CurrentUser, "Software\\Classes\\roblox"),
+        (RR::CurrentUser, "Software\\Classes\\roblox-studio"),
+        (RR::CurrentUser, "Software\\Classes\\roblox-studio-auth"),
+        (RR::LocalMachine, "SOFTWARE\\WOW6432Node\\Roblox"),
+        (RR::LocalMachine, "SOFTWARE\\Roblox"),
+    ] {
+        if win::reg_delete_tree(root, key) {
+            keys += 1;
+        }
+    }
+    if removed > 0 || keys > 0 {
+        report.removed_bytes += bytes;
+        report.removed_items += removed;
+        report.step(format!("Removed Roblox Player and all its files, shortcuts and registry keys ({} freed)", human_bytes(bytes)));
+    }
+    if discover::find_all().iter().any(|i| i.root.exists()) {
+        report.note("Some Roblox files could not be removed; close Roblox and run Uninstall Miden again");
+    }
 }
 
 fn close_miden_windows() {

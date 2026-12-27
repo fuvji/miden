@@ -1,0 +1,3 @@
+Minimal by Rita Escobar (https://www.dafont.com/minimal.font)
+Free for personal use. Miden's default Roblox UI font.
+Set in the files of content/fonts/BuilderSans-*.otf when Miden optimizes Roblox.

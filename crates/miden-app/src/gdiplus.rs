@@ -101,4 +101,9 @@ gdiplus_api! {
     measure_string: "GdipMeasureString" fn(*mut c_void, *const u16, i32, *mut c_void, *const RectF, *mut c_void, *mut RectF, *mut i32, *mut i32) -> i32;
     create_from_hdc: "GdipCreateFromHDC" fn(*mut c_void, *mut *mut c_void) -> i32;
     draw_image_rect: "GdipDrawImageRectI" fn(*mut c_void, *mut c_void, i32, i32, i32, i32) -> i32;
+    new_private_collection: "GdipNewPrivateFontCollection" fn(*mut *mut c_void) -> i32;
+    delete_private_collection: "GdipDeletePrivateFontCollection" fn(*mut *mut c_void) -> i32;
+    add_memory_font: "GdipPrivateAddMemoryFont" fn(*mut c_void, *const c_void, i32) -> i32;
+    collection_count: "GdipGetFontCollectionFamilyCount" fn(*mut c_void, *mut i32) -> i32;
+    collection_families: "GdipGetFontCollectionFamilyList" fn(*mut c_void, i32, *mut *mut c_void, *mut i32) -> i32;
 }
