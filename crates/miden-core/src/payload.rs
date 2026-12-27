@@ -40,53 +40,75 @@ pub fn normalize_settings(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-/// Effective ClientSettings text: the saved custom file when it is valid,
-/// otherwise the tuned default compiled into Miden.
-pub fn settings_text() -> String {
-    match fs::read_to_string(settings_file()) {
-        Ok(text) => {
-            let text = normalize_settings(&text);
-            if validate_settings(&text).is_ok() {
-                text
-            } else {
-                assets::CLIENT_APP_SETTINGS.to_string()
+/// Strip every space, tab and line break outside JSON strings. Validates
+/// first, so the result is always a complete object. Roblox's JSON parser does
+/// not need whitespace; dropping it keeps the file compact (one line).
+pub fn compact_settings(text: &str) -> Result<String, &'static str> {
+    validate_settings(text)?;
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut out = String::with_capacity(body.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for c in body.chars() {
+        if in_string {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
             }
+        } else if c == '"' {
+            in_string = true;
+            out.push(c);
+        } else if !matches!(c, ' ' | '\t' | '\r' | '\n') {
+            out.push(c);
         }
-        _ => assets::CLIENT_APP_SETTINGS.to_string(),
     }
+    Ok(out)
+}
+
+/// Effective ClientSettings text: the saved custom file (minified) when it is
+/// valid, otherwise the MAX FPS default compiled into Miden.
+pub fn settings_text() -> String {
+    if let Ok(text) = fs::read_to_string(settings_file()) {
+        if let Ok(compact) = compact_settings(&normalize_settings(&text)) {
+            return compact;
+        }
+    }
+    assets::CLIENT_APP_SETTINGS.to_string()
 }
 
 pub fn settings_bytes() -> Vec<u8> {
     settings_text().into_bytes()
 }
 
-/// Save a custom profile. It must be a valid JSON object. Saving the tuned
-/// default clears the custom file, so the install returns to default state.
+/// Save a custom profile. It must be a valid JSON object; spacing is stripped
+/// before the file is written. Saving the MAX FPS default clears the custom
+/// file, so the install returns to default state.
 pub fn save_settings(text: &str) -> Result<(), &'static str> {
-    let text = normalize_settings(text);
-    validate_settings(&text)?;
-    if text == assets::CLIENT_APP_SETTINGS {
+    let compact = compact_settings(&normalize_settings(text))?;
+    if compact == assets::CLIENT_APP_SETTINGS {
         return reset_settings();
     }
     let dir = data_dir();
-    if fs::create_dir_all(&dir).is_err() || fs::write(settings_file(), text).is_err() {
+    if fs::create_dir_all(&dir).is_err() || fs::write(settings_file(), compact).is_err() {
         return Err("Could not save the profile.");
     }
     Ok(())
 }
 
-/// True when a saved custom profile exists and differs from the tuned default.
+/// True when a saved custom profile exists and differs from the MAX FPS default.
 pub fn settings_custom() -> bool {
-    match fs::read_to_string(settings_file()) {
-        Ok(text) => {
-            let text = normalize_settings(&text);
-            validate_settings(&text).is_ok() && text != assets::CLIENT_APP_SETTINGS
-        }
-        Err(_) => false,
-    }
+    fs::read_to_string(settings_file())
+        .ok()
+        .and_then(|text| compact_settings(&normalize_settings(&text)).ok())
+        .map(|compact| compact != assets::CLIENT_APP_SETTINGS)
+        .unwrap_or(false)
 }
 
-/// Drop the custom profile so the tuned default is used again.
+/// Drop the custom profile so the MAX FPS default is used again.
 pub fn reset_settings() -> Result<(), &'static str> {
     match fs::remove_file(settings_file()) {
         Ok(()) => Ok(()),
@@ -469,5 +491,19 @@ mod tests {
         let lf = normalize_settings("{\r\n  \"A\": \"1\"\r\n}");
         assert_eq!(lf, "{\n  \"A\": \"1\"\n}");
         assert_eq!(normalize_settings("a\rb"), "a\nb");
+    }
+
+    #[test]
+    fn compacts_settings_without_touching_strings() {
+        let pretty = "{ \"A B\": \"x  y\",\n  \"C\": { \"D\": [1, 2, true] } }";
+        assert_eq!(compact_settings(pretty).as_deref(), Ok("{\"A B\":\"x  y\",\"C\":{\"D\":[1,2,true]}}"));
+        assert_eq!(compact_settings("\u{feff}{\"A\": \"a\\\" b\"}\r\n").as_deref(), Ok("{\"A\":\"a\\\" b\"}"));
+        assert_eq!(compact_settings("{\"K\": \"caf\u{e9}\"}").as_deref(), Ok("{\"K\":\"caf\u{e9}\"}"));
+        assert!(compact_settings("{\"A\": }").is_err());
+        // The bundled default is the max-FPS set: all 18 allowlisted flags, already compact.
+        let default = assets::CLIENT_APP_SETTINGS;
+        assert_eq!(validate_settings(default), Ok(18));
+        assert_eq!(compact_settings(default).as_deref(), Ok(default));
+        assert!(!default.chars().any(|c| c == ' ' || c == '\n' || c == '\r' || c == '\t'));
     }
 }

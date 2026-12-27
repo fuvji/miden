@@ -384,11 +384,13 @@ fn save_settings(panel: &mut Panel) {
     let text = edit_text(panel.edit);
     match payload::save_settings(&text) {
         Ok(()) => {
+            // Show the minified result, so the editor always matches what Roblox reads.
+            set_edit_text(panel.edit, &payload::settings_text());
             let backup = ops::exe_backup_dir().map(|p| p.to_string_lossy().into_owned());
             match apply_payload_to(&backup) {
                 Ok(_) => {
-                    panel.last_toast = Some(Toast::temp("ClientSettings saved, applied and locked.", Tone::Good));
-                    say(panel, "Saved, applied and locked.", Tone::Good);
+                    panel.last_toast = Some(Toast::temp("MAX FPS profile saved and locked in.", Tone::Good));
+                    say(panel, "Saved, minified, applied and locked.", Tone::Good);
                 }
                 Err(e) => say_parts(panel, &["Saved. Not applied: ", &e], Tone::Bad),
             }
@@ -404,8 +406,8 @@ fn reset_settings(panel: &mut Panel) {
             let backup = ops::exe_backup_dir().map(|p| p.to_string_lossy().into_owned());
             match apply_payload_to(&backup) {
                 Ok(_) => {
-                    panel.last_toast = Some(Toast::temp("ClientSettings reset, applied and locked.", Tone::Good));
-                    say(panel, "Reset to the tuned default, applied and locked.", Tone::Good);
+                    panel.last_toast = Some(Toast::temp("MAX FPS default restored and locked in.", Tone::Good));
+                    say(panel, "Back to the MAX FPS default · applied and locked.", Tone::Good);
                 }
                 Err(e) => say_parts(panel, &["Reset. Not applied: ", &e], Tone::Bad),
             }
@@ -420,21 +422,32 @@ fn import_settings(panel: &mut Panel) {
         say(panel, "Could not read the file.", Tone::Bad);
         return;
     };
-    set_edit_text(panel.edit, &text);
-    match payload::validate_settings(&text) {
-        Ok(keys) => {
-            let msg = format!("Imported {}. Save to apply.", key_label(keys));
-            say(panel, &msg, Tone::Neutral);
+    // A valid import lands in the editor already minified; invalid text stays
+    // as-is so it can be fixed. Either way the old save toast is stale now.
+    panel.last_toast = None;
+    match payload::compact_settings(&text) {
+        Ok(compact) => {
+            let keys = payload::key_count(&compact);
+            set_edit_text(panel.edit, &compact);
+            say(panel, &format!("Imported {} · save to apply.", key_label(keys)), Tone::Neutral);
         }
-        Err(e) => say_parts(panel, &["Imported, but the JSON is not valid: ", e], Tone::Bad),
+        Err(e) => {
+            set_edit_text(panel.edit, &payload::normalize_settings(&text));
+            say_parts(panel, &["Imported, but the JSON is not valid: ", e], Tone::Bad);
+        }
     }
 }
 
 fn export_settings(panel: &mut Panel) {
     let Some(path) = pick_file(panel.hwnd, true, false) else { return };
-    let text = payload::normalize_settings(&edit_text(panel.edit));
+    let raw = edit_text(panel.edit);
+    let (text, minified) = match payload::compact_settings(&raw) {
+        Ok(compact) => (compact, true),
+        Err(_) => (payload::normalize_settings(&raw), false),
+    };
     match fs::write(&path, text.as_bytes()) {
-        Ok(()) => say(panel, "Exported.", Tone::Good),
+        Ok(()) if minified => say(panel, "Exported · minified.", Tone::Good),
+        Ok(()) => say(panel, "Exported as typed · JSON is not valid.", Tone::Bad),
         Err(_) => say(panel, "Could not write the file.", Tone::Bad),
     }
 }
@@ -491,7 +504,7 @@ fn draw_button(p: &Painter, panel: &Panel, hot: Hot, b: B, label: &str, primary:
 fn draw_status(p: &Painter, panel: &Panel, x: f32, y: f32, w: f32) {
     let s = p.scale;
     if panel.status.is_empty() {
-        p.text("Ctrl+S saves · Esc closes", Weight::Regular, 9.0, C_HINT, x * s, y * s, w * s, 12.5 * s, Align::Left);
+        p.text("Saves minified · Ctrl+S saves · Esc closes", Weight::Regular, 9.0, C_HINT, x * s, y * s, w * s, 12.5 * s, Align::Left);
         return;
     }
     let color = tone_color(panel.tone);
@@ -510,15 +523,17 @@ fn key_label(keys: usize) -> String {
 }
 
 fn profile_label(text: &str) -> &'static str {
-    let text = payload::normalize_settings(text);
-    if text == assets::CLIENT_APP_SETTINGS {
-        "tuned default"
+    let Ok(compact) = payload::compact_settings(text) else { return "unsaved edits" };
+    if compact == assets::CLIENT_APP_SETTINGS {
+        "MAX FPS default"
     } else if payload::settings_custom()
         && fs::read_to_string(payload::settings_file())
-            .map(|saved| payload::normalize_settings(&saved) == text)
+            .ok()
+            .and_then(|saved| payload::compact_settings(&saved).ok())
+            .map(|saved| saved == compact)
             .unwrap_or(false)
     {
-        "custom profile"
+        "your profile"
     } else {
         "unsaved edits"
     }
@@ -862,6 +877,14 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         }
         WM_ERASEBKGND => 1,
         WM_CLOSE => {
+            // Pass the save/reset toast to the main window only when the editor
+            // still matches what was saved: an edit that never reached Save
+            // (for example an imported or replaced text) must not show green.
+            let current = payload::compact_settings(&edit_text(panel.edit)).ok();
+            let saved = payload::compact_settings(&payload::settings_text()).ok();
+            if current.is_none() || current != saved {
+                panel.last_toast = None;
+            }
             DestroyWindow(hwnd);
             0
         }

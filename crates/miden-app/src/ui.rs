@@ -377,6 +377,73 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// Fill a closed path written as "M/L/C/Z" points on a 64-unit grid,
+    /// centered on (cx, cy) and scaled by u. Every subpath adds its own
+    /// figure, so the mark's separate shapes fill as one path.
+    pub(crate) fn fill_svg(&self, d: &str, cx: f32, cy: f32, u: f32, color: u32) {
+        let tx = |v: f32| cx + (v - 32.0) * u;
+        let ty = |v: f32| cy + (v - 32.0) * u;
+        let tok: Vec<&str> = d.split_whitespace().collect();
+        // Small decimal parser: the mark uses exact one-decimal numbers, and
+        // this keeps Rust's full float parser (about 19 KB) out of the exe.
+        let num = |s: &str| -> f32 {
+            let (mut int, mut frac, mut div, mut dot) = (0.0f32, 0.0f32, 1.0f32, false);
+            for b in s.bytes() {
+                match b {
+                    b'.' => dot = true,
+                    b'0'..=b'9' => {
+                        let v = (b - b'0') as f32;
+                        if dot {
+                            div *= 10.0;
+                            frac += v / div;
+                        } else {
+                            int = int * 10.0 + v;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if s.starts_with('-') { -(int + frac) } else { int + frac }
+        };
+        let mut path: *mut c_void = ptr::null_mut();
+        unsafe {
+            (self.gp.create_path)(0, &mut path);
+            let mut i = 0usize;
+            let mut cur = (0.0f32, 0.0f32);
+            while i < tok.len() {
+                let cmd = tok[i];
+                i += 1;
+                let mut take = || {
+                    let v = tok.get(i).map(|s| num(s)).unwrap_or(0.0);
+                    i += 1;
+                    v
+                };
+                match cmd {
+                    "M" => cur = (take(), take()),
+                    "L" => {
+                        let p = (take(), take());
+                        (self.gp.add_line)(path, tx(cur.0), ty(cur.1), tx(p.0), ty(p.1));
+                        cur = p;
+                    }
+                    "C" => {
+                        let (c1, c2, p) = ((take(), take()), (take(), take()), (take(), take()));
+                        (self.gp.add_bezier)(path, tx(cur.0), ty(cur.1), tx(c1.0), ty(c1.1), tx(c2.0), ty(c2.1), tx(p.0), ty(p.1));
+                        cur = p;
+                    }
+                    "Z" => {
+                        (self.gp.close_figure)(path);
+                    }
+                    _ => {}
+                }
+            }
+            let mut brush: *mut c_void = ptr::null_mut();
+            (self.gp.create_solid_fill)(color, &mut brush);
+            (self.gp.fill_path)(self.g, brush, path);
+            (self.gp.delete_brush)(brush);
+            (self.gp.delete_path)(path);
+        }
+    }
+
     pub(crate) fn font(&self, weight: Weight, size_px: f32) -> *mut c_void {
         let family = match weight {
             Weight::Light => self.fonts.light,
@@ -625,7 +692,7 @@ fn pick_cursor(app: &mut App) {
         let previous = payload::saved_cursor();
         payload::save_cursor(&data).map_err(|e| format!("Cursors not changed: {e}"))?;
         match ops::apply_payload(ops::exe_backup_dir().as_deref()) {
-            Ok(_) => Ok("Cursors changed · KeyboardMouse applied and locked."),
+            Ok(_) => Ok("Cursors changed · KeyboardMouse locked in."),
             Err(e) => {
                 // Roblox did not take the PNG: leave the saved state as it was.
                 let _ = payload::restore_cursor(previous.as_deref());
@@ -636,15 +703,15 @@ fn pick_cursor(app: &mut App) {
     finish_cursor(app, result);
 }
 
-/// Shift+click on the pointer icon: drop the saved PNG and go back to the
+/// Shift+click on the reticle icon: drop the saved PNG and go back to the
 /// bundled cursors. No menu; plain click still opens Explorer.
 fn restore_cursors(app: &mut App) {
     let result = (|| -> Result<&'static str, String> {
         let previous = payload::saved_cursor();
         payload::restore_cursor(None).map_err(|e| format!("Cursors not changed: {e}"))?;
         match ops::apply_payload(ops::exe_backup_dir().as_deref()) {
-            Ok(_) if previous.is_some() => Ok("Bundled cursors restored and locked."),
-            Ok(_) => Ok("Bundled cursors already active and locked."),
+            Ok(_) if previous.is_some() => Ok("Bundled cursors restored · locked in."),
+            Ok(_) => Ok("Bundled cursors already locked in."),
             Err(e) => {
                 let _ = payload::restore_cursor(previous.as_deref());
                 Err(format!("Cursors not changed: {e}"))
@@ -660,7 +727,7 @@ fn start_action(app: &mut App, action: Action) {
     }
     app.busy = Some(match action {
         Action::Launch => "Launching Roblox…",
-        Action::Optimize => "Optimizing…",
+        Action::Optimize => "Wiping bloat…",
         Action::Install => "Installing Roblox…",
     });
     show_toast(app, Toast::none());
@@ -778,25 +845,13 @@ fn on_click(app: &mut App, hot: Hot) {
 
 // ---------- Painting ----------
 
-/// Draw the Miden mark: a Greek Mu inside a perfect zero. Pure vector, so it
-/// stays crisp at every DPI and adds no image payload to the binary.
+/// Miden mark: a feather-light aura crescent holding a crystal spark, on a
+/// 64-unit grid. Same path as tools/make-icon.ps1 and docs/logo.svg. Pure
+/// vector, so it stays crisp at every DPI and adds no image payload.
+const MARK_PATH: &str = "M 39.5 4.5 C 23.5 7.5 7.5 21.5 7.5 37.5 C 7.5 50.5 18.5 59.5 32.5 59.5 C 46.5 59.5 56.5 50.5 56.5 37.5 C 56.5 33.5 55.5 29.5 53.5 26.5 C 53.5 37.5 45.5 46.5 33.5 46.5 C 21.5 46.5 13.5 38.5 13.5 29.5 C 13.5 20.5 25.5 10.5 39.5 4.5 Z M 33.5 19.5 C 34.9 26.3 36.6 28 43 29.5 C 36.6 31 34.9 32.7 33.5 39.5 C 32.1 32.7 30.4 31 24 29.5 C 30.4 28 32.1 26.3 33.5 19.5 Z";
+
 fn draw_mark(p: &Painter, cx: f32, cy: f32, size: f32, color: u32) {
-    let u = size / 64.0;
-    // Perfect zero.
-    p.stroke_round(cx - 25.2 * u, cy - 25.2 * u, 50.4 * u, 50.4 * u, 25.2 * u, color, 5.0 * u);
-    // Greek Mu: two stems and two diagonals, flat tops, vertex on the baseline.
-    let (xa, xb, top, bottom, thick) = (19.7f32, 44.3f32, 17.9f32, 46.1f32, 5.6f32);
-    let band = |x1: f32, y1: f32, x2: f32, y2: f32| {
-        let h = thick / 2.0;
-        let x = |v: f32| cx + (v - 32.0) * u;
-        let y = |v: f32| cy + (v - 32.0) * u;
-        let pts = [(x(x1 - h), y(y1)), (x(x1 + h), y(y1)), (x(x2 + h), y(y2)), (x(x2 - h), y(y2))];
-        p.fill_poly(&pts, color);
-    };
-    band(xa, top, xa, bottom);
-    band(xb, top, xb, bottom);
-    band(xa, top, 32.0, bottom);
-    band(xb, top, 32.0, bottom);
+    p.fill_svg(MARK_PATH, cx, cy, size / 64.0, color);
 }
 
 fn draw_window_buttons(p: &Painter, app: &App) {
@@ -849,11 +904,38 @@ fn icon_folder(p: &Painter, cx: f32, cy: f32, color: u32) {
     p.fill_poly(&pts, color);
 }
 
+/// Cursors tool icon: an aim reticle with the Miden crystal spark inside, so
+/// it reads as "lock in your aim" instead of a plain mouse pointer.
 fn icon_cursor(p: &Painter, cx: f32, cy: f32, color: u32) {
     let s = p.scale;
+    let w = 1.2 * s + 0.1;
+    let ring = 5.0 * s;
+    p.stroke_round(cx - ring, cy - ring, ring * 2.0, ring * 2.0, ring, color, w);
+    for (dx, dy) in [(0.0f32, -1.0f32), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)] {
+        p.line(cx + dx * 6.4 * s, cy + dy * 6.4 * s, cx + dx * 8.4 * s, cy + dy * 8.4 * s, color, w);
+    }
+    // Crystal spark: four points with concave sides pulled toward the center.
     let at = |x: f32, y: f32| (cx + x * s, cy + y * s);
-    let pts = [at(-3.6, -6.2), at(-3.6, 5.0), at(-0.5, 2.2), at(1.7, 6.7), at(3.7, 5.8), at(1.5, 1.4), at(5.2, 1.0)];
-    p.fill_poly(&pts, color);
+    let (top, right, bottom, left) = (at(0.0, -3.4), at(3.4, 0.0), at(0.0, 3.4), at(-3.4, 0.0));
+    let segs = [
+        (top, at(0.5, -1.0), at(1.0, -0.5), right),
+        (right, at(1.0, 0.5), at(0.5, 1.0), bottom),
+        (bottom, at(-0.5, 1.0), at(-1.0, 0.5), left),
+        (left, at(-1.0, -0.5), at(-0.5, -1.0), top),
+    ];
+    unsafe {
+        let mut path: *mut c_void = ptr::null_mut();
+        (p.gp.create_path)(0, &mut path);
+        for (a, c1, c2, e) in segs {
+            (p.gp.add_bezier)(path, a.0, a.1, c1.0, c1.1, c2.0, c2.1, e.0, e.1);
+        }
+        (p.gp.close_figure)(path);
+        let mut brush: *mut c_void = ptr::null_mut();
+        (p.gp.create_solid_fill)(color, &mut brush);
+        (p.gp.fill_path)(p.g, brush, path);
+        (p.gp.delete_brush)(brush);
+        (p.gp.delete_path)(path);
+    }
 }
 
 fn icon_sliders(p: &Painter, cx: f32, cy: f32, color: u32, back: u32) {

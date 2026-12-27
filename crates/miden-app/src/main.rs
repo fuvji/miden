@@ -77,7 +77,7 @@ impl Info {
         if !self.found {
             "Roblox not installed"
         } else if self.optimized {
-            "Roblox ready"
+            "MAX FPS unlocked"
         } else {
             "Roblox needs optimize"
         }
@@ -87,7 +87,7 @@ impl Info {
         if !self.found {
             "NO ROBLOX"
         } else if self.optimized {
-            "OPTIMIZED"
+            "MAXED OUT"
         } else {
             "NEEDS OPTIMIZE"
         }
@@ -232,6 +232,9 @@ fn cmd_uri(uri: &str) {
 fn run_session(backup: Option<&std::path::Path>) {
     console::line("Miden is staying in the background: boost on focus, idle in the background, clean up when Roblox exits.");
     let session = miden_core::session::watch(backup, true);
+    if session.pointer_off {
+        console::line("Mouse acceleration was off while Roblox ran · restored");
+    }
     if session.cleanup_items > 0 || !session.cleanup_steps.is_empty() {
         for step in &session.cleanup_steps {
             console::line(&format!("  + {step}"));

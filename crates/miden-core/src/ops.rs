@@ -313,10 +313,10 @@ mod tests {
 /// Human summary of a finished optimize pass.
 pub fn outcome_line(report: &Report, status: &Status) -> String {
     if report.changed && report.removed_items > 0 {
-        format!("Removed {} of bloat · {} folders locked", human_bytes(report.removed_bytes), report.locked.max(status.locked))
+        format!("{} bloat wiped · {} folders locked", human_bytes(report.removed_bytes), report.locked.max(status.locked))
     } else if report.changed {
-        format!("Optimized · {} folders locked", report.locked.max(status.locked))
+        format!("Maxed out · {} folders locked", report.locked.max(status.locked))
     } else {
-        format!("Already optimized · {} folders locked", status.locked)
+        format!("Already maxed · {} folders locked", status.locked)
     }
 }

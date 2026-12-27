@@ -1,7 +1,7 @@
-# Draws the Miden mark: the Greek letter Mu inside a perfect zero.
-# Miden comes from the Greek μηδέν ("nothing, zero"), the word in the Delphic
-# maxim ΜΗΔΕΝ ΑΓΑΝ carved on the Temple of Apollo. One geometric monogram,
-# monochrome so it stays crisp from 16 px to the social card.
+# Draws the Miden mark: a feather-light aura crescent holding a crystal spark.
+# Miden comes from the Greek μηδέν ("nothing, zero"): the empty arc holds the
+# spark. Monochrome vector on a 64 grid, so it stays crisp from 16 px to the
+# social card. A bolder cut (Bold) keeps the crescent full at 24 px and below.
 # Geometry is shared with draw_mark in crates/miden-app/src/ui.rs,
 # docs/logo.svg and docs/favicon.svg: keep the four in sync.
 # Writes:
@@ -15,6 +15,43 @@
 
 Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = "Stop"
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+public static class MidenMark {
+  public const string Normal = "M 39.5 4.5 C 23.5 7.5 7.5 21.5 7.5 37.5 C 7.5 50.5 18.5 59.5 32.5 59.5 C 46.5 59.5 56.5 50.5 56.5 37.5 C 56.5 33.5 55.5 29.5 53.5 26.5 C 53.5 37.5 45.5 46.5 33.5 46.5 C 21.5 46.5 13.5 38.5 13.5 29.5 C 13.5 20.5 25.5 10.5 39.5 4.5 Z M 33.5 19.5 C 34.9 26.3 36.6 28 43 29.5 C 36.6 31 34.9 32.7 33.5 39.5 C 32.1 32.7 30.4 31 24 29.5 C 30.4 28 32.1 26.3 33.5 19.5 Z";
+  public const string Bold = "M 36.5 5 C 20.5 9 8.5 22 8.5 37 C 8.5 50 19.5 59 32.5 59 C 46.5 59 55.5 50 55.5 37 C 55.5 33 53.5 28 50.5 24 C 49.5 35 42.5 43 31.5 43 C 21.5 43 15.5 36 15.5 29 C 15.5 20 25.5 11 36.5 5 Z M 32.5 19 C 33.9 25.6 35.5 27.2 41.5 28.5 C 35.5 29.8 33.9 31.4 32.5 38 C 31.1 31.4 29.5 29.8 23.5 28.5 C 29.5 27.2 31.1 25.6 32.5 19 Z";
+  static float F(string s) { return float.Parse(s, CultureInfo.InvariantCulture); }
+  public static GraphicsPath Parse(string d) {
+    var path = new GraphicsPath(FillMode.Alternate);
+    var tok = d.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+    int i = 0; float x = 0, y = 0;
+    while (i < tok.Length) {
+      string c = tok[i++];
+      if (c == "M") { x = F(tok[i++]); y = F(tok[i++]); }
+      else if (c == "L") { float nx = F(tok[i++]), ny = F(tok[i++]); path.AddLine(x, y, nx, ny); x = nx; y = ny; }
+      else if (c == "C") {
+        float x1 = F(tok[i++]), y1 = F(tok[i++]), x2 = F(tok[i++]), y2 = F(tok[i++]), nx = F(tok[i++]), ny = F(tok[i++]);
+        path.AddBezier(x, y, x1, y1, x2, y2, nx, ny); x = nx; y = ny;
+      }
+      else if (c == "Z") { path.CloseFigure(); }
+      else { throw new Exception("bad path token " + c); }
+    }
+    return path;
+  }
+  public static void Draw(Graphics g, string d, float u, float ox, float oy, Color col) {
+    using (var p = Parse(d)) {
+      using (var m = new Matrix()) {
+        m.Translate(ox, oy); m.Scale(u, u);
+        p.Transform(m);
+        using (var b = new SolidBrush(col)) g.FillPath(b, p);
+      }
+    }
+  }
+}
+"@
 
 $root = Split-Path -Parent $PSScriptRoot
 
@@ -24,43 +61,11 @@ function New-MarkBitmap([int]$size, [bool]$darkMode = $false) {
   $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
   $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
   $g.Clear([System.Drawing.Color]::Transparent)
-  $u = [single]($size / 64.0)
-
   $ink = if ($darkMode) { 17 } else { 243 }
   $color = [System.Drawing.Color]::FromArgb(255, $ink, $ink, $ink)
-
-  # Optical sizing: tiny icons get a touch more weight so ring and Mu stay crisp.
-  if ($size -le 24) {
-    $ringR = 24.9; $ringW = 5.9
-    $xa = 19.9; $xb = 44.1; $top = 18.1; $bottom = 45.9; $thick = 6.3
-  } else {
-    $ringR = 25.2; $ringW = 5.0
-    $xa = 19.7; $xb = 44.3; $top = 17.9; $bottom = 46.1; $thick = 5.6
-  }
-  $cx = 32.0
-
-  # Perfect zero: a ring with the same weight as the letter.
-  $pen = New-Object System.Drawing.Pen($color, ([single]($ringW * $u)))
-  $g.DrawEllipse($pen, [single](($cx - $ringR) * $u), [single](($cx - $ringR) * $u), [single](2 * $ringR * $u), [single](2 * $ringR * $u))
-  $pen.Dispose()
-
-  # Greek Mu: two stems and two diagonals. Flat tops, vertex on the baseline.
-  $brush = New-Object System.Drawing.SolidBrush($color)
-  function Fill-Band([single]$x1, [single]$y1, [single]$x2, [single]$y2) {
-    $half = [single]($thick / 2.0)
-    $pts = [System.Drawing.PointF[]]@(
-      (New-Object System.Drawing.PointF([single](($x1 - $half) * $u), [single]($y1 * $u))),
-      (New-Object System.Drawing.PointF([single](($x1 + $half) * $u), [single]($y1 * $u))),
-      (New-Object System.Drawing.PointF([single](($x2 + $half) * $u), [single]($y2 * $u))),
-      (New-Object System.Drawing.PointF([single](($x2 - $half) * $u), [single]($y2 * $u)))
-    )
-    $g.FillPolygon($brush, $pts)
-  }
-  Fill-Band $xa $top $xa $bottom
-  Fill-Band $xb $top $xb $bottom
-  Fill-Band $xa $top $cx $bottom
-  Fill-Band $xb $top $cx $bottom
-  $brush.Dispose()
+  # Optical sizing: tiny icons use the bolder crescent so the tail stays full.
+  $d = if ($size -le 24) { [MidenMark]::Bold } else { [MidenMark]::Normal }
+  [MidenMark]::Draw($g, $d, [single]($size / 64.0), [single]0, [single]0, $color)
   $g.Dispose()
   return $bmp
 }
@@ -147,20 +152,20 @@ $cg.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
 $cg.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
 $cg.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
 $cg.Clear([System.Drawing.Color]::Black)
-$mark = New-MarkBitmap 512
+$mark = New-MarkBitmap 184
 $cg.DrawImage($mark, 96, 223, 184, 184)
 $mark.Dispose()
 $fmt = New-Object System.Drawing.StringFormat
 $fmt.Alignment = [System.Drawing.StringAlignment]::Near
 $fmt.LineAlignment = [System.Drawing.StringAlignment]::Center
 $lightFont = New-Object System.Drawing.Font("Segoe UI Light", [single]88, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-$midFont = New-Object System.Drawing.Font("Segoe UI Light", [single]30, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+$midFont = New-Object System.Drawing.Font("Segoe UI Light", [single]32, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $smallFont = New-Object System.Drawing.Font("Consolas", [single]20, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $ink = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 245, 245, 245))
-$mutedBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 163, 163, 163))
+$mutedBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 170, 170, 170))
 $faintBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 110, 110, 110))
-$cg.DrawString("Miden", $lightFont, $ink, (New-Object System.Drawing.RectangleF(316, 218, 800, 100)), $fmt)
-$cg.DrawString("Roblox, stripped to the metal.", $midFont, $mutedBrush, (New-Object System.Drawing.RectangleF(320, 318, 820, 46)), $fmt)
+$cg.DrawString("Miden", $lightFont, $ink, (New-Object System.Drawing.RectangleF(316, 214, 800, 100)), $fmt)
+$cg.DrawString("MAX FPS. ZERO BLOAT. LOCKED IN.", $midFont, $mutedBrush, (New-Object System.Drawing.RectangleF(320, 314, 840, 46)), $fmt)
 $cg.DrawString("fuvji.github.io/miden  /  by @epufk", $smallFont, $faintBrush, (New-Object System.Drawing.RectangleF(322, 378, 760, 34)), $fmt)
 $cg.Dispose()
 Save-Png $card (Join-Path $root "docs\og.png")

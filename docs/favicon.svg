@@ -1,12 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <style>
-    .ring { fill: none; stroke: #f3f3f3; stroke-width: 5; }
-    .mu { fill: #f3f3f3; }
+    .mark { fill: #f3f3f3; }
     @media (prefers-color-scheme: light) {
-      .ring { stroke: #111111; }
-      .mu { fill: #111111; }
+      .mark { fill: #111111; }
     }
   </style>
-  <circle class="ring" cx="32" cy="32" r="25.2" />
-  <path class="mu" d="M16.9 17.9h5.6v28.2h-5.6zM41.5 17.9h5.6v28.2h-5.6zM16.9 17.9h5.6l12.3 28.2h-5.6zM41.5 17.9h5.6l-12.3 28.2h-5.6z" />
+  <path class="mark" d="M 36.5 5 C 20.5 9 8.5 22 8.5 37 C 8.5 50 19.5 59 32.5 59 C 46.5 59 55.5 50 55.5 37 C 55.5 33 53.5 28 50.5 24 C 49.5 35 42.5 43 31.5 43 C 21.5 43 15.5 36 15.5 29 C 15.5 20 25.5 11 36.5 5 Z M 32.5 19 C 33.9 25.6 35.5 27.2 41.5 28.5 C 35.5 29.8 33.9 31.4 32.5 38 C 31.1 31.4 29.5 29.8 23.5 28.5 C 29.5 27.2 31.1 25.6 32.5 19 Z" />
 </svg>

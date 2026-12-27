@@ -2,9 +2,10 @@
 //! runs. Focused Roblox gets Above Normal priority with power throttling off.
 //! When Roblox is in the background or minimized it drops to Idle priority and
 //! Efficiency Mode (power throttling on) at once, which keeps its network
-//! threads connected while the CPU and GPU go quiet. When the last Roblox
-//! player process exits, Miden erases Roblox's logs, caches and traces and
-//! ends itself.
+//! threads connected while the CPU and GPU go quiet. Mouse acceleration is
+//! turned off for the session (in memory only) and restored on exit. When the
+//! last Roblox player process exits, Miden erases Roblox's logs, caches and
+//! traces and ends itself.
 
 #![cfg(windows)]
 
@@ -33,6 +34,8 @@ const WAIT_OBJECT_0: u32 = 0;
 const WAIT_TIMEOUT: u32 = 0x0000_0102;
 /// Safety-net wakeup: focus changes and process exits wake the loop at once.
 const SAFETY_WAKE_MS: u32 = 4_000;
+const SPI_GETMOUSE: u32 = 0x0003;
+const SPI_SETMOUSE: u32 = 0x0004;
 
 #[repr(C)]
 struct Msg {
@@ -53,6 +56,7 @@ extern "system" {
     fn MsgWaitForMultipleObjectsEx(nCount: u32, pHandles: *const Handle, dwMilliseconds: u32, dwWakeMask: u32, dwFlags: u32) -> u32;
     fn PeekMessageW(lpMsg: *mut Msg, hWnd: Hwnd, wMsgFilterMin: u32, wMsgFilterMax: u32, wRemoveMsg: u32) -> i32;
     fn GetForegroundWindow() -> Hwnd;
+    fn SystemParametersInfoW(uiAction: u32, uiParam: u32, pvParam: *mut c_void, fWinIni: u32) -> i32;
 }
 
 static FOREGROUND_CHANGED: AtomicBool = AtomicBool::new(false);
@@ -68,6 +72,39 @@ pub struct SessionReport {
     pub cleanup_steps: Vec<String>,
     pub cleanup_bytes: u64,
     pub cleanup_items: u64,
+    /// True when Windows mouse acceleration was on and was turned off for the
+    /// session (then restored on exit).
+    pub pointer_off: bool,
+}
+
+/// Mouse acceleration off for the play session: saves the current thresholds
+/// and sets them to zero in memory only (no registry write, so nothing sticks
+/// even if Miden is killed), then puts the old values back on drop.
+struct RawPointer([i32; 3]);
+
+impl RawPointer {
+    fn off() -> Option<Self> {
+        let mut current = [0i32; 3];
+        if unsafe { SystemParametersInfoW(SPI_GETMOUSE, 0, current.as_mut_ptr().cast(), 0) } == 0 {
+            return None;
+        }
+        if current == [0, 0, 0] {
+            return None;
+        }
+        let off = [0i32; 3];
+        if unsafe { SystemParametersInfoW(SPI_SETMOUSE, 0, off.as_ptr() as *mut c_void, 0) } == 0 {
+            return None;
+        }
+        Some(Self(current))
+    }
+}
+
+impl Drop for RawPointer {
+    fn drop(&mut self) {
+        unsafe {
+            SystemParametersInfoW(SPI_SETMOUSE, 0, self.0.as_mut_ptr().cast(), 0);
+        }
+    }
 }
 
 /// Miden itself stays at the bottom of the scheduler while it watches: Idle
@@ -177,6 +214,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
         )
     };
 
+    let pointer = RawPointer::off();
     self_low_footprint(true);
     let mut tracked: Vec<Tracked> = Vec::new();
     let mut active = true;
@@ -273,9 +311,12 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
         }
     }
 
-    // The game is gone: erase every trace it left, verify the install one
-    // last time (full pass only), then return so the caller can exit.
+    // The game is gone: put the pointer settings back, erase every trace it
+    // left, verify the install one last time (full pass only), then return so
+    // the caller can exit.
+    let pointer_off = pointer.is_some();
+    drop(pointer);
     self_low_footprint(false);
     let report = crate::ops::after_play(backup, full_cleanup);
-    SessionReport { cleanup_steps: report.steps, cleanup_bytes: report.removed_bytes, cleanup_items: report.removed_items }
+    SessionReport { cleanup_steps: report.steps, cleanup_bytes: report.removed_bytes, cleanup_items: report.removed_items, pointer_off }
 }

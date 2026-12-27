@@ -1,48 +1,52 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo.png" />
-    <img src="assets/logo-dark.png" width="80" alt="Miden logo: the Greek letter Mu inside a perfect zero" />
+    <img src="assets/logo-dark.png" width="80" alt="Miden logo: a feather-light aura crescent holding a crystal spark" />
   </picture>
 </p>
 
 <h1 align="center">Miden</h1>
 
 <p align="center">
-  <strong>An optimized Roblox launcher, not a bootstrapper.</strong>
+  <strong>Max FPS. Zero bloat. Locked in.</strong><br />
+  The optimized Roblox launcher, not a bootstrapper.
 </p>
 
 <p align="center">
-  <a href="https://github.com/fuvji/Miden/releases/latest"><img src="https://img.shields.io/github/v/release/fuvji/Miden?style=flat-square&labelColor=000000&color=1f1f1f" alt="Latest release" /></a>
   <a href="https://fuvji.github.io/miden"><img src="https://img.shields.io/badge/website-fuvji.github.io%2Fmiden-1f1f1f?style=flat-square&labelColor=000000" alt="Website" /></a>
+  <a href="https://github.com/fuvji/Miden/releases/latest"><img src="https://img.shields.io/github/v/release/fuvji/Miden?style=flat-square&labelColor=000000&color=1f1f1f" alt="Latest release" /></a>
   <a href="https://github.com/fuvji/Miden/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/fuvji/Miden/release.yml?style=flat-square&labelColor=000000&color=1f1f1f" alt="Release build" /></a>
   <img src="https://img.shields.io/badge/size-about%20500%20KB-1f1f1f?style=flat-square&labelColor=000000" alt="About 500 KB" />
   <img src="https://img.shields.io/badge/telemetry-zero-1f1f1f?style=flat-square&labelColor=000000" alt="Zero telemetry" />
 </p>
 
 <p align="center">
-  <img src="docs/app.png" width="336" height="238" alt="The Miden window: the Mu-in-zero mark, a status card with Roblox ready, 0 B bloat left, 6/6 folders locked and Above normal priority, a Launch Roblox button, a Roblox folder button, GitHub and Website links, and Settings and Cursors tool icons" />
+  <img src="docs/app.png" width="336" height="238" alt="The Miden window: the aura crescent and crystal spark mark, a status card with MAX FPS unlocked, 0 B bloat left, 6/6 folders locked and Above normal priority, a Launch Roblox button, a Roblox folder button, GitHub and Website links, and Settings (sliders) and Cursors (aim reticle) tool icons" />
 </p>
 
 <p align="center"><sub>Made by <a href="https://github.com/epufk">@epufk</a></sub></p>
 
-Miden strips Roblox to the metal, keeps one shader set per OS, locks every folder it touches, and installs the tuned
-`ClientSettings` and custom `Cursors`. While you play it stays hidden in the background at 0% idle CPU: a focused
-Roblox runs at Above Normal priority with power throttling off, an unfocused or minimized Roblox drops to Idle
-priority with Efficiency Mode so the game stays connected without burning CPU or GPU. When you leave Roblox, Miden
-erases every log, cache and trace it left, verifies the install once more and exits.
+Miden strips Roblox to the metal, keeps one shader set per OS, locks every folder it touches, and installs the
+18-flag **MAX FPS** `ClientSettings` and custom `Cursors`. While you play it stays hidden in the background at 0%
+idle CPU: Roblox gets Above Normal priority with power throttling off when focused, drops to Idle priority with
+Efficiency Mode when unfocused or minimized, and Windows mouse acceleration is turned off for the whole session
+(restored on exit). When you leave Roblox, Miden erases every log, cache and trace it left, verifies the install once
+more and exits.
 
 [Website](https://fuvji.github.io/miden) · [Releases](https://github.com/fuvji/Miden/releases) · MIT licensed
 
 - about 500 KB native Windows app, no runtime, no dependencies, zero telemetry
 - installed for this user only, in `%LOCALAPPDATA%\Programs\Miden`: other accounts on the PC cannot see or open it
 - Windows, macOS and Linux from one Rust core
+- **MAX FPS ClientSettings default**: all 18 flags on Roblox's official FastFlag allowlist, each set to its fastest value, saved as one compact minified line
+- ClientSettings editor in the window: live JSON check, save, import, export and reset; every save, import and export auto-minifies (spaces and line breaks are useless to Roblox, so they are stripped automatically)
+- reticle icon opens Explorer: pick one `cursor.png` and it replaces the four `Cursors/KeyboardMouse` files at once, with a temporary green success or red failure status
+- mouse acceleration off while Roblox runs (session only, never written to your settings; Roblox reads raw mouse input, so this keeps the Windows pointer and menus 1:1), restored when it exits
 - resident while Roblox runs: hidden window, trimmed working set, Idle priority, Efficiency Mode and lowest memory priority (0% idle usage)
 - focused Roblox: Above Normal priority, power throttling off; unfocused or minimized: Idle priority and Efficiency Mode at once, no disconnect
 - after the last Roblox process exits: logs, caches, traces and trackers erased, install re-verified, then Miden exits
-- ClientSettings editor in the window: live JSON check, save, import, export and reset, with green success and red failure status
-- Cursors icon opens Explorer: pick one `cursor.png` and it replaces the four `Cursors/KeyboardMouse` files at once, with a temporary green success or red failure status
 - always optimizes the newest Roblox version it finds, and installs Roblox Player with the official installer when it is missing
-- the Miden mark everywhere: a Greek Mu inside the perfect zero (μηδέν means nothing), in the window, icon, site, README and social card
+- the Miden mark everywhere: a feather-light aura crescent holding a crystal spark, in the window, icon, site, README and social card
 
 ## What Miden does to Roblox
 
@@ -77,25 +81,37 @@ engine loads them at runtime: `ExtraContent/places/*` (`Mobile.rbxl` hosts the i
 
 **Install**
 
-- the tuned default `ClientAppSettings.json` (16 flags, every one on Roblox's official FastFlag allowlist, so the
-  client honors all of them), or your saved custom profile from
+- the **MAX FPS** default `ClientAppSettings.json` (all 18 flags on Roblox's official FastFlag allowlist, so the
+  client honors every one of them; one compact line, 706 bytes), or your saved custom profile from
   `%LOCALAPPDATA%\Programs\Miden\ClientAppSettings.json`
 - the bundled `Cursors/` files; a picked `cursor.png` (saved in `%LOCALAPPDATA%\Programs\Miden\cursors\`) is copied
   into the four `Cursors/KeyboardMouse` slots: `ArrowCursor`, `ArrowCursorDecalDrag`, `ArrowFarCursor`, `IBeamCursor`
 
-**Tuned ClientSettings** (default profile)
+**MAX FPS ClientSettings** (default profile, all 18 allowlisted flags)
 
-- `FFlagDebugGraphicsPreferD3D11` = True: D3D11 renderer on Windows
-- `DFIntDebugFRMQualityLevelOverride` = 1: lowest graphics quality level
-- `DFIntTextureQualityOverride` = 0 with `DFFlagTextureQualityOverrideEnabled` = True: lowest texture quality
-- `FIntDebugForceMSAASamples` = 1: MSAA off
-- `DFFlagDisableDPIScale` = True: UI drawn at 1:1, no DPI scaling work
-- `DFFlagDebugPauseVoxelizer` = True: no voxel lighting updates
-- `FIntFRMMinGrassDistance` = 0, `FIntFRMMaxGrassDistance` = 0, `FIntGrassMovementReducedMotionFactor` = 0: no grass, no sway
-- `DFIntCSGLevelOfDetailSwitchingDistance` = 1, `...L12` = 0, `...L23` = 0, `...L34` = 0: CSG parts drop to their lowest detail close by
-- `FFlagDebugSkyGray` = True: flat gray sky instead of the gradient sky (visible in games that use the default sky)
-- `FFlagHandleAltEnterFullscreenManually` = False: Windows handles Alt+Enter fullscreen
-- flags outside Roblox's allowlist are ignored by the client, so the default profile does not carry any
+| Flag | Value | Effect |
+| --- | --- | --- |
+| `FFlagDebugGraphicsPreferD3D11` | `True` | D3D11 renderer on Windows |
+| `FFlagDebugGraphicsPreferVulkan` | `False` | no Vulkan override |
+| `FFlagDebugGraphicsPreferOpenGL` | `False` | no OpenGL override |
+| `DFIntDebugFRMQualityLevelOverride` | `1` | lowest graphics quality level |
+| `DFIntTextureQualityOverride` | `0` | lowest texture quality |
+| `DFFlagTextureQualityOverrideEnabled` | `True` | turns the texture override on |
+| `FIntDebugForceMSAASamples` | `1` | MSAA off |
+| `FFlagDebugSkyGray` | `True` | flat gray sky instead of the gradient sky (no skybox work in games that use the default sky) |
+| `DFFlagDebugPauseVoxelizer` | `True` | no voxel lighting updates |
+| `FIntFRMMinGrassDistance` | `0` | no grass |
+| `FIntFRMMaxGrassDistance` | `0` | no grass |
+| `FIntGrassMovementReducedMotionFactor` | `0` | no grass sway |
+| `DFIntCSGLevelOfDetailSwitchingDistance` | `1` | CSG parts drop to their lowest detail close by |
+| `DFIntCSGLevelOfDetailSwitchingDistanceL12` | `0` | same, detail step 1 to 2 |
+| `DFIntCSGLevelOfDetailSwitchingDistanceL23` | `0` | same, detail step 2 to 3 |
+| `DFIntCSGLevelOfDetailSwitchingDistanceL34` | `0` | same, detail step 3 to 4 |
+| `DFFlagDisableDPIScale` | `True` | UI drawn at 1:1, no DPI scaling work |
+| `FFlagHandleAltEnterFullscreenManually` | `False` | Windows handles Alt+Enter fullscreen |
+
+Flags outside Roblox's allowlist are ignored by the client, so the default carries none. The file is a single line
+without spaces or line breaks; Roblox's JSON parser does not need them.
 
 **Lock** (so Roblox updates cannot put the bloat back)
 
@@ -112,37 +128,38 @@ engine loads them at runtime: `ExtraContent/places/*` (`Mobile.rbxl` hosts the i
 **Launch and stay resident** (Windows app and CLI)
 
 - starts `RobloxPlayerBeta.exe` directly (`-app` for the app home, or the game link when it comes from the browser), using the desktop shell token when Miden runs elevated so the locks stay effective
+- turns Windows mouse acceleration off for the session in memory only (no registry write): pointer thresholds are zeroed while Roblox runs and put back the moment it exits
 - the window hides and trims its working set; Miden drops itself to Idle priority, Efficiency Mode and the lowest memory priority
 - a foreground hook and process handles wake Miden at once; a 4-second safety check only confirms Roblox is still running, with 0% idle CPU:
   - Roblox focused: all `RobloxPlayerBeta.exe` processes get Above Normal priority and power throttling off
   - Roblox unfocused or minimized: they drop to Idle priority and Efficiency Mode (power throttling on); the network threads keep running, so the game stays connected
   - Roblox focused again: boost returns at once
-- when the last Roblox player process exits: Miden erases the session junk, runs one last optimize and verify pass, then exits
+- when the last Roblox player process exits: Miden restores the pointer settings, erases the session junk, runs one last optimize and verify pass, then exits
 
 **ClientSettings editor** (sliders icon in the window)
 
-- compact JSON editor on a dark monospace field; it checks the JSON as you type and shows the key count and whether the text is the tuned default, your saved custom profile or unsaved edits
-- Save validates the JSON (`{ ... }` object, strings, escapes, nesting), writes your profile, applies it to Roblox at once and re-locks it
-- Import and Export through the native Windows file dialog (`.json`)
-- Reset restores the tuned default at once, applies it and re-locks it
+- compact JSON editor on a dark monospace field; it checks the JSON as you type and shows the key count and whether the text is the MAX FPS default, your saved profile or unsaved edits
+- Save validates the JSON (`{ ... }` object, strings, escapes, nesting), minifies it to one line, writes your profile, applies it to Roblox at once and re-locks it; the editor then shows the minified text
+- Import and Export through the native Windows file dialog (`.json`); both minify valid JSON automatically
+- Reset restores the 18-flag MAX FPS default at once, applies it and re-locks it
 - status lines use color: green when an action succeeds, red when it fails
 - after the panel closes, the window shows a green confirmation for a save or reset
 - a small white dot on the icon marks a saved custom profile
 - Ctrl+S saves, Esc closes
 
-**Cursors** (pointer icon in the window)
+**Cursors** (reticle icon in the window)
 
-- no menu: the icon opens Explorer with a PNG picker for `cursor.png`
+- no menu: the aim-reticle icon opens Explorer with a PNG picker for `cursor.png`
 - the picked PNG replaces the four `Cursors/KeyboardMouse` files (`ArrowCursor`, `ArrowCursorDecalDrag`, `ArrowFarCursor`, `IBeamCursor`) and nothing else; every other cursor keeps its bundled file
 - Miden checks the PNG is complete (signature, chunk checksums, sane size), saves it for this user, applies it to Roblox at once and re-locks the folder; if Roblox cannot take it, the save is rolled back
 - a temporary green status under the Launch button confirms the change and clears itself after 6 seconds; a temporary red status reports why it failed (not a valid PNG, larger than 2 MB or over 2048 px, Roblox missing or updating)
-- Shift+click the pointer icon to restore the bundled cursors at once (green or red status, no menu); without the app, delete `%LOCALAPPDATA%\Programs\Miden\cursors\KeyboardMouse.png` and run `Miden.exe --optimize`
+- Shift+click the reticle icon to restore the bundled cursors at once (green or red status, no menu); without the app, delete `%LOCALAPPDATA%\Programs\Miden\cursors\KeyboardMouse.png` and run `Miden.exe --optimize`
 - a white dot on the icon marks a saved custom cursor
 
 **Install or reinstall Roblox** (Windows)
 
 - when no Roblox Player install is found at `Miden.exe --install`, when the window opens, or on launch / a browser Roblox link, Miden downloads `RobloxPlayerInstaller.exe` from `setup.rbxcdn.com` with WinHTTP and runs it with the official silent flags (plain run as a fallback)
-- the new build is then optimized and locked like any other; a blank Roblox window opened by the installer is closed before Miden starts the game itself
+- the new build is then maxed out and locked like any other; a blank Roblox window opened by the installer is closed before Miden starts the game itself
 - remove Roblox Player at any time: the next launch or window open reinstalls, optimizes and locks it again
 
 **Keep it that way** (Windows)
@@ -199,15 +216,15 @@ This installs the `miden` CLI to `~/.local/bin`. Or download a tarball from
 
 ## Use
 
-Windows app: a compact 336×238 black window with the Miden mark (a Greek Mu inside a perfect zero), the status card (**Bloat left**, **Folders
+Windows app: a compact 336×238 black window with the Miden mark (an aura crescent holding a crystal spark), the status card (**Bloat left**, **Folders
 locked** out of 6, **Priority**), **Launch Roblox**, a **Roblox folder** icon button, GitHub / Website links, and
-**Settings** (sliders) and **Cursors** (pointer) tool icons. There is no Uninstall button: **Uninstall Miden** lives in
+**Settings** (sliders) and **Cursors** (aim reticle) tool icons. There is no Uninstall button: **Uninstall Miden** lives in
 the Start Menu and Apps & Features. Opening the app runs any pending optimization by itself and installs Roblox Player
-when it is missing.
+when it is missing. When the install is maxed, the card reads **MAX FPS unlocked** with the **MAXED OUT** badge.
 
 Press **Launch Roblox** (or Install Roblox): Miden launches the game, hides its window and stays resident until you
 quit Roblox. While Roblox runs, the game gets **Above normal** when focused and drops to Idle with Efficiency Mode in
-the background; when Roblox quits, Miden cleans up and exits. The **Priority** stat shows the focused-play profile. `Miden.exe --launch` does the same in the console, and
+the background; when Roblox quits, Miden restores your pointer settings, cleans up and exits. The **Priority** stat shows the focused-play profile. `Miden.exe --launch` does the same in the console, and
 `MidenLaunch.exe` does the same for browser links.
 
 `Miden.exe --optimize` strips and locks the newest build. `Miden.exe --restore` unlocks the folders when you want an
@@ -245,7 +262,7 @@ Run **Uninstall Miden** from the Start Menu, Apps & Features, or `Uninstall Mide
 6. deletes your shortcuts, the Apps & Features entry and Miden's registry keys (plus any leftover all-users entries)
 7. deletes `%LOCALAPPDATA%\Programs\Miden`, including itself
 
-Roblox Player itself stays installed.
+Roblox Player itself stays installed. Miden never writes mouse settings to disk, so there is nothing to put back there.
 
 On Linux and macOS, delete the `miden` binary and run `miden restore` first so Roblox can update again.
 
@@ -260,7 +277,7 @@ cargo build --release
 
 Outputs:
 
-- `target/release/Miden.exe` — Windows app (icon and manifest are embedded at build time; 489 KiB in v1.5.1 (500,736 bytes))
+- `target/release/Miden.exe` — Windows app (icon and manifest are embedded at build time; 494 KiB in v1.5.2 (505,856 bytes))
 - `target/release/MidenLaunch.exe` — browser link helper for Windows
 - `target/release/uninstall-miden.exe` — uninstaller
 - `target/release/miden-cli` — CLI for Linux and macOS
@@ -270,7 +287,7 @@ Cross checks: `cargo check --workspace --target x86_64-unknown-linux-gnu` and `-
 
 ### Make it yours
 
-- `ClientSettings/ClientAppSettings.json` — tuned default profile, embedded into Miden
+- `ClientSettings/ClientAppSettings.json` — MAX FPS default profile (18 allowlisted flags, minified), embedded into Miden
 - `Cursors/` — bundled cursors, embedded into Miden
 - `tools/make-icon.ps1` — regenerates `assets/logo.png`, `assets/logo-dark.png`, `assets/miden.ico`, the site favicons and `docs/og.png`
 
@@ -294,6 +311,7 @@ COPYRIGHT.txt         copyright, MIT license and credit (Made by @epufk)
 ## Notes
 
 - Roblox updates arrive as new `version-*` folders. Miden picks the newest one, optimizes it and deletes the older folders on the next launch, window open or Miden Keep check. There is no Unlock button: run `Miden.exe --restore` (or `miden restore`) when you want an in-place update, and the next launch or keep check locks the new build again.
-- The logo is a Greek Mu inside a perfect zero: Miden comes from Greek μηδέν ("nothing, zero"), the word in the Delphic maxim ΜΗΔΕΝ ΑΓΑΝ carved on the Temple of Apollo at Delphi. `tools/make-icon.ps1` redraws every PNG and the app tile icon, and `docs/logo.svg` / `docs/favicon.svg` hold the vector versions.
+- The logo is a feather-light aura crescent holding a crystal spark: the empty arc (μηδέν is Greek for nothing) around the spark. The window draws it as vectors, and the same path lives in `tools/make-icon.ps1`, `docs/logo.svg` and `docs/favicon.svg`. `tools/make-icon.ps1` redraws every PNG and the app tile icon.
+- The Cursors tool icon is an aim reticle with the same crystal spark in the middle, so it reads as "lock in your aim" instead of a mouse pointer.
 - `RobloxCrashHandler.exe` stays in the version folder: Roblox needs it to start.
 - Made by [@epufk](https://github.com/epufk). Not affiliated with Roblox Corporation.
