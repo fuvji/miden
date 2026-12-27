@@ -161,7 +161,8 @@ fn sync_tracked(tracked: &mut Vec<Tracked>, pids: &[u32], active: bool) {
 
 /// Stay resident until every Roblox player process exits, then clean up.
 /// `backup` is the cursor backup folder; `full_cleanup` runs the full
-/// optimize pass after the cleanup (needs administrator rights).
+/// optimize pass after the cleanup (needs administrator rights; pass
+/// `win::is_elevated()` when the caller may run unelevated).
 pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
     FOREGROUND_CHANGED.store(false, Ordering::Relaxed);
     let hook = unsafe {
@@ -235,12 +236,14 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
             let handles: Vec<Handle> = tracked.iter().map(|t| t.handle).collect();
             let result = unsafe { MsgWaitForMultipleObjectsEx(handles.len() as u32, handles.as_ptr(), SAFETY_WAKE_MS, QS_ALLINPUT, 0) };
             if result == WAIT_TIMEOUT {
+                // Safety check only: pick up newly started player processes
+                // and stop when none remain. Profiles already set are left
+                // alone, so focus changes stay event-driven.
                 let pids = roblox_pids();
                 if pids.is_empty() {
                     break;
                 }
                 sync_tracked(&mut tracked, &pids, active);
-                FOREGROUND_CHANGED.store(true, Ordering::Relaxed);
             } else if result >= WAIT_OBJECT_0 && ((result - WAIT_OBJECT_0) as usize) < handles.len() {
                 let index = (result - WAIT_OBJECT_0) as usize;
                 unsafe {

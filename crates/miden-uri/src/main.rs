@@ -68,7 +68,9 @@ fn main() {
         Ok(_) => {
             // Stay resident in the background like Miden.exe: boost Roblox on
             // focus, idle it in the background, erase its traces when it quits.
-            let _session = miden_core::session::watch(None, false);
+            // This helper is not elevated, so the final optimize-and-lock pass
+            // runs only when it happens to have administrator rights.
+            let _session = miden_core::session::watch(None, win::is_elevated());
         }
         Err(error) => alert(&error),
     }

@@ -110,11 +110,13 @@ pub const EXTRA_JUNK_DIRS: &[&str] = &["translations"];
 
 /// Everything Roblox writes into `%LOCALAPPDATA%\Roblox` while a session
 /// runs that only costs space or leaves a trace: logs and crash dumps, the
-/// downloaded package cache, installer temp files, patch backups, capture
-/// temp, asset storage and the embedded browser cache. Erased after the game
-/// exits so nothing is left behind; Roblox rebuilds what it needs next time.
+/// analytics settings file, the downloaded package cache, installer temp
+/// files, patch backups, capture temp, asset storage and the embedded browser
+/// cache. Erased after the game exits so nothing is left behind; Roblox
+/// rebuilds what it needs next time.
 pub const POST_PLAY_PATHS: &[&str] = &[
     "logs",
+    "AnalysticsSettings.xml",
     "Downloads",
     "RobloxPlayerInstaller",
     "OTAPatchBackups",
@@ -137,8 +139,8 @@ pub const EXTRA_PLACES_DIR: &str = "places";
 /// Test places shipped with every client.
 pub const JUNK_PLACE_MARKERS: &[&str] = &["Test.rbxl", "UnitTest"];
 
-/// `content` folders that only hold dead weight: thumbnail scene places,
-/// makeup camera rigs and a reflection logger config.
+/// `content` folders that only hold dead weight: thumbnail scene places and a
+/// reflection logger config.
 pub const CONTENT_JUNK_DIRS: &[&str] = &["models/Thumbnails", "configs/ReflectionLoggerConfig"];
 
 /// Shader packs Roblox ships, grouped by renderer.

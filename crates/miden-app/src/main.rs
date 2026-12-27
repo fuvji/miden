@@ -16,7 +16,7 @@ mod ui;
 #[cfg(windows)]
 use miden_core::harden::Status;
 #[cfg(windows)]
-use miden_core::model::{human_bytes, Install};
+use miden_core::model::human_bytes;
 
 #[cfg(windows)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,7 +46,7 @@ pub struct Info {
 impl Info {
     pub fn gather() -> Info {
         match miden_core::ops::status_latest() {
-            Some((install, status)) => Info::from_status(&install, &status),
+            Some((_install, status)) => Info::from_status(&status),
             None => Info::missing(),
         }
     }
@@ -62,7 +62,7 @@ impl Info {
         }
     }
 
-    pub fn from_status(_install: &Install, status: &Status) -> Info {
+    pub fn from_status(status: &Status) -> Info {
         Info {
             found: true,
             bloat_bytes: status.bloat_bytes,

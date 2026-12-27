@@ -568,7 +568,6 @@ struct App {
     tracking: bool,
     cursor_arrow: Hcursor,
     cursor_hand: Hcursor,
-    rounded_by_dwm: bool,
 }
 
 fn rebuild_layout(app: &mut App) {
@@ -601,9 +600,7 @@ pub(crate) fn rounded_chrome(hwnd: Hwnd) -> bool {
 fn setup_window_chrome(app: &mut App) {
     let w = app.width;
     let h = app.height;
-    let rounded = rounded_chrome(app.hwnd);
-    app.rounded_by_dwm = rounded;
-    if !rounded {
+    if !rounded_chrome(app.hwnd) {
         let r = (34.0 * app.scale) as i32;
         let rgn = unsafe { CreateRoundRectRgn(0, 0, w + 1, h + 1, r, r) };
         unsafe {
@@ -638,11 +635,11 @@ fn start_action(app: &mut App, action: Action) {
         };
         match action {
             Action::Launch => match ops::launch_latest(backup.as_deref()) {
-                Ok((install, _report, status, _launched)) => {
+                Ok((_install, _report, status, _launched)) => {
                     // Roblox is up: hide the window and stay resident in the
                     // background until the game exits. The last outcome ends
                     // the process after cleanup.
-                    post(Outcome { info: Info::from_status(&install, &status), toast: String::new(), bright: false, exit: false, hide: true });
+                    post(Outcome { info: Info::from_status(&status), toast: String::new(), bright: false, exit: false, hide: true });
                     let _session = miden_core::session::watch(backup.as_deref(), true);
                     post(Outcome { info: Info::gather(), toast: String::new(), bright: false, exit: true, hide: false });
                 }
@@ -650,15 +647,15 @@ fn start_action(app: &mut App, action: Action) {
             },
             Action::Optimize => {
                 let outcome = match ops::optimize_latest(backup.as_deref()) {
-                    Ok((install, report, status)) => Outcome { info: Info::from_status(&install, &status), toast: ops::outcome_line(&report, &status), bright: false, exit: false, hide: false },
+                    Ok((_install, report, status)) => Outcome { info: Info::from_status(&status), toast: ops::outcome_line(&report, &status), bright: false, exit: false, hide: false },
                     Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false, hide: false },
                 };
                 post(outcome);
             }
             Action::Install => {
                 let outcome = match ops::ensure_roblox_latest(backup.as_deref()) {
-                    Ok((install, report, status, installed)) => {
-                        let info = Info::from_status(&install, &status);
+                    Ok((_install, report, status, installed)) => {
+                        let info = Info::from_status(&status);
                         let toast = if installed && report.removed_items > 0 {
                             format!("Roblox installed · {} removed · {} folders locked", human_bytes(report.removed_bytes), status.locked)
                         } else if installed {
@@ -1234,7 +1231,6 @@ pub fn run(info: Info) {
         tracking: false,
         cursor_arrow,
         cursor_hand,
-        rounded_by_dwm: false,
     });
     {
         let painter = Painter { gp, g: fonts.measure_g, fonts, scale };

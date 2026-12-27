@@ -95,7 +95,7 @@ engine loads them at runtime: `ExtraContent/places/*` (`Mobile.rbxl` hosts the i
 
 - starts `RobloxPlayerBeta.exe` directly (`-app` for the app home, or the game link when it comes from the browser), using the desktop shell token when Miden runs elevated so the locks stay effective
 - the window hides and trims its working set; Miden drops itself to Idle priority, Efficiency Mode and the lowest memory priority
-- a foreground hook and process handles wake Miden at once, with no polling loop and 0% idle CPU:
+- a foreground hook and process handles wake Miden at once; a 4-second safety check only confirms Roblox is still running, with 0% idle CPU:
   - Roblox focused: all `RobloxPlayerBeta.exe` processes get Above Normal priority and power throttling off
   - Roblox unfocused or minimized: they drop to Idle priority and Efficiency Mode (power throttling on); the network threads keep running, so the game stays connected
   - Roblox focused again: boost returns at once
@@ -183,8 +183,8 @@ the Start Menu and Apps & Features. Opening the app runs any pending optimizatio
 when it is missing.
 
 Press **Launch Roblox** (or Install Roblox): Miden launches the game, hides its window and stays resident until you
-quit Roblox. The tab switches from **Above normal** when the game is focused to Idle with Efficiency Mode when it is
-in the background, then Miden cleans up and exits. `Miden.exe --launch` does the same in the console, and
+quit Roblox. While Roblox runs, the game gets **Above normal** when focused and drops to Idle with Efficiency Mode in
+the background; when Roblox quits, Miden cleans up and exits. The **Priority** stat shows the focused-play profile. `Miden.exe --launch` does the same in the console, and
 `MidenLaunch.exe` does the same for browser links.
 
 `Miden.exe --optimize` strips and locks the newest build. `Miden.exe --restore` unlocks the folders when you want an

@@ -1,10 +1,7 @@
-//! Start the Roblox player directly and enforce Above Normal priority.
+//! Start the Roblox player directly. Priority and power throttling are applied
+//! by the resident session right after the game process appears.
 
 use crate::model::Install;
-use std::time::Duration;
-
-/// How long Miden waits for the game process to appear.
-pub const WATCH_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Debug, Default)]
 pub struct LaunchReport {

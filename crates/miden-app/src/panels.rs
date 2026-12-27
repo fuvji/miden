@@ -751,6 +751,13 @@ fn open(owner: Hwnd, scale: f32, settings_mode: bool) {
         if r <= 0 {
             break;
         }
+        // Esc closes the panel from anywhere, including the focused editor.
+        if msg.message == WM_KEYDOWN && msg.w_param == 0x1B {
+            unsafe {
+                PostMessageW(panel.hwnd, WM_CLOSE, 0, 0);
+            }
+            continue;
+        }
         // Ctrl+S saves without leaving the editor.
         if settings_mode && msg.message == WM_KEYDOWN && msg.w_param == 0x53 && (unsafe { GetKeyState(0x11) } as u16 & 0x8000) != 0 {
             save_settings(&mut panel);

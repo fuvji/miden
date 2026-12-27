@@ -502,7 +502,11 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     install_client_settings(install, &mut report);
     install_cursors(install, opts.backup_dir, &mut report);
     if opts.clean_logs {
-        clean_logs(install.platform, &mut report);
+        // On Windows clean_post_play already purges the logs folder, so the
+        // separate log pass runs on macOS only.
+        if install.platform != Platform::Windows {
+            clean_logs(install.platform, &mut report);
+        }
         // User-profile logs, caches, traces and tracker files go too, but
         // only while no Roblox player is running (files in use are skipped).
         #[cfg(windows)]
