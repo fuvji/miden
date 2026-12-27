@@ -277,7 +277,7 @@ cargo build --release
 
 Outputs:
 
-- `target/release/Miden.exe` — Windows app (icon and manifest are embedded at build time; 494 KiB in v1.5.2 (505,856 bytes))
+- `target/release/Miden.exe` — Windows app (icon and manifest are embedded at build time; 491 KiB in v1.5.2 (502,784 bytes))
 - `target/release/MidenLaunch.exe` — browser link helper for Windows
 - `target/release/uninstall-miden.exe` — uninstaller
 - `target/release/miden-cli` — CLI for Linux and macOS
