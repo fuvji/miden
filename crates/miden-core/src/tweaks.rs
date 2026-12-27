@@ -19,7 +19,8 @@ mod imp {
     const GAMEBAR_KEY: &str = "Software\\Microsoft\\GameBar";
     const POWER_KEY: &str = "SYSTEM\\CurrentControlSet\\Control\\Power";
     const LAYERS_KEY: &str = "Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
-    /// High DPI aware + fullscreen optimisations off: the game owns the screen.
+    /// High DPI aware + fullscreen optimisations off: Roblox fullscreen becomes a
+    /// borderless topmost window, so the metric overlay can stay on top of it.
     const LAYERS_VALUE: &str = "~ HIGHDPIAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE";
 
     #[derive(Clone, Copy)]

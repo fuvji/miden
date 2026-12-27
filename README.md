@@ -40,7 +40,7 @@
 - **0.76 MB**, one native `.exe`. No .NET. No installer runtime. No telemetry.
 - **Junk gone.** ssl, translations, extra textures, Studio tools, particle sheets, avatar editor art, test places, old builds. `BuilderIcons.json` compacted.
 - **Locked for good.** Six folders per build get a protected ACL and read-only files. Miden Keep re-tunes every new build at logon and every 15 minutes.
-- **Live metric overlay.** FPS, frame time, 1% low, CPU, GPU and RAM in the top-right corner, only over Roblox. Translucent, click-through, works in fullscreen. No injection: it reads Windows' own present events, the same source Intel PresentMon uses.
+- **Live metric overlay.** FPS, frame time, 1% low, CPU, GPU and RAM in the top-right corner, only over Roblox. Translucent, click-through, stays on top in fullscreen. No injection: it reads Windows' own present events, the same source Intel PresentMon uses.
 - **Built for frames.** Fullscreen game: Above Normal priority, power throttling off. Menu or background: Idle priority, Efficiency Mode, lowest memory priority, trimmed RAM. GPU preference, Game Mode on, Game Recorder and capture off, hibernation off, `HIGHDPIAWARE` + borderless fullscreen layer.
 - **Your look.** 17 cursors (Miden Aura + 16 osuskinner.com picks), 12 fonts with live previews (Minimal default, Builder Sans originals kept).
 - **Tuned ClientSettings.** 29 allowlisted flags, kept byte for byte. Click a row to edit inline. Auto-saves.
@@ -51,7 +51,7 @@
 
 ## Metric overlay
 
-<p align="center"><img src="docs/shots/overlay.png" width="392" height="136" alt="Miden metric overlay" /></p>
+<p align="center"><img src="docs/shots/overlay.png" width="196" height="68" alt="Miden metric overlay: 55 FPS, 16.2 ms, 1% low 14, CPU 0%, GPU 4%, RAM 1.0G" /></p>
 
 A small rounded panel at the top-right of the Roblox window. It is shown only while Roblox is in front.
 
@@ -93,7 +93,7 @@ Measured on this PC, December 27, 2026, during a live Roblox session:
 
 | Metric | Value |
 | --- | --- |
-| `Miden.exe` size | 781,312 bytes (0.76 MB) |
+| `Miden.exe` size | 780,800 bytes (0.76 MB) |
 | Miden RAM while Roblox runs | 14 MB |
 | Roblox RAM while playing | 1,049 MB |
 | Miden CPU time while watching | 0.00 s |

@@ -371,7 +371,8 @@ impl GpuMeter {
             for i in 0..count as usize {
                 // SAFETY: PDH wrote `count` PDH_FMT_COUNTERVALUE_ITEM_W entries.
                 let item = &*(base.add(i * std::mem::size_of::<PdhItem>()) as *const PdhItem);
-                if item.name.is_null() || item.value.status == 0xC000_0BC6 {
+                // 0 = valid data, 1 = new data; anything else is a failed read.
+                if item.name.is_null() || item.value.status > 1 {
                     continue;
                 }
                 let mut len = 0usize;
@@ -407,6 +408,14 @@ struct ProcSample {
     pid: u32,
     handle: Handle,
     last_cpu: Option<u64>,
+}
+
+impl Drop for ProcSample {
+    fn drop(&mut self) {
+        unsafe {
+            CloseHandle(self.handle);
+        }
+    }
 }
 
 fn cpu_time(handle: Handle) -> Option<u64> {
@@ -509,7 +518,6 @@ fn make_dib(_dc: Hdc, w: i32, h: i32, bits: &mut *mut u32) -> (Hbitmap, Hdc) {
 impl Overlay {
     fn make_fonts(&mut self) {
         let s = self.scale;
-        let empty = win::wide("");
         unsafe {
             if !self.big.is_null() {
                 DeleteObject(self.big);
@@ -520,16 +528,15 @@ impl Overlay {
             self.big = CreateFontW(-(31.0 * s).round() as i32, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, win::wide("Segoe UI").as_ptr());
             self.mono = CreateFontW(-(12.0 * s).round() as i32, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 4, 0, win::wide("Consolas").as_ptr());
             self.small = CreateFontW(-(10.0 * s).round() as i32, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, win::wide("Consolas").as_ptr());
-            let _ = empty;
         }
         self.font_scale = s;
     }
 
-    fn resize(&mut self, s: f32) -> bool {
+    fn resize(&mut self, s: f32) {
         let w = (OW * s).round() as i32;
         let h = (OH * s).round() as i32;
         if w == self.w && h == self.h {
-            return false;
+            return;
         }
         unsafe {
             if !self.dib.is_null() {
@@ -552,7 +559,6 @@ impl Overlay {
         self.w = w;
         self.h = h;
         self.pixels = vec![0u32; (w * h) as usize];
-        true
     }
 
     fn measure(&self, text: &str, font: Hfont) -> f32 {
@@ -604,9 +610,10 @@ impl Overlay {
                 let db = dst & 0xFF;
                 let dg = (dst >> 8) & 0xFF;
                 let dr = (dst >> 16) & 0xFF;
-                let nb = db + (fb * c) / 255 + (db * inv) / 255;
-                let ng = dg + (fg * c) / 255 + (dg * inv) / 255;
-                let nr = dr + (fr * c) / 255 + (dr * inv) / 255;
+                // Premultiplied source-over: text coverage over the existing pixel.
+                let nb = (fb * c) / 255 + (db * inv) / 255;
+                let ng = (fg * c) / 255 + (dg * inv) / 255;
+                let nr = (fr * c) / 255 + (dr * inv) / 255;
                 let na = da + ((255 - da) * c) / 255;
                 self.pixels[idx] = (na.min(255) << 24) | (nr.min(255) << 16) | (ng.min(255) << 8) | nb.min(255);
             }
@@ -686,16 +693,7 @@ impl Overlay {
     }
 
     fn sync_procs(&mut self, pids: &[u32]) {
-        self.procs.retain(|p| {
-            if pids.contains(&p.pid) {
-                true
-            } else {
-                unsafe {
-                    CloseHandle(p.handle);
-                }
-                false
-            }
-        });
+        self.procs.retain(|p| pids.contains(&p.pid));
         for &pid in pids {
             if self.procs.iter().any(|p| p.pid == pid) {
                 continue;
@@ -820,9 +818,6 @@ impl Overlay {
         if (scale - self.scale).abs() > 0.01 {
             self.scale = scale;
             self.resize(scale);
-            self.make_fonts();
-        }
-        if (self.font_scale - self.scale).abs() > 0.01 {
             self.make_fonts();
         }
 
