@@ -1,5 +1,5 @@
-# Draws the Miden logo: two folded darts chase each other into a perfect zero
-# around a four-point pole star, with two aura arcs outside. No background.
+# Draws the Miden logo: a crystal star cut into eight facets from a single
+# four-point sparkle. No background, clean silhouette, reads at 16 px.
 # Writes:
 #   assets/logo.png            transparent 256 px white logo for the GUI and dark pages
 #   assets/logo-dark.png       transparent 256 px dark logo for light pages (README)
@@ -15,58 +15,45 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $pi = [Math]::PI
 
-function New-MarkBitmap([int]$size, [string]$light = "255,255,255", [string]$dark = "125,125,125", [string]$star1 = "255,255,255", [string]$star2 = "168,168,168", [int]$auraR = 255, [int]$auraG = 255, [int]$auraB = 255, [int]$auraA = 140) {
+function New-MarkBitmap([int]$size, [bool]$darkMode = $false) {
   $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
   $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
   $g.Clear([System.Drawing.Color]::Transparent)
   $u = [single]($size / 64.0)
-  $col = { param([string]$s) $p = $s.Split(","); [System.Drawing.Color]::FromArgb(255, [int]$p[0], [int]$p[1], [int]$p[2]) }
-  $pt = { param([double]$r, [double]$deg) New-Object System.Drawing.PointF([single]((32 + $r * [Math]::Cos($deg * $pi / 180)) * $u), [single]((32 + $r * [Math]::Sin($deg * $pi / 180)) * $u)) }
 
-  # Aura: two thin arcs outside the ring.
-  $auraW = [single][Math]::Max(1.5 * $u, 0.55)
-  $auraPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb($auraA, $auraR, $auraG, $auraB), $auraW)
-  $auraPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
-  $auraPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-  $rr = 29.2
-  foreach ($arc in @(@(-55.0, 75.0), @(125.0, 75.0))) {
-    $ap = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $ap.AddArc([single]((32 - $rr) * $u), [single]((32 - $rr) * $u), [single](2 * $rr * $u), [single](2 * $rr * $u), [single]$arc[0], [single]$arc[1])
-    $g.DrawPath($auraPen, $ap)
-    $ap.Dispose()
-  }
-  $auraPen.Dispose()
-
-  # Chasing darts: two folded blades around the same center.
-  $body = New-Object System.Drawing.Drawing2D.LinearGradientBrush((New-Object System.Drawing.PointF([single](6 * $u), [single](6 * $u))), (New-Object System.Drawing.PointF([single](58 * $u), [single](58 * $u))), (& $col $light), (& $col $dark))
-  $rIn = 15.0; $rOut = 24.0; $rMid = 19.5
-  foreach ($pair in @(@(-78.0, 52.0), @(102.0, 232.0))) {
-    $a0 = $pair[0]; $b = $pair[1]
-    $pts = New-Object System.Collections.Generic.List[System.Drawing.PointF]
-    $add = { param([double]$r, [double]$deg) $pts.Add((& $pt $r $deg)) }
-    & $add $rIn $a0
-    for ($a = $a0; $a -lt $b; $a += 2.0) { & $add $rOut $a }
-    & $add $rOut $b
-    & $add ($rOut + 1.5) $b
-    & $add $rMid ($b + 24.0)
-    & $add ($rIn - 1.5) $b
-    for ($a = $b; $a -gt $a0; $a -= 2.0) { & $add $rIn $a }
-    & $add $rIn $a0
-    $g.FillPolygon($body, $pts.ToArray())
-  }
-  $body.Dispose()
-
-  # Core: a four-point pole star.
-  $starBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush((New-Object System.Drawing.PointF([single](24 * $u), [single](24 * $u))), (New-Object System.Drawing.PointF([single](40 * $u), [single](40 * $u))), (& $col $star1), (& $col $star2))
-  $sp = New-Object System.Collections.Generic.List[System.Drawing.PointF]
+  # Vertex ring: four long tips (R 28) and four waist points (r 6.6) at 45 degrees.
+  $verts = @()
   for ($i = 0; $i -lt 8; $i++) {
-    $rad = if ($i % 2 -eq 0) { 8.2 } else { 2.1 }
-    $sp.Add((& $pt $rad ($i * 45.0)))
+    $radius = if ($i % 2 -eq 0) { 28.0 } else { 6.6 }
+    $deg = (-90.0 + $i * 45.0) * $pi / 180.0
+    $verts += New-Object System.Drawing.PointF([single]((32.0 + $radius * [Math]::Cos($deg)) * $u), [single]((32.0 + $radius * [Math]::Sin($deg)) * $u))
   }
-  $g.FillPolygon($starBrush, $sp.ToArray())
-  $starBrush.Dispose()
+  $center = New-Object System.Drawing.PointF([single](32.0 * $u), [single](32.0 * $u))
+
+  function Get-Shade([int]$lum, [bool]$dark) {
+    if (-not $dark) { return $lum }
+    # Map the crystal shades onto dark ink for light pages.
+    $t = ($lum - 143.0) / 112.0
+    return [int][Math]::Round(17 + $t * 108)
+  }
+
+  # Opaque silhouette first so the antialiased tips never show seams.
+  $base = Get-Shade 207 $darkMode
+  $baseBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, $base, $base, $base))
+  $g.FillPolygon($baseBrush, [System.Drawing.PointF[]]$verts)
+  $baseBrush.Dispose()
+
+  # Eight facets: each kite half of the star, lit from the top left.
+  $shades = @(255, 233, 207, 173, 143, 173, 207, 233)
+  for ($i = 0; $i -lt 8; $i++) {
+    $lum = Get-Shade $shades[$i] $darkMode
+    $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, $lum, $lum, $lum))
+    $tri = [System.Drawing.PointF[]]@($center, $verts[$i], $verts[($i + 1) % 8])
+    $g.FillPolygon($brush, $tri)
+    $brush.Dispose()
+  }
   $g.Dispose()
   return $bmp
 }
@@ -80,7 +67,7 @@ function Save-Png($bmp, [string]$path) {
 $logo = New-MarkBitmap 256
 Save-Png $logo (Join-Path $root "assets\logo.png")
 $logo.Dispose()
-$dark = New-MarkBitmap 256 "17,17,17" "95,95,95" "17,17,17" "70,70,70" 70 70 70 115
+$dark = New-MarkBitmap 256 $true
 Save-Png $dark (Join-Path $root "assets\logo-dark.png")
 $dark.Dispose()
 
@@ -135,7 +122,7 @@ $mutedBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromA
 $faintBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 110, 110, 110))
 $cg.DrawString("Miden", $lightFont, $ink, (New-Object System.Drawing.RectangleF(316, 218, 800, 100)), $fmt)
 $cg.DrawString("Roblox, stripped to the metal.", $midFont, $mutedBrush, (New-Object System.Drawing.RectangleF(320, 318, 820, 46)), $fmt)
-$cg.DrawString("fuvji.github.io/miden", $smallFont, $faintBrush, (New-Object System.Drawing.RectangleF(322, 378, 700, 34)), $fmt)
+$cg.DrawString("fuvji.github.io/miden  /  by @epufk", $smallFont, $faintBrush, (New-Object System.Drawing.RectangleF(322, 378, 760, 34)), $fmt)
 $cg.Dispose()
 Save-Png $card (Join-Path $root "docs\og.png")
 $card.Dispose()

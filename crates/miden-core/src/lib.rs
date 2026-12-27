@@ -10,6 +10,7 @@ pub mod launch;
 pub mod lock;
 pub mod model;
 pub mod ops;
+pub mod payload;
 pub mod rules;
 pub mod tweaks;
 
@@ -21,3 +22,6 @@ pub mod win;
 
 #[cfg(windows)]
 pub mod install;
+
+#[cfg(windows)]
+pub mod session;

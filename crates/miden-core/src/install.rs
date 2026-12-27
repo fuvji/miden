@@ -18,24 +18,51 @@ pub const URI_SCHEMES: &[&str] = &["roblox-player", "roblox"];
 /// Scheduled task that re-optimizes and re-locks Roblox after updates.
 pub const KEEP_TASK: &str = "Miden Keep";
 const STATE_KEY: &str = "Software\\Miden\\State";
-const UNINSTALL_KEY: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Miden";
+/// Apps & Features entry in this user's registry hive (HKCU).
+const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Miden";
+/// Entries written by older versions that installed for every account.
+const LEGACY_UNINSTALL_KEY: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Miden";
 
-/// `%ProgramFiles%\Miden`.
+/// `%LOCALAPPDATA%\Programs\Miden`: inside this account's own profile, so
+/// other users on the PC cannot see or open it.
 pub fn install_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\Users\\Default\\AppData\\Local"))
+        .join("Programs")
+        .join(APP_NAME)
+}
+
+/// `%ProgramFiles%\Miden`, where older versions installed for all users.
+fn legacy_install_dir() -> PathBuf {
     std::env::var_os("ProgramFiles")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("C:\\Program Files"))
         .join(APP_NAME)
 }
 
-fn public_desktop() -> PathBuf {
-    std::env::var_os("PUBLIC")
+fn user_desktop() -> PathBuf {
+    std::env::var_os("USERPROFILE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("C:\\Users\\Public"))
+        .unwrap_or_else(|| PathBuf::from("C:\\Users\\Default"))
         .join("Desktop")
 }
 
 fn start_menu_programs() -> PathBuf {
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\Users\\Default\\AppData\\Roaming"))
+        .join("Microsoft")
+        .join("Windows")
+        .join("Start Menu")
+        .join("Programs")
+}
+
+fn legacy_public_desktop() -> PathBuf {
+    std::env::var_os("PUBLIC").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Users\\Public")).join("Desktop")
+}
+
+fn legacy_start_menu_programs() -> PathBuf {
     std::env::var_os("ProgramData")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("C:\\ProgramData"))
@@ -86,9 +113,13 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
     copy_exe(source_exe, &target, "Miden.exe", &mut report)?;
     copy_exe(&src_uninstall, &target_uninstall, UNINSTALL_EXE, &mut report)?;
     copy_exe(&src_launch, &target_launch, LAUNCH_EXE, &mut report)?;
+    let copyright = src_dir.join("COPYRIGHT.txt");
+    if copyright.is_file() && fs::copy(&copyright, dir.join("COPYRIGHT.txt")).is_ok() {
+        report.step("Installed COPYRIGHT.txt (Miden by @epufk)");
+    }
 
     let mut made = 0u32;
-    if write_shortcut(&public_desktop().join("Miden.lnk"), &target, &dir, "", "Miden", Some(&target)).is_ok() {
+    if write_shortcut(&user_desktop().join("Miden.lnk"), &target, &dir, "", "Miden", Some(&target)).is_ok() {
         made += 1;
     }
     let start = start_menu_programs();
@@ -122,9 +153,54 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
     } else {
         report.note("Could not add the Miden Keep scheduled task");
     }
+    cleanup_legacy(&mut report);
     // Shortcuts and the Programs list show the new logo at once.
     win::refresh_shell_icons();
     Ok(report)
+}
+
+/// Remove an old all-users install (Program Files, Public desktop, ProgramData
+/// Start Menu, HKLM Apps & Features). Miden now lives in this user's profile.
+fn cleanup_legacy(report: &mut Report) {
+    let legacy = legacy_install_dir();
+    let current = install_dir();
+    let mut removed = false;
+    for lnk in [
+        legacy_public_desktop().join("Miden.lnk"),
+        legacy_start_menu_programs().join("Miden.lnk"),
+        legacy_start_menu_programs().join("Uninstall Miden.lnk"),
+    ] {
+        if fs::remove_file(&lnk).is_ok() {
+            removed = true;
+        }
+    }
+    if win::reg_delete_tree(RegRoot::LocalMachine, LEGACY_UNINSTALL_KEY) {
+        removed = true;
+    }
+    if win::reg_delete_tree(RegRoot::LocalMachine, "SOFTWARE\\Miden") {
+        removed = true;
+    }
+    // Keep the original Roblox cursor backup made by the old install, so
+    // Uninstall still restores the real Roblox cursors.
+    if legacy != current {
+        let old_backup = legacy.join("backup").join("Cursors");
+        let new_backup = current.join("backup").join("Cursors");
+        if old_backup.is_dir() && !new_backup.exists() {
+            let _ = fs::create_dir_all(current.join("backup"));
+            let _ = harden::copy_tree(&old_backup, &new_backup);
+        }
+    }
+    if legacy != current && legacy.is_dir() {
+        win::clear_readonly_tree(&legacy);
+        if harden::remove_path(&legacy).is_some() {
+            removed = true;
+        } else {
+            report.note("An old Program Files copy is still in use; remove it after this window closes");
+        }
+    }
+    if removed {
+        report.step("Removed the old all-users install from Program Files");
+    }
 }
 
 /// `DOMAIN\User` of the account that ran the installer. The keep task runs as
@@ -212,7 +288,7 @@ fn copy_exe(src: &Path, dst: &Path, label: &str, report: &mut Report) -> Result<
     }
     win::clear_readonly_tree(dst);
     fs::copy(src, dst).map_err(|e| format!("cannot copy {label}: {e}"))?;
-    report.step(format!("Installed {label} to Program Files"));
+    report.step(format!("Installed {label} to your account folder (LocalAppData)"));
     Ok(())
 }
 
@@ -298,9 +374,16 @@ pub fn uninstall() -> Report {
         report.step("Restored the original Windows GPU and Game DVR settings");
     }
 
-    // Shortcuts.
+    // Shortcuts (this account, plus any leftovers from the old all-users install).
     let mut shortcuts = 0u32;
-    for lnk in [public_desktop().join("Miden.lnk"), start_menu_programs().join("Miden.lnk"), start_menu_programs().join("Uninstall Miden.lnk")] {
+    for lnk in [
+        user_desktop().join("Miden.lnk"),
+        start_menu_programs().join("Miden.lnk"),
+        start_menu_programs().join("Uninstall Miden.lnk"),
+        legacy_public_desktop().join("Miden.lnk"),
+        legacy_start_menu_programs().join("Miden.lnk"),
+        legacy_start_menu_programs().join("Uninstall Miden.lnk"),
+    ] {
         if fs::remove_file(&lnk).is_ok() {
             shortcuts += 1;
         }
@@ -310,7 +393,8 @@ pub fn uninstall() -> Report {
     }
 
     // Registry entries: Apps & Features and Miden's own keys.
-    win::reg_delete_tree(RegRoot::LocalMachine, UNINSTALL_KEY);
+    win::reg_delete_tree(RegRoot::CurrentUser, UNINSTALL_KEY);
+    win::reg_delete_tree(RegRoot::LocalMachine, LEGACY_UNINSTALL_KEY);
     win::reg_delete_tree(RegRoot::LocalMachine, "SOFTWARE\\Miden");
     win::reg_delete_tree(RegRoot::CurrentUser, "Software\\Miden");
 
@@ -389,19 +473,19 @@ fn register_uninstall(dir: &Path, exe: &Path) -> bool {
     let key = UNINSTALL_KEY;
     let uninstall = dir.join(UNINSTALL_EXE);
     let mut ok = true;
-    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "DisplayName", APP_NAME);
-    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "DisplayVersion", VERSION);
-    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "Publisher", "fuvji");
-    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "DisplayIcon", &format!("{},0", exe.display()));
-    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "InstallLocation", &dir.to_string_lossy());
-    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "UninstallString", &format!("\"{}\"", uninstall.display()));
-    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "QuietUninstallString", &format!("\"{}\" --quiet", uninstall.display()));
-    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "URLInfoAbout", WEBSITE);
-    ok &= win::reg_set_sz(RegRoot::LocalMachine, key, "HelpLink", WEBSITE);
-    ok &= win::reg_set_dword(RegRoot::LocalMachine, key, "NoModify", 1);
-    ok &= win::reg_set_dword(RegRoot::LocalMachine, key, "NoRepair", 1);
+    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayName", APP_NAME);
+    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayVersion", VERSION);
+    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "Publisher", "@epufk");
+    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayIcon", &format!("{},0", exe.display()));
+    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "InstallLocation", &dir.to_string_lossy());
+    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "UninstallString", &format!("\"{}\"", uninstall.display()));
+    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "QuietUninstallString", &format!("\"{}\" --quiet", uninstall.display()));
+    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "URLInfoAbout", WEBSITE);
+    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "HelpLink", WEBSITE);
+    ok &= win::reg_set_dword(RegRoot::CurrentUser, key, "NoModify", 1);
+    ok &= win::reg_set_dword(RegRoot::CurrentUser, key, "NoRepair", 1);
     let kb = (harden::path_size(dir) / 1024).max(1) as u32;
-    ok &= win::reg_set_dword(RegRoot::LocalMachine, key, "EstimatedSize", kb);
+    ok &= win::reg_set_dword(RegRoot::CurrentUser, key, "EstimatedSize", kb);
     ok
 }
 
@@ -431,8 +515,8 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn com_error(what: &str, hr: i32) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::Other, format!("{what} (0x{:08X})", hr as u32))
+fn com_error(what: &'static str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::Other, what)
 }
 
 /// A COM interface pointer; calling Release on drop.
@@ -461,7 +545,7 @@ pub fn write_shortcut(path: &Path, target: &Path, workdir: &Path, arguments: &st
     unsafe {
         let init = CoInitializeEx(std::ptr::null_mut(), 0x2 /* COINIT_APARTMENTTHREADED */);
         if init < 0 && init != RPC_E_CHANGED_MODE {
-            return Err(com_error("could not start COM", init));
+            return Err(com_error("could not start COM"));
         }
         let result = write_shortcut_inner(path, target, workdir, arguments, description, icon);
         if init == 0 {
@@ -478,7 +562,7 @@ unsafe fn write_shortcut_inner(path: &Path, target: &Path, workdir: &Path, argum
     let mut link_raw: *mut std::ffi::c_void = std::ptr::null_mut();
     let hr = CoCreateInstance(&CLSID_SHELL_LINK, std::ptr::null_mut(), 1, &IID_ISHELL_LINK_W, &mut link_raw);
     if hr < 0 || link_raw.is_null() {
-        return Err(com_error("could not create ShellLink", hr));
+        return Err(com_error("could not create ShellLink"));
     }
     let link = ComPtr(link_raw);
 
@@ -486,7 +570,7 @@ unsafe fn write_shortcut_inner(path: &Path, target: &Path, workdir: &Path, argum
     let set_path: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16) -> i32 = link.call(20);
     let hr = set_path(link.0, target_w.as_ptr());
     if hr < 0 {
-        return Err(com_error("SetPath failed", hr));
+        return Err(com_error("SetPath failed"));
     }
     if !description.is_empty() {
         let text = wide(description);
@@ -511,14 +595,14 @@ unsafe fn write_shortcut_inner(path: &Path, target: &Path, workdir: &Path, argum
     let query: unsafe extern "system" fn(*mut std::ffi::c_void, *const Guid, *mut *mut std::ffi::c_void) -> i32 = link.call(0);
     let hr = query(link.0, &IID_IPERSIST_FILE, &mut persist_raw);
     if hr < 0 || persist_raw.is_null() {
-        return Err(com_error("QueryInterface(IPersistFile) failed", hr));
+        return Err(com_error("QueryInterface failed"));
     }
     let persist = ComPtr(persist_raw);
     let file = wide(&path.to_string_lossy());
     let save: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, i32) -> i32 = persist.call(6);
     let hr = save(persist.0, file.as_ptr(), 1);
     if hr < 0 {
-        return Err(com_error("saving the shortcut failed", hr));
+        return Err(com_error("saving the shortcut failed"));
     }
     Ok(())
 }

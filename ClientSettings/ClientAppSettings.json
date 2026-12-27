@@ -8,7 +8,7 @@
   "FIntFRMMaxGrassDistance": "0",
   "FFlagDebugGraphicsPreferD3D11": "True",
   "FFlagHandleAltEnterFullscreenManually": "False",
-  "DFIntMaxFrameBufferSize": "4",
+  "DFIntMaxFrameBufferSize": "1",
   "RenderTextureTotalBudgetCount": "0",
   "FIntTerrainArraySliceSize": "4",
   "FFlagDebugRenderingSetDeterministic": "True",

@@ -3,7 +3,8 @@
 //! The lists only name assets that the Roblox Player never needs: Studio-only
 //! editors and tools, dead or test files, and sky/cloud lighting textures that
 //! only cost GPU time. Runtime assets (UI textures, fonts, avatar meshes,
-//! sounds, animation scripts, Lua packages, translations) are kept.
+//! sounds, animation scripts, Lua packages) are kept. The translations
+//! folder is removed on request: the English strings live in the binary.
 
 use crate::model::Platform;
 
@@ -99,23 +100,33 @@ pub const SKY_BLOAT: &[&str] = &[
 /// Root folders that only hold an installer for a runtime Windows already has.
 pub const ROOT_JUNK_DIRS: &[&str] = &["WebView2RuntimeInstaller"];
 
-/// Roblox caches in `%LOCALAPPDATA%\Roblox` that only cost disk space: the
-/// asset storage folder, setup downloads, capture temp and old patch backups.
-/// They are erased once on the first optimized pass, never on every launch.
-pub const USER_CACHE_PATHS: &[&str] = &[
+/// `ExtraContent` texture folders removed on request.
+pub const EXTRA_TEXTURE_DIRS: &[&str] = &["texture", "textures"];
+
+/// Other `ExtraContent` folders that are never needed to run the player.
+/// `translations` holds the CoreScript localization tables; the client falls
+/// back to the English strings compiled into the binary.
+pub const EXTRA_JUNK_DIRS: &[&str] = &["translations"];
+
+/// Everything Roblox writes into `%LOCALAPPDATA%\Roblox` while a session
+/// runs that only costs space or leaves a trace: logs and crash dumps, the
+/// downloaded package cache, installer temp files, patch backups, capture
+/// temp, asset storage and the embedded browser cache. Erased after the game
+/// exits so nothing is left behind; Roblox rebuilds what it needs next time.
+pub const POST_PLAY_PATHS: &[&str] = &[
+    "logs",
+    "Downloads",
+    "RobloxPlayerInstaller",
+    "OTAPatchBackups",
+    "tmp-capture-storage",
     "rbx-storage",
     "rbx-storage.db",
     "rbx-storage.db-shm",
     "rbx-storage.db-wal",
     "rbx-storage-sc",
     "rbx-storage.id",
-    "tmp-capture-storage",
-    "OTAPatchBackups",
-    "Downloads/roblox-player",
+    "UniversalApp",
 ];
-
-/// `ExtraContent` texture folders removed on request.
-pub const EXTRA_TEXTURE_DIRS: &[&str] = &["texture", "textures"];
 
 /// ExtraContent folder scanned for test places. The real places here
 /// (`Mobile.rbxl` and friends) host the in-app home screen, so they stay.

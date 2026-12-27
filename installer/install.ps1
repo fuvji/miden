@@ -1,7 +1,8 @@
 # Miden installer for Windows.
 #   irm https://raw.githubusercontent.com/fuvji/Miden/main/installer/install.ps1 | iex
-# Downloads the latest release, installs it to Program Files with the desktop
-# shortcut and Apps & Features entry, then optimizes and locks Roblox.
+# Downloads the latest release and installs it for this user only, in
+# %LOCALAPPDATA%\Programs\Miden, with a desktop shortcut and Apps & Features
+# entry for this account. Then it optimizes and locks Roblox.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -35,9 +36,9 @@ try {
         throw "Miden setup failed with exit code $($proc.ExitCode)."
     }
 
-    $app = Join-Path $env:ProgramFiles 'Miden\Miden.exe'
+    $app = Join-Path $env:LOCALAPPDATA 'Programs\Miden\Miden.exe'
     if (-not (Test-Path $app)) {
-        throw 'Miden was not installed to Program Files.'
+        throw 'Miden was not installed to your user folder.'
     }
 
     Write-Host 'Miden is installed. Opening it now...'

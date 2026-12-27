@@ -1,36 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <style>
-    .g1 { stop-color: #ffffff; }
-    .g2 { stop-color: #cfcfcf; }
-    .g3 { stop-color: #6f6f6f; }
-    .s1 { stop-color: #ffffff; }
-    .s2 { stop-color: #9a9a9a; }
+    .f0 { fill: #ffffff; }
+    .f1 { fill: #e9e9e9; }
+    .f2 { fill: #cfcfcf; }
+    .f3 { fill: #adadad; }
+    .f4 { fill: #8f8f8f; }
     @media (prefers-color-scheme: light) {
-      .g1 { stop-color: #111111; }
-      .g2 { stop-color: #3a3a3a; }
-      .g3 { stop-color: #6a6a6a; }
-      .s1 { stop-color: #111111; }
-      .s2 { stop-color: #444444; }
+      .f0 { fill: #111111; }
+      .f1 { fill: #1d1d1d; }
+      .f2 { fill: #2f2f2f; }
+      .f3 { fill: #4b4b4b; }
+      .f4 { fill: #6c6c6c; }
     }
   </style>
-  <defs>
-    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="6" y1="6" x2="58" y2="58">
-      <stop class="g1" offset="0" />
-      <stop class="g2" offset=".55" />
-      <stop class="g3" offset="1" />
-    </linearGradient>
-    <linearGradient id="s" gradientUnits="userSpaceOnUse" x1="24" y1="24" x2="40" y2="40">
-      <stop class="s1" offset="0" />
-      <stop class="s2" offset="1" />
-    </linearGradient>
-    <linearGradient id="a" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="64" y2="64">
-      <stop class="g1" offset="0" />
-      <stop class="g3" offset="1" />
-    </linearGradient>
-  </defs>
-  <path d="M48.75 8.08 A29.2 29.2 0 0 1 59.44 41.99" fill="none" stroke="url(#a)" stroke-width="1.5" stroke-linecap="round" opacity=".55" />
-  <path d="M15.25 55.92 A29.2 29.2 0 0 1 4.56 22.01" fill="none" stroke="url(#a)" stroke-width="1.5" stroke-linecap="round" opacity=".55" />
-  <path d="M35.12 17.33 L36.99 8.52 A24 24 0 0 1 46.78 50.91 L47.70 52.09 L36.72 50.92 L40.31 42.64 L41.23 43.82 A15 15 0 0 0 35.12 17.33 Z" fill="url(#g)" />
-  <path d="M28.88 46.67 L27.01 55.48 A24 24 0 0 1 17.22 13.09 L16.30 11.91 L27.28 13.08 L23.69 21.36 L22.77 20.18 A15 15 0 0 0 28.88 46.67 Z" fill="url(#g)" />
-  <path d="M32 23.8 L34.1 29.9 L40.2 32 L34.1 34.1 L32 40.2 L29.9 34.1 L23.8 32 L29.9 29.9 Z" fill="url(#s)" />
+  <path class="f2" d="M32 4 L36.67 27.33 L60 32 L36.67 36.67 L32 60 L27.33 36.67 L4 32 L27.33 27.33 Z" />
+  <path class="f0" d="M32 32 L32 4 L36.67 27.33 Z" />
+  <path class="f1" d="M32 32 L36.67 27.33 L60 32 Z" />
+  <path class="f2" d="M32 32 L60 32 L36.67 36.67 Z" />
+  <path class="f3" d="M32 32 L36.67 36.67 L32 60 Z" />
+  <path class="f4" d="M32 32 L32 60 L27.33 36.67 Z" />
+  <path class="f3" d="M32 32 L27.33 36.67 L4 32 Z" />
+  <path class="f2" d="M32 32 L4 32 L27.33 27.33 Z" />
+  <path class="f1" d="M32 32 L27.33 27.33 L32 4 Z" />
 </svg>

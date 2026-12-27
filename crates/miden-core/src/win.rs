@@ -176,6 +176,7 @@ extern "system" {
     pub fn WaitForSingleObject(hHandle: Handle, dwMilliseconds: u32) -> u32;
     pub fn GetExitCodeProcess(hProcess: Handle, lpExitCode: *mut u32) -> Bool;
     pub fn TerminateProcess(hProcess: Handle, uExitCode: u32) -> Bool;
+    pub fn SetProcessWorkingSetSize(hProcess: Handle, dwMinimumWorkingSetSize: usize, dwMaximumWorkingSetSize: usize) -> Bool;
 }
 
 #[link(name = "advapi32")]
@@ -458,19 +459,12 @@ pub fn processes_named(name: &str) -> Vec<u32> {
     processes_named_with_parent(name).into_iter().map(|(pid, _)| pid).collect()
 }
 
-/// Set Above Normal priority and turn off Efficiency Mode power throttling.
-/// Returns `(priority_set, power_throttling_off)`.
-pub fn boost_process(pid: u32) -> (bool, bool) {
+/// Release as much of this process's working set as Windows allows. Called
+/// after the window hides and after the final cleanup, so the resident Miden
+/// process keeps only a tiny footprint.
+pub fn trim_working_set() {
     unsafe {
-        let h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if h.is_null() {
-            return (false, false);
-        }
-        let priority = SetPriorityClass(h, ABOVE_NORMAL_PRIORITY_CLASS) != 0;
-        let mut state = PowerThrottlingState { version: 1, control_mask: 1, state_mask: 0 };
-        let power = SetProcessInformation(h, PROCESS_POWER_THROTTLING, &mut state as *mut PowerThrottlingState as *mut c_void, size_of::<PowerThrottlingState>() as u32) != 0;
-        CloseHandle(h);
-        (priority, power)
+        SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
     }
 }
 

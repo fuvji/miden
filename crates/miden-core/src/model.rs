@@ -105,7 +105,8 @@ impl Install {
         self.res.join("content").join("textures").join("Cursors")
     }
 
-    /// Every folder Miden modifies and therefore locks.
+    /// Every folder Miden modifies and therefore locks. The `ssl` folder is
+    /// erased instead of locked, so it is not in this list.
     pub fn locked_dirs(&self) -> Vec<PathBuf> {
         vec![
             self.extra_content(),
@@ -113,7 +114,6 @@ impl Install {
             self.shaders(),
             self.content(),
             self.cursors(),
-            self.ssl(),
             self.settings.clone(),
         ]
     }

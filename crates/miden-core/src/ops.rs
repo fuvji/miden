@@ -203,6 +203,60 @@ pub fn restore_latest() -> Result<(Install, Report), String> {
     Ok((install, report))
 }
 
+/// Push a saved custom ClientSettings profile or custom cursors into the newest
+/// Roblox install at once (writes the payload files and re-locks).
+pub fn apply_payload(backup: Option<&Path>) -> Result<Status, String> {
+    if update_in_progress() {
+        return Err("Roblox is updating; the change applies when the update finishes.".to_string());
+    }
+    let install = discover::find_latest().ok_or_else(|| "Roblox Player was not found on this PC.".to_string())?;
+    let report = harden::optimize(&install, &OptimizeOptions::new(backup));
+    let status = harden::verify(&install);
+    if status.optimized {
+        Ok(status)
+    } else if let Some(note) = report.notes.first() {
+        Err(note.clone())
+    } else {
+        Err("Roblox could not be updated right now.".to_string())
+    }
+}
+
+/// Final pass after the game exits: erase Roblox's logs, caches and traces.
+/// With `full`, also run the optimize pass once more so every tweak, payload
+/// file and folder lock is verified before Miden exits.
+pub fn after_play(backup: Option<&Path>, full: bool) -> Report {
+    let mut report = Report::default();
+    #[cfg(windows)]
+    {
+        // Wait briefly for helper processes to disappear, never force them.
+        for _ in 0..60 {
+            if crate::win::processes_named("RobloxPlayerBeta.exe").is_empty() && !update_in_progress() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    harden::clean_post_play(&mut report);
+    if full && !update_in_progress() {
+        #[cfg(windows)]
+        let busy = !crate::win::processes_named("RobloxPlayerBeta.exe").is_empty();
+        #[cfg(not(windows))]
+        let busy = false;
+        if !busy {
+            if let Some(install) = discover::find_latest() {
+                let sub = harden::optimize(&install, &OptimizeOptions::new(backup));
+                report.steps.extend(sub.steps);
+                report.notes.extend(sub.notes);
+                report.removed_bytes += sub.removed_bytes;
+                report.removed_items += sub.removed_items;
+                report.locked = report.locked.max(sub.locked);
+                report.changed |= sub.changed;
+            }
+        }
+    }
+    report
+}
+
 /// One line that describes the state of an install.
 pub fn describe(install: &Install, status: &Status) -> String {
     let state = if status.optimized { "optimized" } else { "needs optimize" };

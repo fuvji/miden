@@ -9,6 +9,8 @@ mod console;
 #[cfg(windows)]
 mod gdiplus;
 #[cfg(windows)]
+mod panels;
+#[cfg(windows)]
 mod ui;
 
 #[cfg(windows)]
@@ -55,7 +57,7 @@ impl Info {
             bloat_bytes: 0,
             bloat_items: 0,
             locked: 0,
-            lock_total: 7,
+            lock_total: 6,
             optimized: false,
         }
     }
@@ -99,6 +101,8 @@ pub struct Outcome {
     pub toast: String,
     pub bright: bool,
     pub exit: bool,
+    /// Hide the window and stay resident while Roblox runs.
+    pub hide: bool,
 }
 
 #[cfg(windows)]
@@ -106,8 +110,8 @@ const HELP: &str = "Miden - an optimized Roblox launcher, not a bootstrapper
 
 Usage:
   Miden                 Open the Miden window
-  Miden --launch        Optimize, launch Roblox and lock it to Above Normal
-  Miden --uri <url>     Optimize, then open a roblox-player: link in Roblox
+  Miden --launch        Optimize, launch Roblox, stay resident, clean up on exit
+  Miden --uri <url>     Open a roblox-player: link, stay resident, clean up on exit
   Miden --keep          Re-optimize and re-lock Roblox if needed, then exit
   Miden --optimize      Strip bloat, install settings and cursors, lock folders
   Miden --status        Show the newest Roblox install and its state
@@ -180,21 +184,33 @@ fn cmd_uri(uri: &str) {
                 console::line(&format!("  + {step}"));
             }
             print_launch(&launched);
+            run_session(backup.as_deref());
         }
         Err(error) => console::line(&format!("miden: {error}")),
     }
 }
 
+/// Stay resident while Roblox runs. The window (or console) process waits
+/// with no idle CPU, boosts the game when it has focus and idles it when it
+/// does not. When Roblox exits, Roblox's logs, caches and traces are erased,
+/// the install is verified once more, and Miden ends.
+#[cfg(windows)]
+fn run_session(backup: Option<&std::path::Path>) {
+    console::line("Miden is staying in the background: boost on focus, idle in the background, clean up when Roblox exits.");
+    let session = miden_core::session::watch(backup, true);
+    if session.cleanup_items > 0 || !session.cleanup_steps.is_empty() {
+        for step in &session.cleanup_steps {
+            console::line(&format!("  + {step}"));
+        }
+        console::line(&format!("Cleaned {} items ({}) · Roblox exited · Miden done", session.cleanup_items, human_bytes(session.cleanup_bytes)));
+    } else {
+        console::line("Roblox exited · nothing left to erase · Miden done");
+    }
+}
+
 #[cfg(windows)]
 fn print_launch(launched: &miden_core::launch::LaunchReport) {
-    if launched.priority_set {
-        let pids: Vec<String> = launched.boosted.iter().map(|p| p.to_string()).collect();
-        console::line(&format!("Launched directly (pid {}). Above Normal priority locked on pid {}.", launched.pid.unwrap_or(0), pids.join(", ")));
-    } else if launched.timed_out {
-        console::line(&format!("Launched (pid {}). Priority was not confirmed.", launched.pid.unwrap_or(0)));
-    } else {
-        console::line(&format!("Launched via {}.", launched.method));
-    }
+    console::line(&format!("Launched Roblox (pid {}).", launched.pid.unwrap_or(0)));
 }
 
 #[cfg(windows)]
@@ -372,6 +388,7 @@ fn cmd_cli(args: &[String]) {
                     console::line(&format!("  + {step}"));
                 }
                 print_launch(&launched);
+                run_session(backup.as_deref());
             }
             Err(error) => console::line(&format!("miden: {error}")),
         }

@@ -64,8 +64,13 @@ fn main() {
         }
         launch::launch_with(&install, &[uri])
     };
-    if let Err(error) = result {
-        alert(&error);
+    match result {
+        Ok(_) => {
+            // Stay resident in the background like Miden.exe: boost Roblox on
+            // focus, idle it in the background, erase its traces when it quits.
+            let _session = miden_core::session::watch(None, false);
+        }
+        Err(error) => alert(&error),
     }
 }
 

@@ -48,7 +48,8 @@ jobs:
           Copy-Item "$bin/Miden.exe" "dist/Miden.exe"
           Copy-Item "$bin/MidenLaunch.exe" "dist/MidenLaunch.exe"
           Copy-Item "$bin/uninstall-miden.exe" "dist/Uninstall Miden.exe"
-          Compress-Archive -Path "dist/Miden.exe", "dist/MidenLaunch.exe", "dist/Uninstall Miden.exe" -DestinationPath "dist/${{ matrix.artifact }}.zip" -Force
+          Copy-Item "COPYRIGHT.txt" "dist/COPYRIGHT.txt"
+          Compress-Archive -Path "dist/Miden.exe", "dist/MidenLaunch.exe", "dist/Uninstall Miden.exe", "dist/COPYRIGHT.txt" -DestinationPath "dist/${{ matrix.artifact }}.zip" -Force
 
       - name: Package (Linux)
         if: matrix.os == 'ubuntu-latest'

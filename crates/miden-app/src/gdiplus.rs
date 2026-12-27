@@ -80,6 +80,7 @@ gdiplus_api! {
     create_path: "GdipCreatePath" fn(i32, *mut *mut c_void) -> i32;
     delete_path: "GdipDeletePath" fn(*mut c_void) -> i32;
     add_arc: "GdipAddPathArc" fn(*mut c_void, f32, f32, f32, f32, f32, f32) -> i32;
+    add_line: "GdipAddPathLine" fn(*mut c_void, f32, f32, f32, f32) -> i32;
     close_figure: "GdipClosePathFigure" fn(*mut c_void) -> i32;
     fill_path: "GdipFillPath" fn(*mut c_void, *mut c_void, *mut c_void) -> i32;
     draw_path: "GdipDrawPath" fn(*mut c_void, *mut c_void, *mut c_void) -> i32;

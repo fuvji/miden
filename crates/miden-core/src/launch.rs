@@ -1,8 +1,6 @@
 //! Start the Roblox player directly and enforce Above Normal priority.
 
 use crate::model::Install;
-#[cfg(windows)]
-use std::time::Instant;
 use std::time::Duration;
 
 /// How long Miden waits for the game process to appear.
@@ -54,54 +52,9 @@ fn launch_windows(install: &Install, extra_args: &[String]) -> Result<LaunchRepo
     let cwd = install.player.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| install.root.clone());
     let args: Vec<String> = if extra_args.is_empty() { vec!["-app".to_string()] } else { extra_args.to_vec() };
     let child = win::launch_player(&install.player, &cwd, &args)?;
-    let deadline = Instant::now() + WATCH_TIMEOUT;
-    let mut boosted: Vec<u32> = Vec::new();
-    let mut priority_set = false;
-    let mut power_off = false;
-    let mut quiet_rounds = 0u32;
-
-    loop {
-        let pids = win::processes_named("RobloxPlayerBeta.exe");
-        let mut fresh = false;
-        for pid in pids {
-            if boosted.contains(&pid) {
-                continue;
-            }
-            let (priority, power) = win::boost_process(pid);
-            if priority || power {
-                boosted.push(pid);
-                priority_set |= priority;
-                power_off |= power;
-                fresh = true;
-            }
-        }
-        if !boosted.is_empty() {
-            // Give Roblox a moment to finish starting any helper process of
-            // its own, then stop as soon as no new process shows up.
-            if fresh {
-                quiet_rounds = 0;
-            } else {
-                quiet_rounds += 1;
-                if quiet_rounds >= 2 {
-                    break;
-                }
-            }
-        }
-        if Instant::now() >= deadline {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(15));
-    }
-
-    let timed_out = boosted.is_empty() || !priority_set;
-    Ok(LaunchReport {
-        pid: Some(child),
-        boosted,
-        priority_set,
-        power_off,
-        timed_out,
-        method: "direct".to_string(),
-    })
+    // Priority and power throttling are applied at once by the resident
+    // session (session::watch), so launch returns without waiting.
+    Ok(LaunchReport { pid: Some(child), method: "direct".to_string(), ..Default::default() })
 }
 
 #[cfg(not(windows))]

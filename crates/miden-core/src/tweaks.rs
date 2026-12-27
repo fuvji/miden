@@ -14,6 +14,7 @@ mod imp {
     const GPU_KEY: &str = "Software\\Microsoft\\DirectX\\UserGpuPreferences";
     const GAMEDVR_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR";
     const GAMECONFIG_KEY: &str = "System\\GameConfigStore";
+    const GAMEBAR_KEY: &str = "Software\\Microsoft\\GameBar";
 
     #[derive(Clone, Copy)]
     enum Desired {
@@ -28,12 +29,16 @@ mod imp {
         desired: Desired,
     }
 
-    const fn tweaks() -> [Tweak; 4] {
+    const fn tweaks() -> [Tweak; 6] {
         [
             Tweak { state_name: "gpu_pref", subkey: GPU_KEY, value: "RobloxPlayerBeta.exe", desired: Desired::Sz("GpuPreference=2;") },
             Tweak { state_name: "gamedvr", subkey: GAMECONFIG_KEY, value: "GameDVR_Enabled", desired: Desired::Dword(0) },
             Tweak { state_name: "app_capture", subkey: GAMEDVR_KEY, value: "AppCaptureEnabled", desired: Desired::Dword(0) },
             Tweak { state_name: "hist_capture", subkey: GAMEDVR_KEY, value: "HistoricalCaptureEnabled", desired: Desired::Dword(0) },
+            // Windows Game Mode: tells Windows that Roblox is a game and that
+            // it should get the full CPU and GPU budget while it runs.
+            Tweak { state_name: "gamemode_allow", subkey: GAMEBAR_KEY, value: "AllowAutoGameMode", desired: Desired::Dword(1) },
+            Tweak { state_name: "gamemode_on", subkey: GAMEBAR_KEY, value: "AutoGameModeEnabled", desired: Desired::Dword(1) },
         ]
     }
 
@@ -87,12 +92,12 @@ mod imp {
             changed |= ok;
         }
         if changed {
-            report.step("Applied Windows tweaks: high-performance GPU for Roblox, Game DVR off");
+            report.step("Applied Windows tweaks: high-performance GPU for Roblox, Game Mode on, Game DVR off");
         }
         changed
     }
 
-    /// True when every tweak already holds the desired value. Cheap: four
+    /// True when every tweak already holds the desired value. Cheap: six
     /// registry reads, so the launch fast path and keep check can call it.
     pub fn matches_all() -> bool {
         tweaks().iter().all(matches)
@@ -125,7 +130,7 @@ mod imp {
         }
         win::reg_delete_tree(RegRoot::CurrentUser, "Software\\Miden");
         if restored {
-            report.step("Restored Windows GPU and Game DVR settings to their original values");
+            report.step("Restored Windows GPU, Game Mode and Game DVR settings to their original values");
         }
         restored
     }

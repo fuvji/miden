@@ -4,9 +4,9 @@
 #![allow(non_snake_case, clippy::too_many_arguments)]
 
 use crate::gdiplus::{Gdiplus, RectF, PIXEL_FORMAT_32BPP_PARGB};
-use crate::{console, Action, Info, Outcome, WM_APP_DONE};
+use crate::{console, panels, Action, Info, Outcome, WM_APP_DONE};
 use miden_core::model::human_bytes;
-use miden_core::{install, ops, win};
+use miden_core::{install, ops, payload, win};
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::OnceLock;
@@ -45,6 +45,7 @@ const CS_VREDRAW: u32 = 0x0001;
 const CS_DROPSHADOW: u32 = 0x0002_0000;
 const SW_SHOW: i32 = 5;
 const SW_MINIMIZE: i32 = 6;
+const SW_HIDE: i32 = 0;
 const HTCAPTION: isize = 2;
 const HTCLIENT: usize = 1;
 const GWLP_USERDATA: i32 = -21;
@@ -68,10 +69,10 @@ const C_BTN: u32 = 0xFFF2F2F2;
 const C_BTN_HOVER: u32 = 0xFFFFFFFF;
 const C_BTN_DOWN: u32 = 0xFFD4D4D4;
 
-const LOGICAL_W: f32 = 360.0;
-const LOGICAL_H: f32 = 292.0;
-const TITLE_H: f32 = 40.0;
-const PAD: f32 = 20.0;
+const LOGICAL_W: f32 = 336.0;
+const LOGICAL_H: f32 = 238.0;
+const TITLE_H: f32 = 36.0;
+const PAD: f32 = 16.0;
 
 #[repr(C)]
 struct WndClassExW {
@@ -90,13 +91,13 @@ struct WndClassExW {
 }
 
 #[repr(C)]
-struct Msg {
-    hwnd: Hwnd,
-    message: u32,
-    w_param: usize,
-    l_param: isize,
-    time: u32,
-    pt: Point,
+pub(crate) struct Msg {
+    pub(crate) hwnd: Hwnd,
+    pub(crate) message: u32,
+    pub(crate) w_param: usize,
+    pub(crate) l_param: isize,
+    pub(crate) time: u32,
+    pub(crate) pt: [i32; 2],
 }
 
 #[repr(C)]
@@ -183,17 +184,17 @@ extern "system" {
 /// The logo mark (transparent PNG) drawn in place of any app title.
 const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo.png");
 
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn invalidate(hwnd: Hwnd) {
+pub(crate) fn invalidate(hwnd: Hwnd) {
     unsafe {
         RedrawWindow(hwnd, ptr::null(), ptr::null_mut(), RDW_INVALIDATE);
     }
 }
 
-fn lparam_point(lparam: isize) -> (f32, f32) {
+pub(crate) fn lparam_point(lparam: isize) -> (f32, f32) {
     let x = (lparam & 0xFFFF) as i16 as f32;
     let y = ((lparam >> 16) & 0xFFFF) as i16 as f32;
     (x, y)
@@ -201,7 +202,7 @@ fn lparam_point(lparam: isize) -> (f32, f32) {
 
 // ---------- GDI+ resources shared by the process ----------
 
-struct Fonts {
+pub(crate) struct Fonts {
     light: *mut c_void,
     semilight: *mut c_void,
     regular: *mut c_void,
@@ -217,14 +218,14 @@ struct Fonts {
 unsafe impl Send for Fonts {}
 unsafe impl Sync for Fonts {}
 
-static GDIP: OnceLock<Gdiplus> = OnceLock::new();
-static FONTS: OnceLock<Fonts> = OnceLock::new();
+pub(crate) static GDIP: OnceLock<Gdiplus> = OnceLock::new();
+pub(crate) static FONTS: OnceLock<Fonts> = OnceLock::new();
 static LOGO: OnceLock<usize> = OnceLock::new();
 
 /// GDI+ bitmap of the embedded logo, created once from the PNG bytes. The
 /// stream stays open for the whole process because the bitmap reads from it;
 /// SHCreateMemStream is resolved at runtime so no import library is needed.
-fn logo_bitmap(gp: &Gdiplus) -> *mut c_void {
+pub(crate) fn logo_bitmap(gp: &Gdiplus) -> *mut c_void {
     let cached = *LOGO.get_or_init(|| {
         let Some(dll) = win::DynLib::load("shlwapi.dll") else { return 0 };
         let create: Option<unsafe extern "system" fn(*const u8, u32) -> *mut c_void> = unsafe { dll.sym("SHCreateMemStream") };
@@ -296,29 +297,28 @@ fn init_gdiplus() -> bool {
 }
 
 #[derive(Clone, Copy)]
-enum Weight {
+pub(crate) enum Weight {
     Light,
     SemiLight,
     Regular,
 }
 
 #[derive(Clone, Copy)]
-enum Align {
+pub(crate) enum Align {
     Left,
     Center,
-    #[allow(dead_code)]
     Right,
 }
 
-struct Painter<'a> {
+pub(crate) struct Painter<'a> {
     gp: &'a Gdiplus,
     g: *mut c_void,
     fonts: &'a Fonts,
-    scale: f32,
+    pub(crate) scale: f32,
 }
 
 impl<'a> Painter<'a> {
-    fn round_path(&self, x: f32, y: f32, w: f32, h: f32, r: f32) -> *mut c_void {
+    pub(crate) fn round_path(&self, x: f32, y: f32, w: f32, h: f32, r: f32) -> *mut c_void {
         let mut path: *mut c_void = ptr::null_mut();
         unsafe {
             (self.gp.create_path)(0, &mut path);
@@ -332,7 +332,7 @@ impl<'a> Painter<'a> {
         path
     }
 
-    fn fill_round(&self, x: f32, y: f32, w: f32, h: f32, r: f32, color: u32) {
+    pub(crate) fn fill_round(&self, x: f32, y: f32, w: f32, h: f32, r: f32, color: u32) {
         unsafe {
             let path = self.round_path(x, y, w, h, r);
             let mut brush: *mut c_void = ptr::null_mut();
@@ -343,7 +343,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn stroke_round(&self, x: f32, y: f32, w: f32, h: f32, r: f32, color: u32, width: f32) {
+    pub(crate) fn stroke_round(&self, x: f32, y: f32, w: f32, h: f32, r: f32, color: u32, width: f32) {
         unsafe {
             let path = self.round_path(x, y, w, h, r);
             let mut pen: *mut c_void = ptr::null_mut();
@@ -354,7 +354,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn circle(&self, cx: f32, cy: f32, radius: f32, color: u32) {
+    pub(crate) fn circle(&self, cx: f32, cy: f32, radius: f32, color: u32) {
         unsafe {
             let mut brush: *mut c_void = ptr::null_mut();
             (self.gp.create_solid_fill)(color, &mut brush);
@@ -363,7 +363,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn line(&self, x1: f32, y1: f32, x2: f32, y2: f32, color: u32, width: f32) {
+    pub(crate) fn line(&self, x1: f32, y1: f32, x2: f32, y2: f32, color: u32, width: f32) {
         unsafe {
             let mut pen: *mut c_void = ptr::null_mut();
             (self.gp.create_pen)(color, width, 2, &mut pen);
@@ -372,7 +372,28 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn font(&self, weight: Weight, size_px: f32) -> *mut c_void {
+    /// Fill a closed polygon (physical coordinates).
+    pub(crate) fn fill_poly(&self, pts: &[(f32, f32)], color: u32) {
+        if pts.len() < 3 {
+            return;
+        }
+        unsafe {
+            let mut path: *mut c_void = ptr::null_mut();
+            (self.gp.create_path)(0, &mut path);
+            for pair in pts.windows(2) {
+                (self.gp.add_line)(path, pair[0].0, pair[0].1, pair[1].0, pair[1].1);
+            }
+            (self.gp.add_line)(path, pts[pts.len() - 1].0, pts[pts.len() - 1].1, pts[0].0, pts[0].1);
+            (self.gp.close_figure)(path);
+            let mut brush: *mut c_void = ptr::null_mut();
+            (self.gp.create_solid_fill)(color, &mut brush);
+            (self.gp.fill_path)(self.g, brush, path);
+            (self.gp.delete_brush)(brush);
+            (self.gp.delete_path)(path);
+        }
+    }
+
+    pub(crate) fn font(&self, weight: Weight, size_px: f32) -> *mut c_void {
         let family = match weight {
             Weight::Light => self.fonts.light,
             Weight::SemiLight => self.fonts.semilight,
@@ -385,7 +406,7 @@ impl<'a> Painter<'a> {
         font
     }
 
-    fn text(&self, text: &str, weight: Weight, size: f32, color: u32, x: f32, y: f32, w: f32, h: f32, align: Align) {
+    pub(crate) fn text(&self, text: &str, weight: Weight, size: f32, color: u32, x: f32, y: f32, w: f32, h: f32, align: Align) {
         let units: Vec<u16> = text.encode_utf16().collect();
         let font = self.font(weight, size * self.scale);
         let fmt = match align {
@@ -412,7 +433,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn measure(&self, text: &str, weight: Weight, size: f32) -> f32 {
+    pub(crate) fn measure(&self, text: &str, weight: Weight, size: f32) -> f32 {
         let units: Vec<u16> = text.encode_utf16().collect();
         let font = self.font(weight, size * self.scale);
         let layout = RectF::new(0.0, 0.0, 2000.0 * self.scale, 200.0 * self.scale);
@@ -434,6 +455,8 @@ enum Hot {
     Close,
     Launch,
     Folder,
+    Settings,
+    Cursors,
     Website,
     GitHub,
 }
@@ -459,6 +482,8 @@ struct Layout {
     close: Box4,
     launch: Box4,
     folder: Box4,
+    settings: Box4,
+    cursors: Box4,
     website: Box4,
     github: Box4,
 }
@@ -471,22 +496,26 @@ impl Layout {
         let pad = PAD;
         let bx = |x: f32, y: f32, w: f32, h: f32| Box4 { x: x * s, y: y * s, w: w * s, h: h * s };
 
-        let site_w = p.measure("Website ↗", Weight::Regular, 11.0) / s + 6.0;
-        let gh_w = p.measure("GitHub ↗", Weight::Regular, 11.0) / s + 6.0;
-        let bottom_y = lh - 24.0;
-        let website_x = lw - pad - site_w;
+        let site_w = p.measure("Website ↗", Weight::Regular, 10.5) / s + 6.0;
+        let gh_w = p.measure("GitHub ↗", Weight::Regular, 10.5) / s + 6.0;
+        let bottom_y = lh - 25.0;
         let github_x = pad;
+        let website_x = github_x + gh_w + 4.0;
 
         let row_w = lw - pad * 2.0;
-        let folder_w = (p.measure("Roblox folder", Weight::Regular, 12.0) / s + 32.0).max(102.0);
-        let launch_w = row_w - folder_w - 10.0;
+        let launch_w = row_w - 48.0;
+        let tool_y = lh - 30.0;
+        let cursors_x = lw - pad - 26.0;
+        let settings_x = cursors_x - 6.0 - 26.0;
 
         Self {
-            card: bx(pad, 90.0, row_w, 74.0),
-            min: bx(lw - 88.0, 4.0, 34.0, 34.0),
-            close: bx(lw - 50.0, 4.0, 34.0, 34.0),
-            launch: bx(pad, 176.0, launch_w, 46.0),
-            folder: bx(pad + launch_w + 10.0, 176.0, folder_w, 46.0),
+            card: bx(pad, 58.0, row_w, 66.0),
+            min: bx(lw - 74.0, 3.0, 32.0, 32.0),
+            close: bx(lw - 40.0, 3.0, 32.0, 32.0),
+            launch: bx(pad, 132.0, launch_w, 40.0),
+            folder: bx(pad + launch_w + 8.0, 132.0, 40.0, 40.0),
+            settings: bx(settings_x, tool_y, 26.0, 26.0),
+            cursors: bx(cursors_x, tool_y, 26.0, 26.0),
             website: bx(website_x - 4.0, bottom_y - 4.0, site_w + 4.0, 24.0),
             github: bx(github_x - 4.0, bottom_y - 4.0, gh_w + 4.0, 24.0),
         }
@@ -504,6 +533,12 @@ impl Layout {
         }
         if self.folder.contains(x, y) {
             return Hot::Folder;
+        }
+        if self.settings.contains(x, y) {
+            return Hot::Settings;
+        }
+        if self.cursors.contains(x, y) {
+            return Hot::Cursors;
         }
         if self.website.contains(x, y) {
             return Hot::Website;
@@ -543,25 +578,30 @@ fn rebuild_layout(app: &mut App) {
     app.layout = Layout::compute(&painter, app.width as f32, app.height as f32);
 }
 
-fn setup_window_chrome(app: &mut App) {
-    let w = app.width;
-    let h = app.height;
+/// Rounded, dark, borderless DWM chrome. Returns true when DWM applied the
+/// rounding (Windows 11); otherwise the caller clips the corners itself.
+pub(crate) fn rounded_chrome(hwnd: Hwnd) -> bool {
     let mut rounded = false;
     if let Some(dwm) = win::DynLib::load("dwmapi.dll") {
         if let Some(set_attr) = unsafe { dwm.sym::<unsafe extern "system" fn(Hwnd, u32, *const c_void, u32) -> i32>("DwmSetWindowAttribute") } {
             let corner: u32 = 2; // DWMWCP_ROUND
-            let hr = unsafe { set_attr(app.hwnd, 33, &corner as *const u32 as *const c_void, 4) };
+            let hr = unsafe { set_attr(hwnd, 33, &corner as *const u32 as *const c_void, 4) };
             let none: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
-            unsafe {
-                set_attr(app.hwnd, 34, &none as *const u32 as *const c_void, 4);
-            }
             let dark: i32 = 1;
             unsafe {
-                set_attr(app.hwnd, 20, &dark as *const i32 as *const c_void, 4);
+                set_attr(hwnd, 34, &none as *const u32 as *const c_void, 4);
+                set_attr(hwnd, 20, &dark as *const i32 as *const c_void, 4);
             }
             rounded = hr == 0;
         }
     }
+    rounded
+}
+
+fn setup_window_chrome(app: &mut App) {
+    let w = app.width;
+    let h = app.height;
+    let rounded = rounded_chrome(app.hwnd);
     app.rounded_by_dwm = rounded;
     if !rounded {
         let r = (34.0 * app.scale) as i32;
@@ -590,42 +630,48 @@ fn start_action(app: &mut App, action: Action) {
     let hwnd = app.hwnd as usize;
     std::thread::spawn(move || {
         let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| ops::backup_dir(&d)));
-        let outcome = match action {
-            Action::Launch => match ops::launch_latest(backup.as_deref()) {
-                Ok((install, _report, status, launched)) => {
-                    let info = Info::from_status(&install, &status);
-                    if launched.priority_set {
-                        Outcome { info, toast: String::new(), bright: false, exit: true }
-                    } else if launched.timed_out {
-                        Outcome { info, toast: "Roblox started, but the priority lock was not confirmed.".into(), bright: false, exit: false }
-                    } else {
-                        Outcome { info, toast: format!("Roblox started via {}.", launched.method), bright: false, exit: true }
-                    }
-                }
-                Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false },
-            },
-            Action::Optimize => match ops::optimize_latest(backup.as_deref()) {
-                Ok((install, report, status)) => Outcome { info: Info::from_status(&install, &status), toast: ops::outcome_line(&report, &status), bright: false, exit: false },
-                Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false },
-            },
-            Action::Install => match ops::ensure_roblox_latest(backup.as_deref()) {
-                Ok((install, report, status, installed)) => {
-                    let info = Info::from_status(&install, &status);
-                    let toast = if installed && report.removed_items > 0 {
-                        format!("Roblox installed · {} removed · {} folders locked", human_bytes(report.removed_bytes), status.locked)
-                    } else if installed {
-                        format!("Roblox installed · {} folders locked", status.locked)
-                    } else {
-                        ops::outcome_line(&report, &status)
-                    };
-                    Outcome { info, toast, bright: false, exit: false }
-                }
-                Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false },
-            },
+        let post = move |outcome: Outcome| {
+            let boxed = Box::into_raw(Box::new(outcome)) as isize;
+            unsafe {
+                PostMessageW(hwnd as Hwnd, WM_APP_DONE, 0, boxed);
+            }
         };
-        let boxed = Box::into_raw(Box::new(outcome)) as isize;
-        unsafe {
-            PostMessageW(hwnd as Hwnd, WM_APP_DONE, 0, boxed);
+        match action {
+            Action::Launch => match ops::launch_latest(backup.as_deref()) {
+                Ok((install, _report, status, _launched)) => {
+                    // Roblox is up: hide the window and stay resident in the
+                    // background until the game exits. The last outcome ends
+                    // the process after cleanup.
+                    post(Outcome { info: Info::from_status(&install, &status), toast: String::new(), bright: false, exit: false, hide: true });
+                    let _session = miden_core::session::watch(backup.as_deref(), true);
+                    post(Outcome { info: Info::gather(), toast: String::new(), bright: false, exit: true, hide: false });
+                }
+                Err(error) => post(Outcome { info: Info::gather(), toast: error, bright: true, exit: false, hide: false }),
+            },
+            Action::Optimize => {
+                let outcome = match ops::optimize_latest(backup.as_deref()) {
+                    Ok((install, report, status)) => Outcome { info: Info::from_status(&install, &status), toast: ops::outcome_line(&report, &status), bright: false, exit: false, hide: false },
+                    Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false, hide: false },
+                };
+                post(outcome);
+            }
+            Action::Install => {
+                let outcome = match ops::ensure_roblox_latest(backup.as_deref()) {
+                    Ok((install, report, status, installed)) => {
+                        let info = Info::from_status(&install, &status);
+                        let toast = if installed && report.removed_items > 0 {
+                            format!("Roblox installed · {} removed · {} folders locked", human_bytes(report.removed_bytes), status.locked)
+                        } else if installed {
+                            format!("Roblox installed · {} folders locked", status.locked)
+                        } else {
+                            ops::outcome_line(&report, &status)
+                        };
+                        Outcome { info, toast, bright: false, exit: false, hide: false }
+                    }
+                    Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false, hide: false },
+                };
+                post(outcome);
+            }
         }
     });
 }
@@ -665,6 +711,24 @@ fn on_click(app: &mut App, hot: Hot) {
                 invalidate(app.hwnd);
             }
         },
+        Hot::Settings => {
+            if app.busy.is_some() {
+                return;
+            }
+            panels::open_settings(app.hwnd, app.scale);
+            app.info = Info::gather();
+            app.hot = Hot::None;
+            invalidate(app.hwnd);
+        }
+        Hot::Cursors => {
+            if app.busy.is_some() {
+                return;
+            }
+            panels::open_cursors(app.hwnd, app.scale);
+            app.info = Info::gather();
+            app.hot = Hot::None;
+            invalidate(app.hwnd);
+        }
         Hot::Website => {
             win::shell_execute("open", install::WEBSITE, None, None, 1);
         }
@@ -684,21 +748,21 @@ fn draw_window_buttons(p: &Painter, app: &App) {
         let cy = b.y + b.h / 2.0;
         let active = app.hot == hot;
         if active {
-            p.circle(cx, cy, 17.0 * s, 0xFF161616);
+            p.circle(cx, cy, 15.0 * s, 0xFF161616);
         }
-        let color = if active { 0xFFF2F2F2 } else { 0xFF9C9C9C };
-        let width = 1.35 * s + 0.15;
+        let color = if active { 0xFFF2F2F2 } else { 0xFF8A8A8A };
+        let width = 1.3 * s + 0.12;
         if kind == 0 {
-            p.line(cx - 5.5 * s, cy, cx + 5.5 * s, cy, color, width);
+            p.line(cx - 5.0 * s, cy, cx + 5.0 * s, cy, color, width);
         } else {
-            let d = 4.6 * s;
+            let d = 4.2 * s;
             p.line(cx - d, cy - d, cx + d, cy + d, color, width);
             p.line(cx - d, cy + d, cx + d, cy - d, color, width);
         }
     }
 }
 
-fn wrap_two(text: &str, max_chars: usize) -> Vec<String> {
+pub(crate) fn wrap_two(text: &str, max_chars: usize) -> Vec<String> {
     if text.chars().count() <= max_chars {
         return vec![text.to_string()];
     }
@@ -720,6 +784,29 @@ fn wrap_two(text: &str, max_chars: usize) -> Vec<String> {
     vec![first, rest]
 }
 
+fn icon_folder(p: &Painter, cx: f32, cy: f32, color: u32) {
+    let s = p.scale;
+    let at = |x: f32, y: f32| (cx + x * s, cy + y * s);
+    let pts = [at(-6.6, -4.6), at(-1.8, -4.6), at(-0.7, -3.0), at(6.6, -3.0), at(6.6, 5.0), at(-6.6, 5.0)];
+    p.fill_poly(&pts, color);
+}
+
+fn icon_cursor(p: &Painter, cx: f32, cy: f32, color: u32) {
+    let s = p.scale;
+    let at = |x: f32, y: f32| (cx + x * s, cy + y * s);
+    let pts = [at(-3.6, -6.2), at(-3.6, 5.0), at(-0.5, 2.2), at(1.7, 6.7), at(3.7, 5.8), at(1.5, 1.4), at(5.2, 1.0)];
+    p.fill_poly(&pts, color);
+}
+
+fn icon_sliders(p: &Painter, cx: f32, cy: f32, color: u32, back: u32) {
+    let s = p.scale;
+    for (y, knob) in [(-4.5f32, 2.3f32), (0.0, -2.7), (4.5, 1.0)] {
+        p.line(cx - 6.2 * s, cy + y * s, cx + 6.2 * s, cy + y * s, color, 1.35 * s + 0.1);
+        p.circle(cx + knob * s, cy + y * s, 2.3 * s, back);
+        p.circle(cx + knob * s, cy + y * s, 1.7 * s, color);
+    }
+}
+
 fn draw_contents(p: &Painter, app: &App) {
     let s = p.scale;
     let lh = app.height as f32 / s;
@@ -727,21 +814,20 @@ fn draw_contents(p: &Painter, app: &App) {
     let info = &app.info;
 
     let logo = logo_bitmap(p.gp);
-
     draw_window_buttons(p, app);
 
     // The mark, centered. No title and no tagline.
     if logo.is_null() {
-        p.text("Miden", Weight::Light, 30.0, C_TEXT, 0.0, 30.0 * s, app.width as f32, 44.0 * s, Align::Center);
+        p.text("Miden", Weight::Light, 26.0, C_TEXT, 0.0, 10.0 * s, app.width as f32, 40.0 * s, Align::Center);
     } else {
-        let size = 56.0 * s;
-        p.image(logo, (app.width as f32 - size) / 2.0, 22.0 * s, size, size);
+        let size = 44.0 * s;
+        p.image(logo, (app.width as f32 - size) / 2.0, 8.0 * s, size, size);
     }
 
     // Status card.
     let c = app.layout.card;
-    p.fill_round(c.x, c.y, c.w, c.h, 16.0 * s, C_CARD);
-    p.stroke_round(c.x, c.y, c.w, c.h, 16.0 * s, C_CARD_LINE, 1.0);
+    p.fill_round(c.x, c.y, c.w, c.h, 14.0 * s, C_CARD);
+    p.stroke_round(c.x, c.y, c.w, c.h, 14.0 * s, C_CARD_LINE, 1.0);
     let dot_color = if !info.found {
         0xFF5A5A5A
     } else if info.optimized {
@@ -749,21 +835,22 @@ fn draw_contents(p: &Painter, app: &App) {
     } else {
         0xFF9A9A9A
     };
-    p.circle(c.x + 16.0 * s, c.y + 20.5 * s, 3.0 * s, dot_color);
-    p.text(info.title(), Weight::SemiLight, 13.0, if info.found { C_TEXT } else { C_TEXT_SOFT }, c.x + 28.0 * s, c.y + 9.0 * s, c.w - 130.0 * s, 24.0 * s, Align::Left);
+    p.circle(c.x + 14.0 * s, c.y + 17.0 * s, 2.7 * s, dot_color);
+    p.text(info.title(), Weight::SemiLight, 12.5, if info.found { C_TEXT } else { C_TEXT_SOFT }, c.x + 23.0 * s, c.y + 6.0 * s, c.w - 122.0 * s, 22.0 * s, Align::Left);
 
     // Badge.
     let badge = info.badge();
-    let badge_w = p.measure(badge, Weight::Light, 8.5) + 14.0 * s;
-    let badge_h = 18.0 * s;
-    let badge_x = c.x + c.w - 12.0 * s - badge_w;
-    let badge_y = c.y + 11.0 * s;
-    p.fill_round(badge_x, badge_y, badge_w, badge_h, 9.0 * s, C_BADGE_BG);
-    p.stroke_round(badge_x, badge_y, badge_w, badge_h, 9.0 * s, C_BADGE_LINE, 1.0);
-    p.text(badge, Weight::Light, 8.5, C_BADGE_TEXT, badge_x, badge_y, badge_w, badge_h, Align::Center);
+    let badge_w = p.measure(badge, Weight::Light, 8.0) + 14.0 * s;
+    let badge_h = 17.0 * s;
+    let badge_x = c.x + c.w - 11.0 * s - badge_w;
+    let badge_y = c.y + 8.0 * s;
+    p.fill_round(badge_x, badge_y, badge_w, badge_h, 8.5 * s, C_BADGE_BG);
+    p.stroke_round(badge_x, badge_y, badge_w, badge_h, 8.5 * s, C_BADGE_LINE, 1.0);
+    p.text(badge, Weight::Light, 8.0, C_BADGE_TEXT, badge_x, badge_y, badge_w, badge_h, Align::Center);
 
     // Stats.
-    let col_x = [c.x + 16.0 * s, c.x + 118.0 * s, c.x + 220.0 * s];
+    let col_x = [c.x + 14.0 * s, c.x + 102.0 * s, c.x + 196.0 * s];
+    let col_w = [84.0 * s, 90.0 * s, 96.0 * s];
     let labels = ["BLOAT LEFT", "FOLDERS LOCKED", "PRIORITY"];
     let v1 = if !info.found {
         "—".to_string()
@@ -773,11 +860,10 @@ fn draw_contents(p: &Painter, app: &App) {
         human_bytes(info.bloat_bytes)
     };
     let v2 = if !info.found { "—".to_string() } else { format!("{} / {}", info.locked, info.lock_total) };
-    let v3 = "Above normal".to_string();
-    let values = [v1, v2, v3];
+    let values = [v1, v2, "Above normal".to_string()];
     for i in 0..3 {
-        p.text(labels[i], Weight::Light, 8.5, C_FAINT, col_x[i], c.y + 36.0 * s, 98.0 * s, 11.0 * s, Align::Left);
-        p.text(&values[i], Weight::SemiLight, 12.5, C_VALUE, col_x[i], c.y + 48.0 * s, 98.0 * s, 17.0 * s, Align::Left);
+        p.text(labels[i], Weight::Light, 8.0, C_FAINT, col_x[i], c.y + 32.0 * s, col_w[i], 11.0 * s, Align::Left);
+        p.text(&values[i], Weight::SemiLight, 11.5, C_VALUE, col_x[i], c.y + 43.5 * s, col_w[i], 17.0 * s, Align::Left);
     }
 
     // Launch button.
@@ -796,15 +882,17 @@ fn draw_contents(p: &Painter, app: &App) {
     if line != 0 {
         p.stroke_round(b.x, b.y, b.w, b.h, b.h / 2.0, line, 1.0);
     }
-    p.text(label, Weight::SemiLight, 14.0, label_color, b.x, b.y, b.w, b.h, Align::Center);
+    p.text(label, Weight::SemiLight, 13.5, label_color, b.x, b.y, b.w, b.h, Align::Center);
 
-    // Roblox folder: secondary pill that opens the newest install folder.
+    // Roblox folder: compact icon button that opens the newest install folder.
     let f = app.layout.folder;
-    let (f_fill, f_line, f_text): (u32, u32, u32) = if !info.found {
+    let f_hot = app.hot == Hot::Folder;
+    let f_down = app.mouse_down && app.pressed == Hot::Folder;
+    let (f_fill, f_line, f_ic): (u32, u32, u32) = if !info.found {
         (0, 0xFF1A1A1A, 0xFF4A4A4A)
-    } else if app.mouse_down && app.pressed == Hot::Folder {
+    } else if f_down {
         (0xFF171717, 0xFF3C3C3C, 0xFFF2F2F2)
-    } else if app.hot == Hot::Folder {
+    } else if f_hot {
         (0xFF101010, 0xFF383838, 0xFFF2F2F2)
     } else {
         (0, 0xFF262626, 0xFFC6C6C6)
@@ -813,29 +901,54 @@ fn draw_contents(p: &Painter, app: &App) {
         p.fill_round(f.x, f.y, f.w, f.h, f.h / 2.0, f_fill);
     }
     p.stroke_round(f.x, f.y, f.w, f.h, f.h / 2.0, f_line, 1.0);
-    p.text("Roblox folder", Weight::Regular, 12.0, f_text, f.x, f.y, f.w, f.h, Align::Center);
+    icon_folder(p, f.x + f.w / 2.0, f.y + f.h / 2.0, f_ic);
 
     // Toast.
     if !app.toast.is_empty() {
         let color = if app.toast_bright { 0xFFE2E2E2 } else { 0xFF858585 };
-        let lines = wrap_two(&app.toast, 56);
-        let ty = 230.0 * s;
+        let lines = wrap_two(&app.toast, 62);
+        let ty = 177.0 * s;
         for (i, line) in lines.iter().take(2).enumerate() {
-            p.text(line, Weight::Regular, 10.5, color, 24.0 * s, ty + i as f32 * 14.0 * s, app.width as f32 - 48.0 * s, 14.0 * s, Align::Center);
+            p.text(line, Weight::Regular, 10.0, color, 16.0 * s, ty + i as f32 * 13.0 * s, app.width as f32 - 32.0 * s, 13.0 * s, Align::Center);
         }
     }
 
-    // Bottom bar.
-    let bottom_y = (lh - 24.0) * s;
+    // Bottom bar: links on the left, ClientSettings and Cursors tools on the right.
+    let bottom_y = (lh - 25.0) * s;
     let bottom_text = |hot: bool| if hot { 0xFFEDEDED } else { 0xFF737373 };
     let gbox = app.layout.github;
-    p.text("GitHub ↗", Weight::Regular, 11.0, bottom_text(app.hot == Hot::GitHub), gbox.x + 4.0 * s, bottom_y, gbox.w, 16.0 * s, Align::Left);
     let wbox = app.layout.website;
-    p.text("Website ↗", Weight::Regular, 11.0, bottom_text(app.hot == Hot::Website), wbox.x + 4.0 * s, bottom_y, wbox.w, 16.0 * s, Align::Left);
+    p.text("GitHub ↗", Weight::Regular, 10.5, bottom_text(app.hot == Hot::GitHub), gbox.x + 4.0 * s, bottom_y, gbox.w, 16.0 * s, Align::Left);
+    p.text("Website ↗", Weight::Regular, 10.5, bottom_text(app.hot == Hot::Website), wbox.x + 4.0 * s, bottom_y, wbox.w, 16.0 * s, Align::Left);
+
+    let custom_settings = payload::settings_custom();
+    let custom_cursors = payload::cursors_dir().is_dir();
+    let draw_tool = |hot: Hot, tb: Box4, custom: bool, kind: u8| {
+        let is_hot = app.hot == hot;
+        let is_down = app.mouse_down && app.pressed == hot;
+        let cx = tb.x + tb.w / 2.0;
+        let cy = tb.y + tb.h / 2.0;
+        let bg = if is_down { 0xFF171717 } else if is_hot { 0xFF101010 } else { 0 };
+        if bg != 0 {
+            p.fill_round(tb.x, tb.y, tb.w, tb.h, 8.0 * s, bg);
+        }
+        let color = if is_hot { 0xFFF2F2F2 } else { 0xFFB8B8B8 };
+        if kind == 0 {
+            icon_sliders(p, cx, cy, color, if bg != 0 { bg } else { 0xFF000000 });
+        } else {
+            icon_cursor(p, cx, cy, color);
+        }
+        // A small dot marks a saved custom profile or custom cursors.
+        if custom {
+            p.circle(tb.x + tb.w - 5.5 * s, tb.y + 5.5 * s, 2.0 * s, 0xFFF2F2F2);
+        }
+    };
+    draw_tool(Hot::Settings, app.layout.settings, custom_settings, 0);
+    draw_tool(Hot::Cursors, app.layout.cursors, custom_cursors, 1);
 }
 
-fn paint(app: &App, hdc: *mut c_void) {
-    let _ = hdc;
+/// Draw one frame into a 32-bit buffer, then blit it to `hwnd` in one call.
+pub(crate) fn render(hwnd: Hwnd, w: i32, h: i32, scale: f32, draw: &dyn Fn(&Painter)) {
     let gp = match GDIP.get() {
         Some(gp) => gp,
         None => return,
@@ -844,10 +957,9 @@ fn paint(app: &App, hdc: *mut c_void) {
         Some(f) => f,
         None => return,
     };
-    let w = app.width.max(1);
-    let h = app.height.max(1);
+    let w = w.max(1);
+    let h = h.max(1);
 
-    // Draw the whole frame into a 32-bit buffer, then blit it in one call.
     let mut bitmap: *mut c_void = ptr::null_mut();
     let status = unsafe { (gp.create_bitmap)(w, h, 0, PIXEL_FORMAT_32BPP_PARGB, ptr::null_mut(), &mut bitmap) };
     if status != 0 || bitmap.is_null() {
@@ -861,10 +973,12 @@ fn paint(app: &App, hdc: *mut c_void) {
         (gp.set_text_hint)(g, 3); // TextRenderingHintAntiAliasGridFit
         (gp.graphics_clear)(g, 0xFF00_0000);
     }
-    let painter = Painter { gp, g, fonts, scale: app.scale };
-    draw_contents(&painter, app);
+    {
+        let painter = Painter { gp, g, fonts, scale };
+        draw(&painter);
+    }
 
-    let window_dc = unsafe { GetDC(app.hwnd) };
+    let window_dc = unsafe { GetDC(hwnd) };
     if !window_dc.is_null() {
         let mut screen: *mut c_void = ptr::null_mut();
         unsafe {
@@ -872,13 +986,17 @@ fn paint(app: &App, hdc: *mut c_void) {
             (gp.set_pixel_offset)(screen, 2);
             (gp.draw_image_rect)(screen, bitmap, 0, 0, w, h);
             (gp.delete_graphics)(screen);
-            ReleaseDC(app.hwnd, window_dc);
+            ReleaseDC(hwnd, window_dc);
         }
     }
     unsafe {
         (gp.delete_graphics)(g);
         (gp.dispose_image)(bitmap);
     }
+}
+
+fn paint(app: &App, _hdc: *mut c_void) {
+    render(app.hwnd, app.width, app.height, app.scale, &|p| draw_contents(p, app));
 }
 
 // ---------- Window procedure ----------
@@ -962,7 +1080,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             ScreenToClient(hwnd, &mut pt);
             let px = pt.x as f32;
             let py = pt.y as f32;
-            if py < TITLE_H * app.scale && px < app.width as f32 - 92.0 * app.scale {
+            if py < TITLE_H * app.scale && px < app.width as f32 - 76.0 * app.scale {
                 return HTCAPTION;
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -1018,9 +1136,18 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             app.toast_bright = outcome.bright;
             app.pressed = Hot::None;
             app.mouse_down = false;
+            if outcome.hide {
+                // Roblox is running: hide the window and release its working
+                // set. The window does no idle work while it stays resident.
+                unsafe {
+                    ShowWindow(hwnd, SW_HIDE);
+                }
+                miden_core::win::trim_working_set();
+                return 0;
+            }
             invalidate(hwnd);
             if outcome.exit {
-                // Roblox is up: close Miden and end the process at once.
+                // Roblox exited and cleanup finished: end Miden.
                 DestroyWindow(hwnd);
                 std::process::exit(0);
             }

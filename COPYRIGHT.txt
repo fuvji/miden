@@ -1,0 +1,11 @@
+Miden — an optimized Roblox launcher, not a bootstrapper.
+
+Copyright (c) 2026 @epufk
+
+Made by @epufk (https://github.com/epufk).
+
+Website: https://fuvji.github.io/miden
+Source:  https://github.com/fuvji/Miden
+
+MIT licensed. See LICENSE.
+Not affiliated with Roblox Corporation. Roblox is a trademark of Roblox Corporation.

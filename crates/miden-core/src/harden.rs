@@ -4,6 +4,7 @@
 use crate::assets;
 use crate::lock;
 use crate::model::{human_bytes, Install, Platform, Report};
+use crate::payload;
 use crate::rules;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -126,7 +127,7 @@ fn purge_children(dir: &Path, batch: &mut Batch) {
     }
 }
 
-fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
@@ -165,11 +166,10 @@ fn clean_ssl(install: &Install, report: &mut Report) {
     }
     let mut batch = Batch::default();
     for dir in dirs {
-        if dir.is_dir() {
-            purge_children(&dir, &mut batch);
-        }
+        // The whole ssl folder goes; Roblox does not need it to run.
+        batch.purge(&dir);
     }
-    batch.report(report, "Erased ssl certificates");
+    batch.report(report, "Erased the ssl folder");
 }
 
 fn clean_platform_content(install: &Install, report: &mut Report) {
@@ -179,7 +179,7 @@ fn clean_platform_content(install: &Install, report: &mut Report) {
 }
 
 fn clean_extra_content(install: &Install, report: &mut Report) {
-    for name in rules::EXTRA_TEXTURE_DIRS {
+    for name in rules::EXTRA_TEXTURE_DIRS.iter().chain(rules::EXTRA_JUNK_DIRS) {
         let path = install.extra_content().join(name);
         if let Some(bytes) = remove_path(&path) {
             report.removed_bytes += bytes;
@@ -327,10 +327,11 @@ fn clean_dead_files(install: &Install, report: &mut Report) {
 
 // ---------- ClientSettings and cursors ----------
 
-/// True when the installed settings file is byte-identical to Miden's.
+/// True when the installed settings file is byte-identical to the effective
+/// profile (the saved custom one, or Miden's tuned default).
 pub fn settings_match(install: &Install) -> bool {
     fs::read(install.settings.join("ClientAppSettings.json"))
-        .map(|data| data == assets::CLIENT_APP_SETTINGS.as_bytes())
+        .map(|data| data == payload::settings_bytes())
         .unwrap_or(false)
 }
 
@@ -338,7 +339,7 @@ fn install_client_settings(install: &Install, report: &mut Report) {
     if !settings_match(install) {
         let target = install.settings.join("ClientAppSettings.json");
         clear_readonly(&target);
-        if fs::create_dir_all(&install.settings).is_ok() && fs::write(&target, assets::CLIENT_APP_SETTINGS).is_ok() {
+        if fs::create_dir_all(&install.settings).is_ok() && fs::write(&target, payload::settings_bytes()).is_ok() {
             report.step("Installed tuned ClientSettings");
         } else {
             report.note("Could not write ClientSettings; run Miden as administrator");
@@ -352,14 +353,16 @@ fn install_client_settings(install: &Install, report: &mut Report) {
     }
 }
 
-/// True when the Cursors folder contains exactly Miden's cursor files.
+/// True when the Cursors folder contains exactly the effective cursor files
+/// (custom picks where saved, bundled cursors everywhere else).
 pub fn cursors_match(target: &Path) -> bool {
     if !target.is_dir() {
         return false;
     }
-    for (rel, bytes) in assets::CURSORS {
+    for (rel, _) in assets::CURSORS {
+        let want = payload::cursor_bytes(rel);
         match fs::read(target.join(rel)) {
-            Ok(data) if data == *bytes => {}
+            Ok(data) if data == want => {}
             _ => return false,
         }
     }
@@ -383,12 +386,12 @@ fn install_cursors(install: &Install, backup_dir: Option<&Path>, report: &mut Re
         let _ = fs::remove_dir_all(&target);
     }
     let mut ok = true;
-    for (rel, bytes) in assets::CURSORS {
+    for (rel, _) in assets::CURSORS {
         let path = target.join(rel);
         if let Some(parent) = path.parent() {
             ok &= fs::create_dir_all(parent).is_ok();
         }
-        ok &= fs::write(&path, bytes).is_ok();
+        ok &= fs::write(&path, payload::cursor_bytes(rel)).is_ok();
     }
     if ok {
         report.step("Installed the custom Miden cursors");
@@ -427,40 +430,30 @@ fn clean_logs(platform: Platform, report: &mut Report) {
     }
 }
 
-/// Erase Roblox's user-profile caches once: downloaded asset storage, cached
-/// setup packages and capture temp files. Roblox rebuilds them on demand.
-/// Skipped while Roblox is running, and marked done in Miden's state so later
-/// optimize passes never wipe the asset cache again. Uninstall removes the
-/// marker with the rest of Miden's state.
-#[cfg(windows)]
-fn clean_caches_once(report: &mut Report) {
-    use crate::win::{self, RegRoot};
-    if win::reg_get_sz(RegRoot::CurrentUser, crate::tweaks::STATE_KEY, "cache_clean").is_some() {
-        return;
+/// Erase everything a Roblox session leaves in the user profile: logs, crash
+/// dumps, downloaded package caches, installer temp, patch backups, capture
+/// temp, asset storage and the embedded browser cache. Run only while no
+/// Roblox or installer process is alive. Roblox rebuilds what it needs.
+pub fn clean_post_play(report: &mut Report) {
+    #[cfg(windows)]
+    {
+        let Some(base) = std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox")) else { return };
+        let mut batch = Batch::default();
+        for rel in rules::POST_PLAY_PATHS {
+            batch.purge(&base.join(rel));
+        }
+        batch.report(report, "Erased Roblox logs, traces and caches");
     }
-    if !win::processes_named("RobloxPlayerBeta.exe").is_empty() {
-        return;
+    #[cfg(not(windows))]
+    {
+        let _ = report;
     }
-    let Some(base) = std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox")) else { return };
-    let mut batch = Batch::default();
-    for rel in rules::USER_CACHE_PATHS {
-        batch.purge(&base.join(rel));
-    }
-    batch.report(report, "Erased Roblox caches (one-time cleanup)");
-    win::reg_set_sz(RegRoot::CurrentUser, crate::tweaks::STATE_KEY, "cache_clean", "1");
 }
-
-#[cfg(not(windows))]
-fn clean_caches_once(_report: &mut Report) {}
 
 // ---------- Locking ----------
 
 /// Lock every folder Miden owns on this install. Returns how many locked.
 pub fn apply_locks(install: &Install) -> u32 {
-    let ssl = install.ssl();
-    if !ssl.exists() {
-        let _ = fs::create_dir_all(&ssl);
-    }
     let mut locked = 0u32;
     for dir in install.locked_dirs() {
         if dir.is_dir() && lock::lock(&dir) {
@@ -510,7 +503,12 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     install_cursors(install, opts.backup_dir, &mut report);
     if opts.clean_logs {
         clean_logs(install.platform, &mut report);
-        clean_caches_once(&mut report);
+        // User-profile logs, caches, traces and tracker files go too, but
+        // only while no Roblox player is running (files in use are skipped).
+        #[cfg(windows)]
+        if crate::win::processes_named("RobloxPlayerBeta.exe").is_empty() {
+            clean_post_play(&mut report);
+        }
     }
     if opts.apply_tweaks {
         #[cfg(windows)]
@@ -552,14 +550,15 @@ pub fn verify(install: &Install) -> Status {
     if install.platform == Platform::MacOs {
         ssl_dirs.push(install.root.join("MacOS").join("RobloxPlayerInstaller.app").join("Contents").join("Resources").join("ssl"));
     }
+    // The ssl folder must be gone entirely; its presence is bloat.
     for dir in &ssl_dirs {
-        count_children(dir);
+        add(dir, &mut bytes, &mut items);
     }
     count_children(&install.platform_content().join("pc"));
     bytes += batch.0;
     items += batch.1;
 
-    for name in rules::EXTRA_TEXTURE_DIRS {
+    for name in rules::EXTRA_TEXTURE_DIRS.iter().chain(rules::EXTRA_JUNK_DIRS) {
         add(&install.extra_content().join(name), &mut bytes, &mut items);
     }
 
@@ -667,7 +666,7 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
         report.step(format!("Unlocked {unlocked} Roblox folders"));
     }
     if settings_match(install) {
-        for dir in [install.content(), install.settings.clone(), install.ssl(), install.extra_content(), install.platform_content(), install.shaders()] {
+        for dir in [install.content(), install.settings.clone(), install.extra_content(), install.platform_content(), install.shaders()] {
             lock::prepare_modify(&dir);
         }
         let path = install.settings.join("ClientAppSettings.json");
@@ -710,6 +709,7 @@ mod tests {
             "PlatformContent/pc/terrain",
             "ExtraContent/textures",
             "ExtraContent/texture",
+            "ExtraContent/translations",
             "ExtraContent/places",
             "ExtraContent/LuaPackages",
             "shaders",
@@ -736,6 +736,7 @@ mod tests {
         fs::write(version.join("PlatformContent/pc/terrain/b.tex"), b"terrain").unwrap();
         fs::write(version.join("ExtraContent/textures/big.tex"), vec![2u8; 4096]).unwrap();
         fs::write(version.join("ExtraContent/texture/old.tex"), b"x").unwrap();
+        fs::write(version.join("ExtraContent/translations/CoreScriptLocalization.csv"), b"loc").unwrap();
         fs::write(version.join("ExtraContent/places/AbuseReportingTest.rbxl"), b"t").unwrap();
         fs::write(version.join("ExtraContent/places/Maquettes.rbxl"), b"m").unwrap();
         fs::write(version.join("ExtraContent/LuaPackages/keep.lua"), b"k").unwrap();
@@ -789,13 +790,14 @@ mod tests {
         let report = optimize(&install, &opts);
         assert!(report.changed);
         assert!(report.removed_items > 0);
-        assert_eq!(report.locked, 7, "all seven folders should be locked: {:?}", report.notes);
+        assert_eq!(report.locked, 6, "all six folders should be locked: {:?}", report.notes);
 
         // Removed.
-        assert!(!install.ssl().join("cacert.pem").exists());
+        assert!(!install.ssl().exists(), "the whole ssl folder must be erased");
         assert!(fs::read_dir(install.platform_content().join("pc")).unwrap().next().is_none());
         assert!(!install.extra_content().join("textures").exists());
         assert!(!install.extra_content().join("texture").exists());
+        assert!(!install.extra_content().join("translations").exists());
         assert!(!install.extra_content().join("places/AbuseReportingTest.rbxl").exists());
         assert!(install.extra_content().join("places/Maquettes.rbxl").exists());
         assert!(!install.content().join("models/Thumbnails").exists());
@@ -840,13 +842,13 @@ mod tests {
         let status = verify(&install);
         assert_eq!(status.bloat_items, 0, "unexpected bloat left: {status:?}");
         assert_eq!(status.shader, "D3D11");
-        assert_eq!(status.locked, 7);
+        assert_eq!(status.locked, 6);
         assert!(status.optimized);
 
         // Second run changes nothing.
         let second = optimize(&install, &opts);
         assert!(!second.changed, "second pass should be a no-op: {:?}", second.steps);
-        assert_eq!(second.locked, 7);
+        assert_eq!(second.locked, 6);
 
         // Unlock for cleanup so temp files can be removed.
         release_locks(&install);
