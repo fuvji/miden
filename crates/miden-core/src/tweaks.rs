@@ -1,4 +1,4 @@
-//! Windows performance tweaks that pair with the launcher: high-performance GPU
+//! Windows performance tweaks that pair with the client: high-performance GPU
 //! preference for the player, Game DVR capture off, Game Mode on, hibernation
 //! off, and an AppCompat layer for every Roblox player exe (high DPI aware, no
 //! fullscreen optimisation). Original values are saved once so Restore and

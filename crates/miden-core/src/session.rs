@@ -15,6 +15,7 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 type Hwnd = *mut c_void;
@@ -155,6 +156,15 @@ fn roblox_pids() -> Vec<u32> {
     win::processes_named("RobloxPlayerBeta.exe")
 }
 
+/// Share the live Roblox process list with the overlay thread.
+fn publish_pids(shared: &Arc<Mutex<Vec<u32>>>, pids: &[u32]) {
+    if let Ok(mut guard) = shared.lock() {
+        if guard.as_slice() != pids {
+            *guard = pids.to_vec();
+        }
+    }
+}
+
 fn foreground_pid() -> u32 {
     unsafe {
         let hwnd = GetForegroundWindow();
@@ -280,8 +290,9 @@ fn sync_tracked(tracked: &mut Vec<Tracked>, pids: &[u32], active: bool) {
 /// Stay resident until every Roblox player process exits, then clean up.
 /// `backup` is the cursor backup folder; `full_cleanup` runs the full
 /// optimize pass after the cleanup (needs administrator rights; pass
-/// `win::is_elevated()` when the caller may run unelevated).
-pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
+/// `win::is_elevated()` when the caller may run unelevated). With `overlay`
+/// the metric overlay shows over the Roblox window for the whole session.
+pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> SessionReport {
     FOREGROUND_CHANGED.store(false, Ordering::Relaxed);
     let hook = unsafe {
         SetWinEventHook(
@@ -297,6 +308,8 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
 
     let pointer = RawPointer::off();
     self_low_footprint(true);
+    let shared_pids: Arc<Mutex<Vec<u32>>> = Arc::new(Mutex::new(Vec::new()));
+    let overlay = if overlay { crate::overlay::spawn(Arc::clone(&shared_pids)) } else { None };
     let mut tracked: Vec<Tracked> = Vec::new();
     let mut active = true;
     let mut seen_foreground = false;
@@ -307,6 +320,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
     loop {
         let pids = roblox_pids();
         if !pids.is_empty() {
+            publish_pids(&shared_pids, &pids);
             sync_tracked(&mut tracked, &pids, active);
             break;
         }
@@ -326,6 +340,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
                 if pids.is_empty() {
                     break;
                 }
+                publish_pids(&shared_pids, &pids);
                 let focused = pids.contains(&foreground_pid());
                 if focused {
                     seen_foreground = true;
@@ -348,6 +363,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
                 if pids.is_empty() {
                     break;
                 }
+                publish_pids(&shared_pids, &pids);
                 sync_tracked(&mut tracked, &pids, active);
                 if tracked.is_empty() {
                     // Processes exist but cannot be opened; poll softly.
@@ -369,6 +385,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
                 if pids.is_empty() {
                     break;
                 }
+                publish_pids(&shared_pids, &pids);
                 if seen_foreground {
                     let want = in_fullscreen_game(&pids);
                     if want != active {
@@ -399,6 +416,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
                 if pids.is_empty() {
                     break;
                 }
+                publish_pids(&shared_pids, &pids);
                 sync_tracked(&mut tracked, &pids, active);
             }
             // Messages (including WinEvent callbacks) are delivered here; a
@@ -411,6 +429,10 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool) -> SessionReport {
         unsafe {
             UnhookWinEvent(hook);
         }
+    }
+    // The overlay closes before cleanup, so it never lingers over the desktop.
+    if let Some(handle) = overlay {
+        handle.stop();
     }
     for t in tracked.drain(..) {
         unsafe {

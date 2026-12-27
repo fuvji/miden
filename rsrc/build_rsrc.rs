@@ -23,7 +23,7 @@ fn manifest_xml(description: &str, require_admin: bool, is_dll_like: bool) -> St
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="Miden.Launcher" version="1.0.0.0" processorArchitecture="amd64"/>
+  <assemblyIdentity type="win32" name="Miden.Client" version="1.0.0.0" processorArchitecture="amd64"/>
   <description>{description}</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
@@ -119,12 +119,12 @@ fn version_info(description: &str, product: &str, original_name: &str, version: 
         fixed.extend_from_slice(&word.to_le_bytes());
     }
     let strings = vec![
-        version_string("Comments", "Made by @epufk (https://github.com/epufk)"),
-        version_string("CompanyName", "@epufk"),
+        version_string("Comments", "Made by @fuvji (https://github.com/fuvji)"),
+        version_string("CompanyName", "@fuvji"),
         version_string("FileDescription", description),
         version_string("FileVersion", version),
         version_string("InternalName", "Miden"),
-        version_string("LegalCopyright", "Copyright (c) 2026 @epufk"),
+        version_string("LegalCopyright", "Copyright (c) 2026 @fuvji"),
         version_string("OriginalFilename", original_name),
         version_string("ProductName", product),
         version_string("ProductVersion", version),

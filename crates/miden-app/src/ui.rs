@@ -880,7 +880,7 @@ fn start_action(app: &mut App, action: Action) {
                     // background until the game exits. The last outcome ends
                     // the process after cleanup.
                     post(Outcome { info: Info::from_status(&status), toast: Toast::none(), exit: false, hide: true });
-                    let _session = miden_core::session::watch(backup.as_deref(), true);
+                    let _session = miden_core::session::watch(backup.as_deref(), true, miden_core::payload::app_overlay());
                     post(Outcome { info: Info::gather(), toast: Toast::none(), exit: true, hide: false });
                 }
                 Err(error) => post(Outcome { info: Info::gather(), toast: Toast::new(&error, Tone::Bad), exit: false, hide: false }),
@@ -1518,8 +1518,11 @@ pub fn run(info: Info) {
     let gp = GDIP.get().expect("gdiplus");
     let fonts = FONTS.get().expect("fonts");
 
+    // MIDEN_SCALE overrides the UI scale (1.0–4.0): sharp previews and
+    // screenshots on any monitor, and a manual size choice on odd displays.
+    let scale_env = std::env::var("MIDEN_SCALE").ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| (1.0..=4.0).contains(v));
     let system_dpi = unsafe { GetDpiForSystem() };
-    let scale = if system_dpi >= 72 { system_dpi as f32 / 96.0 } else { 1.0 };
+    let scale = scale_env.unwrap_or(if system_dpi >= 72 { system_dpi as f32 / 96.0 } else { 1.0 });
     let width = (LOGICAL_W * scale).round() as i32;
     let height = (LOGICAL_H * scale).round() as i32;
 

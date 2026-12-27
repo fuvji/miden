@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Miden, an optimized Roblox launcher for Windows."
+description = "Miden, the optimized Roblox client for Windows."
 
 [[bin]]
 name = "Miden"

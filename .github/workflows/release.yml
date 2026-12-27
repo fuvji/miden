@@ -112,6 +112,8 @@ jobs:
           for attempt in $(seq 1 60); do
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               gh release upload "$tag" "dist/${{ matrix.artifact }}.tar.gz" --repo "$GITHUB_REPOSITORY" --clobber
+              sha256sum "dist/${{ matrix.artifact }}.tar.gz" | awk '{print $1}' > "dist/${{ matrix.artifact }}.tar.gz.sha256"
+              gh release upload "$tag" "dist/${{ matrix.artifact }}.tar.gz.sha256" --repo "$GITHUB_REPOSITORY" --clobber
               exit 0
             fi
             sleep 10
@@ -128,6 +130,9 @@ jobs:
           path: dist
           pattern: miden-*
           merge-multiple: true
+
+      - name: Write SHA256SUMS.txt
+        run: cd dist && sha256sum miden-* > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - uses: softprops/action-gh-release@v2
         with:

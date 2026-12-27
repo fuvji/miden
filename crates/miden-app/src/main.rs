@@ -140,7 +140,7 @@ pub struct Outcome {
 }
 
 #[cfg(windows)]
-const HELP: &str = "Miden - a light, optimized Roblox launcher
+const HELP: &str = "Miden - a light, optimized Roblox client
 
 Usage:
   Miden                 Open the Miden window
@@ -155,7 +155,8 @@ Usage:
   Miden --cursors [id]  List the cursor variants, or set one by name or index
   Miden --export <file> Write the whole Miden profile to one settings file
   Miden --import <file> Load a Miden settings file and apply it
-  Miden --reset-all     Reset ClientSettings, cursors, font and FPS cap to defaults
+  Miden --reset-all     Reset ClientSettings, cursors, font, FPS cap and overlay to defaults
+  Miden --overlay [on|off]  Show or set the metric overlay over Roblox
   Miden --versions      List every detected Roblox install
   Miden --install       Install Miden; install Roblox Player too when it is missing
   Miden --uninstall     Remove every change Miden made
@@ -200,7 +201,7 @@ fn main() {
         cmd_keep();
         return;
     }
-    if has("--fps") || has("--font") || has("--cursors") || has("--export") || has("--import") || has("--reset-all") {
+    if has("--fps") || has("--font") || has("--cursors") || has("--overlay") || has("--export") || has("--import") || has("--reset-all") {
         console::attach();
         if !cmd_profile(&args) {
             std::process::exit(1);
@@ -244,7 +245,7 @@ fn cmd_uri(uri: &str) {
 #[cfg(windows)]
 fn run_session(backup: Option<&std::path::Path>) {
     console::line("Miden is staying in the background: boost on focus, idle in the background, clean up when Roblox exits.");
-    let session = miden_core::session::watch(backup, true);
+    let session = miden_core::session::watch(backup, true, miden_core::payload::app_overlay());
     if session.pointer_off {
         console::line("Mouse acceleration was off while Roblox ran · restored");
     }
@@ -441,6 +442,30 @@ fn cmd_profile(args: &[String]) -> bool {
         }
         return true;
     }
+    if args.iter().any(|a| a == "--overlay") {
+        match value_after("--overlay").as_deref() {
+            Some("on") | Some("true") | Some("1") => {
+                if let Err(e) = payload::set_app_overlay(true) {
+                    console::line(&format!("miden: {e}"));
+                    return false;
+                }
+                console::line("Metric overlay on (shows over Roblox while you play)");
+            }
+            Some("off") | Some("false") | Some("0") => {
+                if let Err(e) = payload::set_app_overlay(false) {
+                    console::line(&format!("miden: {e}"));
+                    return false;
+                }
+                console::line("Metric overlay off");
+            }
+            None => console::line(&format!("Metric overlay {} (use --overlay on or --overlay off)", if payload::app_overlay() { "on" } else { "off" })),
+            Some(other) => {
+                console::line(&format!("miden: unknown overlay value '{other}'. Use on or off."));
+                return false;
+            }
+        }
+        return true;
+    }
     if let Some(path) = value_after("--export") {
         let text = payload::export_bundle();
         return match std::fs::write(&path, text) {
@@ -495,7 +520,7 @@ fn cmd_profile(args: &[String]) -> bool {
                 }
                 match applied {
                     Ok(_) => {
-                        console::line("Reset ClientSettings, cursors, font and FPS cap to defaults and applied them");
+                        console::line("Reset ClientSettings, cursors, font, FPS cap and overlay to defaults and applied them");
                         true
                     }
                     Err(e) => {

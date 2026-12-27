@@ -27,7 +27,7 @@ pub fn exe_backup_dir() -> Option<PathBuf> {
     std::env::current_exe().ok().and_then(|p| p.parent().map(backup_dir))
 }
 
-/// True while Roblox's own installer or launcher is writing files. Miden
+/// True while Roblox's own installer or updater is writing files. Miden
 /// leaves the install alone until it finishes so a half-written build is
 /// never locked or stripped.
 pub fn update_in_progress() -> bool {

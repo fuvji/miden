@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-/// Operating system family the launcher targets.
+/// Operating system family the client targets.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Platform {
     Windows,

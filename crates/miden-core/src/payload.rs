@@ -824,12 +824,13 @@ pub fn app_settings_file() -> PathBuf {
     data_dir().join("miden.json")
 }
 
-/// Saved values from miden.json: (fps, font).
-fn app_settings_in(dir: &Path) -> (u16, String) {
+/// Saved values from miden.json: (fps, font, metric overlay on).
+fn app_settings_in(dir: &Path) -> (u16, String, bool) {
     let mut fps = FPS_DEFAULT;
     let mut font = FONT_DEFAULT.to_string();
-    let Ok(text) = fs::read_to_string(dir.join("miden.json")) else { return (fps, font) };
-    let Ok(Json::Obj(pairs)) = parse_json(&text) else { return (fps, font) };
+    let mut overlay = true;
+    let Ok(text) = fs::read_to_string(dir.join("miden.json")) else { return (fps, font, overlay) };
+    let Ok(Json::Obj(pairs)) = parse_json(&text) else { return (fps, font, overlay) };
     for (key, value) in pairs {
         match key.as_str() {
             "fps" => {
@@ -848,10 +849,15 @@ fn app_settings_in(dir: &Path) -> (u16, String) {
                     }
                 }
             }
+            "overlay" => {
+                if let Json::Bool(b) = value {
+                    overlay = b;
+                }
+            }
             _ => {}
         }
     }
-    (fps, font)
+    (fps, font, overlay)
 }
 
 fn app_fps_in(dir: &Path) -> u16 {
@@ -862,7 +868,11 @@ fn app_font_in(dir: &Path) -> String {
     app_settings_in(dir).1
 }
 
-fn write_app_settings_in(dir: &Path, fps: u16, font: &str) -> Result<(), &'static str> {
+fn app_overlay_in(dir: &Path) -> bool {
+    app_settings_in(dir).2
+}
+
+fn write_app_settings_in(dir: &Path, fps: u16, font: &str, overlay: bool) -> Result<(), &'static str> {
     let path = dir.join("miden.json");
     let mut pairs: Vec<(String, Json)> = Vec::new();
     if fps != FPS_DEFAULT {
@@ -870,6 +880,9 @@ fn write_app_settings_in(dir: &Path, fps: u16, font: &str) -> Result<(), &'stati
     }
     if font != FONT_DEFAULT {
         pairs.push(("font".to_string(), Json::Str(font.to_string())));
+    }
+    if !overlay {
+        pairs.push(("overlay".to_string(), Json::Bool(false)));
     }
     if pairs.is_empty() {
         return match fs::remove_file(&path) {
@@ -894,8 +907,8 @@ fn set_app_fps_in(dir: &Path, v: u16) -> Result<(), &'static str> {
     if !(FPS_MIN..=FPS_MAX).contains(&v) {
         return Err("FPS value must be from 10 to 9999.");
     }
-    let (_, font) = app_settings_in(dir);
-    write_app_settings_in(dir, v, &font)
+    let (_, font, overlay) = app_settings_in(dir);
+    write_app_settings_in(dir, v, &font, overlay)
 }
 
 /// Save the FPS cap. The default (9999) removes the override.
@@ -910,13 +923,28 @@ pub fn app_font() -> String {
 
 fn set_app_font_in(dir: &Path, name: &str) -> Result<(), &'static str> {
     let choice = font_choice(name).ok_or("unknown font.")?;
-    let (fps, _) = app_settings_in(dir);
-    write_app_settings_in(dir, fps, choice.name)
+    let (fps, _, overlay) = app_settings_in(dir);
+    write_app_settings_in(dir, fps, choice.name, overlay)
 }
 
 /// Save the Roblox UI font choice. "Minimal" is the default.
 pub fn set_app_font(name: &str) -> Result<(), &'static str> {
     set_app_font_in(&data_dir(), name)
+}
+
+/// True when the metric overlay shows over Roblox while a game session runs.
+pub fn app_overlay() -> bool {
+    app_overlay_in(&data_dir())
+}
+
+fn set_app_overlay_in(dir: &Path, on: bool) -> Result<(), &'static str> {
+    let (fps, font, _) = app_settings_in(dir);
+    write_app_settings_in(dir, fps, &font, on)
+}
+
+/// Save the metric overlay switch. On is the default.
+pub fn set_app_overlay(on: bool) -> Result<(), &'static str> {
+    set_app_overlay_in(&data_dir(), on)
 }
 
 /// Source bytes for a font preview: the bundled Minimal, Roblox's original
@@ -1021,6 +1049,7 @@ pub struct Bundle {
     pub flags: FlagsPart,
     pub cursor: CursorPart,
     pub font: FontPart,
+    pub overlay: Option<bool>,
 }
 
 /// One file with the whole Miden profile: FPS cap, ClientSettings, cursor and
@@ -1037,6 +1066,7 @@ fn export_bundle_in(dir: &Path) -> String {
         ("version".to_string(), Json::Str(env!("CARGO_PKG_VERSION").to_string())),
         ("fps".to_string(), Json::Num(app_fps_in(dir).to_string())),
         ("font".to_string(), Json::Str(app_font_in(dir))),
+        ("overlay".to_string(), Json::Bool(app_overlay_in(dir))),
         ("clientSettings".to_string(), settings),
         ("cursor".to_string(), cursor),
     ]);
@@ -1058,6 +1088,7 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
     let mut flags = FlagsPart::Keep;
     let mut cursor = CursorPart::Keep;
     let mut font = FontPart::Keep;
+    let mut overlay = None;
     for (key, value) in pairs {
         match key.as_str() {
             "fps" => {
@@ -1098,13 +1129,17 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                 },
                 _ => return Err("font must be a font name or null."),
             },
+            "overlay" => match value {
+                Json::Bool(b) => overlay = Some(b),
+                _ => return Err("overlay must be true or false."),
+            },
             _ => {}
         }
     }
-    if fps.is_none() && flags == FlagsPart::Keep && cursor == CursorPart::Keep && font == FontPart::Keep {
+    if fps.is_none() && flags == FlagsPart::Keep && cursor == CursorPart::Keep && font == FontPart::Keep && overlay.is_none() {
         return Err("no Miden settings found in the file.");
     }
-    Ok(Bundle { fps, flags, cursor, font })
+    Ok(Bundle { fps, flags, cursor, font, overlay })
 }
 
 fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
@@ -1126,6 +1161,9 @@ fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
         FontPart::Default => set_app_font_in(dir, FONT_DEFAULT)?,
         FontPart::Named(name) => set_app_font_in(dir, name)?,
     }
+    if let Some(on) = bundle.overlay {
+        set_app_overlay_in(dir, on)?;
+    }
     Ok(())
 }
 
@@ -1139,6 +1177,7 @@ pub fn import_bundle(text: &str) -> Result<Bundle, &'static str> {
 fn reset_all_in(dir: &Path) -> Result<(), &'static str> {
     set_app_fps_in(dir, FPS_DEFAULT)?;
     set_app_font_in(dir, FONT_DEFAULT)?;
+    set_app_overlay_in(dir, true)?;
     reset_settings_in(dir)?;
     restore_cursor_in(&cursors_dir_in(dir), None)?;
     Ok(())
@@ -1432,7 +1471,7 @@ mod tests {
         assert_eq!(app_fps_in(&dir), 9999);
         // Unknown extra fields are ignored; a partial bundle applies its part.
         let partial = parse_bundle("{\"app\": \"Miden\", \"version\": \"9\", \"fps\": 144}").unwrap();
-        assert_eq!(partial, Bundle { fps: Some(144), flags: FlagsPart::Keep, cursor: CursorPart::Keep, font: FontPart::Keep });
+        assert_eq!(partial, Bundle { fps: Some(144), flags: FlagsPart::Keep, cursor: CursorPart::Keep, font: FontPart::Keep, overlay: None });
         apply_bundle_in(&dir, &partial).unwrap();
         assert_eq!(app_fps_in(&dir), 144);
         let _ = fs::remove_dir_all(&dir);

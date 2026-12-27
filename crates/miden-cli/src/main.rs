@@ -1,4 +1,4 @@
-//! `miden` command line launcher. Same core as the Windows app.
+//! `miden` command line client. Same core as the Windows app.
 
 use miden_core::model::{human_bytes, Install, Report};
 use miden_core::{discover, ops};
@@ -41,7 +41,7 @@ fn main() -> ExitCode {
 
 fn print_help() {
     println!(
-        r#"miden {VERSION} - an optimized Roblox launcher, not a bootstrapper
+        r#"miden {VERSION} - an optimized Roblox client, not a bootstrapper
 
 Usage:
   miden                 Optimize the newest Roblox install, then launch it

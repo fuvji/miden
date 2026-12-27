@@ -11,7 +11,10 @@ pub mod launch;
 pub mod lock;
 pub mod model;
 pub mod ops;
+#[cfg(windows)]
+pub mod overlay;
 pub mod payload;
+pub mod present;
 pub mod rules;
 pub mod tweaks;
 

@@ -100,8 +100,10 @@ const C_HINT_BAD: u32 = 0xFFD98A8A;
 const C_BTN: u32 = 0xFFF2F2F2;
 const C_BTN_HOVER: u32 = 0xFFFFFFFF;
 const C_BTN_DOWN: u32 = 0xFFD4D4D4;
-const EDIT_BG: u32 = 0x000A_0A0A;
-const EDIT_TEXT: u32 = 0x00E8_E8E8;
+/// Row highlight colour: the in-place editors blend into the selected row and
+/// keep the same 10.5 px text size as the table, so editing stays clean.
+const EDIT_BG: u32 = 0x0012_1212;
+const EDIT_TEXT: u32 = 0x00F3_F3F3;
 
 const PANEL_W: f32 = 440.0;
 
@@ -302,6 +304,7 @@ enum Hot {
     Preset(usize),
     Row(usize),
     Tile(usize),
+    Overlay,
 }
 
 #[derive(Clone, Copy)]
@@ -361,6 +364,7 @@ struct Panel {
     sum_cursor: String,
     sum_font: String,
     sum_fps: String,
+    sum_overlay: bool,
 }
 
 fn panel_height(kind: Kind) -> f32 {
@@ -369,7 +373,7 @@ fn panel_height(kind: Kind) -> f32 {
         Kind::Cursors => 324.0,
         Kind::Fonts => 492.0,
         Kind::Fps => 300.0,
-        Kind::App => 278.0,
+        Kind::App => 296.0,
     }
 }
 
@@ -491,10 +495,13 @@ fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
             Hot::None
         }
         Kind::App => {
-            for (b, hot) in [(row_btn(s, panel.lw, 208.0, 0), Hot::B0), (row_btn(s, panel.lw, 208.0, 1), Hot::B1), (row_btn(s, panel.lw, 208.0, 2), Hot::B2)] {
+            for (b, hot) in [(row_btn(s, panel.lw, 230.0, 0), Hot::B0), (row_btn(s, panel.lw, 230.0, 1), Hot::B1), (row_btn(s, panel.lw, 230.0, 2), Hot::B2)] {
                 if b.has(x, y) {
                     return hot;
                 }
+            }
+            if lx >= 14.0 && lx <= panel.lw - 14.0 && ly >= 166.0 && ly <= 194.0 {
+                return Hot::Overlay;
             }
             Hot::None
         }
@@ -1299,6 +1306,7 @@ fn refresh_summary(panel: &mut Panel) {
     panel.sum_font = payload::app_font();
     let v = payload::app_fps();
     panel.sum_fps = if v == payload::FPS_DEFAULT { "9999 · Uncapped".to_string() } else { format!("{v} FPS") };
+    panel.sum_overlay = payload::app_overlay();
 }
 
 fn app_export(panel: &mut Panel) {
@@ -1339,6 +1347,9 @@ fn app_import(panel: &mut Panel) {
             }
             if let Some(v) = bundle.fps {
                 bits.push(format!("FPS cap {}", fps_value_label(v)));
+            }
+            if let Some(on) = bundle.overlay {
+                bits.push(if on { "metric overlay on".to_string() } else { "metric overlay off".to_string() });
             }
             refresh_summary(panel);
             let backup = exe_backup();
@@ -1445,6 +1456,20 @@ fn activate(panel: &mut Panel, hot: Hot, x_phys: f32) {
             Hot::B0 => app_export(panel),
             Hot::B1 => app_import(panel),
             Hot::B2 => app_reset(panel),
+            Hot::Overlay => {
+                let next = !panel.sum_overlay;
+                match payload::set_app_overlay(next) {
+                    Ok(()) => {
+                        refresh_summary(panel);
+                        if next {
+                            say(panel, "Metric overlay on · shows over Roblox while you play.", Tone::Good);
+                        } else {
+                            say(panel, "Metric overlay off.", Tone::Good);
+                        }
+                    }
+                    Err(e) => say(panel, e, Tone::Bad),
+                }
+            }
             _ => {}
         },
     }
@@ -1749,23 +1774,29 @@ fn draw_app(p: &Painter, panel: &Panel) {
     let lw = panel.lw;
     draw_header(p, panel, "Miden", "App settings", &format!("v{}", install::VERSION), C_FAINT);
 
-    let rows = [("ClientSettings", panel.sum_flags.as_str()), ("Cursors", panel.sum_cursor.as_str()), ("Font", panel.sum_font.as_str()), ("FPS cap", panel.sum_fps.as_str())];
+    let overlay_value = if panel.sum_overlay { "On" } else { "Off" };
+    let rows = [("ClientSettings", panel.sum_flags.as_str()), ("Cursors", panel.sum_cursor.as_str()), ("Font", panel.sum_font.as_str()), ("FPS cap", panel.sum_fps.as_str()), ("Metric overlay", overlay_value)];
     for (i, (label, value)) in rows.iter().enumerate() {
         let y = 54.0 + i as f32 * 28.0;
+        let is_overlay = i == 4;
+        if is_overlay && panel.hot == Hot::Overlay {
+            p.fill_round(12.0 * s, y * s, (lw - 24.0) * s, 28.0 * s, 7.0 * s, 0xFF101010);
+        }
         p.text(label, Weight::Regular, 11.0, C_SOFT, 18.0 * s, y * s, 200.0 * s, 28.0 * s, Align::Left);
         let value = fit_text(p, value, Weight::SemiLight, 11.5, 220.0);
-        p.text(&value, Weight::SemiLight, 11.5, 0xFFF0F0F0, (lw - 248.0) * s, y * s, 230.0 * s, 28.0 * s, Align::Right);
+        let value_color = if is_overlay { if panel.sum_overlay { C_GOOD } else { 0xFF8A8A8A } } else { 0xFFF0F0F0 };
+        p.text(&value, Weight::SemiLight, 11.5, value_color, (lw - 248.0) * s, y * s, 230.0 * s, 28.0 * s, Align::Right);
         p.line(18.0 * s, (y + 28.0) * s, (lw - 18.0) * s, (y + 28.0) * s, 0xFF1B1B1B, 1.0);
     }
 
     for (i, line) in wrap_two(NOTICE, 88).iter().take(2).enumerate() {
-        p.text(line, Weight::Regular, 9.5, 0xFF8C8C8C, 18.0 * s, (174.0 + i as f32 * 13.5) * s, (lw - 36.0) * s, 13.5 * s, Align::Left);
+        p.text(line, Weight::Regular, 9.5, 0xFF8C8C8C, 18.0 * s, (196.0 + i as f32 * 13.5) * s, (lw - 36.0) * s, 13.5 * s, Align::Left);
     }
 
-    draw_button(p, panel, Hot::B0, row_btn(s, lw, 208.0, 0), "Export all", true);
-    draw_button(p, panel, Hot::B1, row_btn(s, lw, 208.0, 1), "Import all", false);
-    draw_button(p, panel, Hot::B2, row_btn(s, lw, 208.0, 2), "Reset all", false);
-    draw_status(p, panel, 250.0, "One file holds ClientSettings, cursor, font and FPS cap · Esc closes");
+    draw_button(p, panel, Hot::B0, row_btn(s, lw, 230.0, 0), "Export all", true);
+    draw_button(p, panel, Hot::B1, row_btn(s, lw, 230.0, 1), "Import all", false);
+    draw_button(p, panel, Hot::B2, row_btn(s, lw, 230.0, 2), "Reset all", false);
+    draw_status(p, panel, 270.0, "Click Metric overlay to switch it · one file holds everything · Esc closes");
 }
 
 fn draw_panel(p: &Painter, panel: &Panel) {
@@ -1889,6 +1920,7 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
         sum_cursor: String::new(),
         sum_font: String::new(),
         sum_fps: String::new(),
+        sum_overlay: true,
     });
 
     let panel_ptr = &mut *panel as *mut Panel as *mut c_void;
@@ -1916,7 +1948,10 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
     crate::ui::rounded_chrome(hwnd);
 
     let face = wide("Segoe UI");
-    let hfont = unsafe { CreateFontW(-(12.5 * scale).round() as i32, 0, 0, 0, 400, 0, 0, 0, 1 /* DEFAULT_CHARSET */, 0, 0, 5 /* CLEARTYPE_QUALITY */, 0, face.as_ptr()) };
+    // ClientSettings edits use the table's own 10.5 px text size, so clicking a
+    // flag marks the row instead of popping a big box. The FPS box stays 12.5 px.
+    let edit_px = if matches!(kind, Kind::Settings) { 10.5 } else { 12.5 };
+    let hfont = unsafe { CreateFontW(-(edit_px * scale).round() as i32, 0, 0, 0, 400, 0, 0, 0, 1 /* DEFAULT_CHARSET */, 0, 0, 5 /* CLEARTYPE_QUALITY */, 0, face.as_ptr()) };
     panel.hfont = hfont;
     panel.edit_bg = unsafe { CreateSolidBrush(EDIT_BG) };
 

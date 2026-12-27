@@ -115,7 +115,7 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
     copy_exe(&src_launch, &target_launch, LAUNCH_EXE, &mut report)?;
     let copyright = src_dir.join("COPYRIGHT.txt");
     if copyright.is_file() && fs::copy(&copyright, dir.join("COPYRIGHT.txt")).is_ok() {
-        report.step("Installed COPYRIGHT.txt (Miden by @epufk)");
+        report.step("Installed COPYRIGHT.txt (Miden by @fuvji)");
     }
 
     let mut made = 0u32;
@@ -560,7 +560,7 @@ fn register_uninstall(dir: &Path, exe: &Path) -> bool {
     let mut ok = true;
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayName", APP_NAME);
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayVersion", VERSION);
-    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "Publisher", "@epufk");
+    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "Publisher", "@fuvji");
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayIcon", &format!("{},0", exe.display()));
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "InstallLocation", &dir.to_string_lossy());
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "UninstallString", &format!("\"{}\"", uninstall.display()));
