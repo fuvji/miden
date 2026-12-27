@@ -526,6 +526,15 @@ fn set_edit_text(edit: Hwnd, text: &str) {
     }
 }
 
+/// Set the text only when it differs: writing the same text again would move
+/// the caret to the start of a field the user is still typing in.
+fn set_edit_text_if_changed(edit: Hwnd, text: &str) {
+    if edit.is_null() || edit_text(edit) == text {
+        return;
+    }
+    set_edit_text(edit, text);
+}
+
 // ---------- File dialogs ----------
 
 #[derive(Clone, Copy)]
@@ -699,8 +708,8 @@ fn sync_settings_edits(panel: &mut Panel) {
     let k = (i - panel.scroll) as f32;
     let y = ((TABLE_Y + HEADER_H + k * ROW_H + 2.0) * s) as i32;
     panel.syncing = true;
-    set_edit_text(panel.edit_a, &panel.flags[i].key);
-    set_edit_text(panel.edit_b, &panel.flags[i].value.text());
+    set_edit_text_if_changed(panel.edit_a, &panel.flags[i].key);
+    set_edit_text_if_changed(panel.edit_b, &panel.flags[i].value.text());
     panel.syncing = false;
     panel.edit_dirty = false;
     unsafe {
@@ -868,13 +877,11 @@ fn add_flag(panel: &mut Panel) {
     ensure_visible(panel, idx);
     sync_settings_edits(panel);
     settings_save_now(panel);
-    if panel.sel == Some(idx) || panel.flags.iter().any(|f| f.key == key) {
-        // Keep the new flag selected after the save re-sorts the table.
-        if let Some(i) = panel.flags.iter().position(|f| f.key == key) {
-            panel.sel = Some(i);
-            ensure_visible(panel, i);
-            sync_settings_edits(panel);
-        }
+    // Keep the new flag selected after the save re-sorts the table.
+    if let Some(i) = panel.flags.iter().position(|f| f.key == key) {
+        panel.sel = Some(i);
+        ensure_visible(panel, i);
+        sync_settings_edits(panel);
     }
     unsafe {
         SetFocus(panel.edit_a);
@@ -961,9 +968,8 @@ fn settings_import(panel: &mut Panel) {
 }
 
 fn settings_export(panel: &mut Panel) {
-    if settings_commit(panel) {
-        // The commit already saved and applied; the export continues below.
-    }
+    // A pending edit is saved and applied first, then the table is exported.
+    let _ = settings_commit(panel);
     let Some(path) = pick_file(panel.hwnd, FileKind::SettingsExport) else { return };
     let text = payload::flags_text(&panel.flags);
     match fs::write(&path, text.as_bytes()) {

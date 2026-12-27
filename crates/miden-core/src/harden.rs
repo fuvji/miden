@@ -426,19 +426,9 @@ fn fonts_match_with(install: &Install, choice: &payload::FontChoice, backup_dir:
     true
 }
 
-/// True when Roblox's four Builder Sans UI slots hold the selected font.
-pub fn fonts_match(install: &Install) -> bool {
-    let name = payload::app_font();
-    let choice = payload::font_choice(&name).unwrap_or(&payload::FONTS[0]);
-    let backup = crate::ops::exe_backup_dir();
-    fonts_match_with(install, choice, backup.as_deref())
-}
-
 /// Put the selected font into Roblox's four Builder Sans UI slots. Roblox's
 /// originals are backed up once so Builder Sans and Uninstall can put them back.
-fn install_fonts_with(install: &Install, backup_dir: Option<&Path>, report: &mut Report) {
-    let name = payload::app_font();
-    let choice = payload::font_choice(&name).unwrap_or(&payload::FONTS[0]);
+fn install_fonts_with(install: &Install, choice: &payload::FontChoice, backup_dir: Option<&Path>, report: &mut Report) {
     let target = install.content().join("fonts");
     if choice.name == payload::FONT_ORIGINAL {
         let Some(dir) = backup_dir else { return };
@@ -464,13 +454,23 @@ fn install_fonts_with(install: &Install, backup_dir: Option<&Path>, report: &mut
         }
         return;
     }
+    // Read every face first: a font whose files are missing from this Roblox
+    // build is refused up front, so Roblox never ends up with half a font.
+    let mut wants: Vec<Option<Vec<u8>>> = Vec::with_capacity(payload::FONT_SLOTS.len());
+    for i in 0..payload::FONT_SLOTS.len() {
+        wants.push(font_bytes_for(install, choice, i, backup_dir));
+    }
+    if wants.iter().any(|w| w.is_none()) {
+        report.note(format!("The {} font is missing from this Roblox install; Roblox's own font stays", choice.name));
+        return;
+    }
     let _ = fs::create_dir_all(&target);
     let mut changed = 0u32;
     let mut failed = false;
     for (i, slot) in payload::FONT_SLOTS.iter().enumerate() {
-        let Some(want) = font_bytes_for(install, choice, i, backup_dir) else { continue };
+        let Some(want) = wants[i].as_deref() else { continue };
         let path = target.join(slot);
-        if fs::read(&path).ok().as_deref() == Some(want.as_slice()) {
+        if fs::read(&path).ok().as_deref() == Some(want) {
             continue;
         }
         if let Some(dir) = backup_dir {
@@ -484,7 +484,7 @@ fn install_fonts_with(install: &Install, backup_dir: Option<&Path>, report: &mut
             }
         }
         clear_readonly(&path);
-        if fs::write(&path, &want).is_ok() {
+        if fs::write(&path, want).is_ok() {
             changed += 1;
         } else {
             failed = true;
@@ -663,7 +663,11 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     purge_old_versions(install, &mut report);
     install_client_settings(install, &mut report);
     install_cursors(install, opts.backup_dir, &mut report);
-    install_fonts_with(install, opts.backup_dir, &mut report);
+    {
+        let name = payload::app_font();
+        let choice = payload::font_choice(&name).unwrap_or(&payload::FONTS[0]);
+        install_fonts_with(install, choice, opts.backup_dir, &mut report);
+    }
     install_builder_icons(install, &mut report);
     if opts.clean_logs {
         // On Windows clean_post_play already purges the logs folder, so the
@@ -864,7 +868,11 @@ pub fn apply_payload(install: &Install, backup_dir: Option<&Path>) -> Report {
     }
     install_client_settings(install, &mut report);
     install_cursors(install, backup_dir, &mut report);
-    install_fonts_with(install, backup_dir, &mut report);
+    {
+        let name = payload::app_font();
+        let choice = payload::font_choice(&name).unwrap_or(&payload::FONTS[0]);
+        install_fonts_with(install, choice, backup_dir, &mut report);
+    }
     #[cfg(windows)]
     if install.platform == Platform::Windows {
         match crate::fps::apply() {
@@ -873,7 +881,6 @@ pub fn apply_payload(install: &Install, backup_dir: Option<&Path>) -> Report {
             _ => {}
         }
     }
-    let _ = backup_dir;
     report.locked = apply_locks(install);
     report
 }
@@ -1014,6 +1021,7 @@ mod tests {
         fs::write(version.join("content/sky/clouds.dds"), vec![3u8; 1024]).unwrap();
         fs::write(version.join("content/sky/bn.dds"), b"skybox").unwrap();
         fs::write(version.join("content/fonts/Roboto-Regular.ttf"), b"font").unwrap();
+        fs::write(version.join("content/fonts/Roboto-Bold.ttf"), b"bold").unwrap();
         for slot in payload::FONT_SLOTS {
             fs::write(version.join("content/fonts").join(slot), b"orig-font").unwrap();
         }
@@ -1177,6 +1185,46 @@ mod tests {
         assert_eq!(fs::read(install.settings.join("ClientAppSettings.json")).unwrap(), assets::CLIENT_APP_SETTINGS.as_bytes());
         assert_eq!(report.locked, 6);
         release_locks(&install);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn font_switch_restore_and_missing_face() {
+        let (base, install) = sandbox("fontswitch");
+        let backup = base.join("backup");
+        let target = install.content().join("fonts");
+        let roboto = payload::font_choice("Roboto").unwrap();
+        let original = payload::font_choice(payload::FONT_ORIGINAL).unwrap();
+
+        // Roboto is one of Roblox's own families: all four slots take its faces
+        // and Roblox's Builder Sans originals are backed up once.
+        let mut report = Report::default();
+        install_fonts_with(&install, roboto, Some(&backup), &mut report);
+        assert!(report.changed && report.notes.is_empty());
+        assert_eq!(fs::read(target.join("BuilderSans-Regular.otf")).unwrap(), b"font");
+        assert_eq!(fs::read(target.join("BuilderSans-Bold.otf")).unwrap(), b"bold");
+        assert_eq!(fs::read(backup.join("Fonts/BuilderSans-Bold.otf")).unwrap(), b"orig-font");
+        assert!(fonts_match_with(&install, roboto, Some(&backup)));
+        assert!(!fonts_match_with(&install, original, Some(&backup)));
+
+        // Builder Sans puts the originals back from the backup.
+        let mut report = Report::default();
+        install_fonts_with(&install, original, Some(&backup), &mut report);
+        assert!(report.changed);
+        for slot in payload::FONT_SLOTS {
+            assert_eq!(fs::read(target.join(slot)).unwrap(), b"orig-font");
+        }
+        assert!(fonts_match_with(&install, original, Some(&backup)));
+
+        // A font with no files in this build is refused before anything is written.
+        let missing = payload::FontChoice { name: "Missing", faces: ["Nope-Regular.ttf"; 4] };
+        let mut report = Report::default();
+        install_fonts_with(&install, &missing, Some(&backup), &mut report);
+        assert!(!report.changed);
+        assert!(report.notes.iter().any(|n| n.contains("Missing")));
+        for slot in payload::FONT_SLOTS {
+            assert_eq!(fs::read(target.join(slot)).unwrap(), b"orig-font");
+        }
         let _ = fs::remove_dir_all(&base);
     }
 

@@ -38,9 +38,9 @@ const WAIT_TIMEOUT: u32 = 0x0000_0102;
 const MONITOR_DEFAULTTONEAREST: u32 = 2;
 /// Safety-net wakeup: focus changes and process exits wake the loop at once.
 const SAFETY_WAKE_MS: u32 = 4_000;
-/// A window covering at least this share of its monitor counts as in game;
-/// a smaller (menu) window idles like an unfocused one.
-const FULLSCREEN_PERCENT: i64 = 72;
+/// A focused Roblox window counts as in game when it is maximized or covers
+/// at least this share of its monitor. The small Roblox menu window idles.
+const FULLSCREEN_PERCENT: i64 = 60;
 const SPI_GETMOUSE: u32 = 0x0003;
 const SPI_SETMOUSE: u32 = 0x0004;
 
@@ -83,6 +83,7 @@ extern "system" {
     fn GetWindowRect(hWnd: Hwnd, lpRect: *mut Rect) -> i32;
     fn IsWindowVisible(hWnd: Hwnd) -> i32;
     fn IsIconic(hWnd: Hwnd) -> i32;
+    fn IsZoomed(hWnd: Hwnd) -> i32;
     fn MonitorFromWindow(hWnd: Hwnd, dwFlags: u32) -> Hwnd;
     fn GetMonitorInfoW(hMonitor: Hwnd, lpmi: *mut MonitorInfo) -> i32;
     fn SystemParametersInfoW(uiAction: u32, uiParam: u32, pvParam: *mut c_void, fWinIni: u32) -> i32;
@@ -177,6 +178,9 @@ fn in_fullscreen_game(pids: &[u32]) -> bool {
         let hwnd = GetForegroundWindow();
         if hwnd.is_null() || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
             return false;
+        }
+        if IsZoomed(hwnd) != 0 {
+            return true;
         }
         let mut wr = Rect::default();
         if GetWindowRect(hwnd, &mut wr) == 0 {

@@ -9,7 +9,7 @@ pub const CLIENT_APP_SETTINGS: &str = include_str!("../../../ClientSettings/Clie
 pub const FONT_MINIMAL: &[u8] = include_bytes!("../../../Fonts/minimal.otf");
 
 /// Roblox's BuilderIcons.json with all whitespace stripped. Same faces, same
-/// asset IDs, 112 bytes lighter.
+/// asset IDs, 101 bytes lighter.
 pub const BUILDER_ICONS: &str = "{\"name\":\"Builder Icons\",\"loadStrategy\":\"sameFamilyOnly\",\"faces\":[{\"name\":\"Regular\",\"weight\":400,\"style\":\"normal\",\"assetId\":\"rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf\"},{\"name\":\"Bold\",\"weight\":700,\"style\":\"normal\",\"assetId\":\"rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Filled.ttf\"}]}";
 
 /// Cursor variants for the four KeyboardMouse slots. The first one is Miden's
