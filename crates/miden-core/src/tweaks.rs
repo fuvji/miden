@@ -92,6 +92,12 @@ mod imp {
         changed
     }
 
+    /// True when every tweak already holds the desired value. Cheap: four
+    /// registry reads, so the launch fast path and keep check can call it.
+    pub fn matches_all() -> bool {
+        tweaks().iter().all(matches)
+    }
+
     /// Put the original values back and remove Miden's state key.
     pub fn restore(report: &mut Report) -> bool {
         let mut restored = false;
@@ -126,7 +132,7 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{apply, restore, STATE_KEY};
+pub use imp::{apply, matches_all, restore, STATE_KEY};
 
 #[cfg(not(windows))]
 pub fn apply(report: &mut Report) -> bool {
@@ -138,4 +144,9 @@ pub fn apply(report: &mut Report) -> bool {
 pub fn restore(report: &mut Report) -> bool {
     let _ = report;
     false
+}
+
+#[cfg(not(windows))]
+pub fn matches_all() -> bool {
+    true
 }

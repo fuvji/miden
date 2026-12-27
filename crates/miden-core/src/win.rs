@@ -426,13 +426,14 @@ pub fn launch_player(player: &Path, cwd: &Path, args: &[String]) -> Result<u32, 
     }
 }
 
-/// Process ids whose executable name matches (case-insensitive).
-pub fn processes_named(name: &str) -> Vec<u32> {
-    let mut pids = Vec::new();
+/// Pairs of `(process id, parent process id)` whose executable name matches
+/// (case-insensitive).
+pub fn processes_named_with_parent(name: &str) -> Vec<(u32, u32)> {
+    let mut pairs = Vec::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap.is_null() || snap == INVALID_HANDLE_VALUE {
-            return pids;
+            return pairs;
         }
         let mut entry: ProcessEntry32W = std::mem::zeroed();
         entry.dw_size = size_of::<ProcessEntry32W>() as u32;
@@ -440,7 +441,7 @@ pub fn processes_named(name: &str) -> Vec<u32> {
             loop {
                 let exe = from_wide(&entry.sz_exe_file);
                 if exe.eq_ignore_ascii_case(name) {
-                    pids.push(entry.th32_process_id);
+                    pairs.push((entry.th32_process_id, entry.th32_parent_process_id));
                 }
                 if Process32NextW(snap, &mut entry) == 0 {
                     break;
@@ -449,7 +450,12 @@ pub fn processes_named(name: &str) -> Vec<u32> {
         }
         CloseHandle(snap);
     }
-    pids
+    pairs
+}
+
+/// Process ids whose executable name matches (case-insensitive).
+pub fn processes_named(name: &str) -> Vec<u32> {
+    processes_named_with_parent(name).into_iter().map(|(pid, _)| pid).collect()
 }
 
 /// Set Above Normal priority and turn off Efficiency Mode power throttling.
@@ -713,9 +719,9 @@ pub fn is_dacl_protected(path: &Path) -> bool {
     }
 }
 
-/// Run a command line and wait for it. Returns the exit code, or `None` when
-/// the process could not start or did not end within `timeout_ms`.
-pub fn run_wait(command_line: &str, hidden: bool, timeout_ms: u32) -> Option<u32> {
+/// Run a command line and wait for it. Returns `(process id, exit code)`, or
+/// `None` when the process could not start or did not end within `timeout_ms`.
+pub fn run_wait_pid(command_line: &str, hidden: bool, timeout_ms: u32) -> Option<(u32, u32)> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut cmd = wide(command_line);
     unsafe {
@@ -731,8 +737,14 @@ pub fn run_wait(command_line: &str, hidden: bool, timeout_ms: u32) -> Option<u32
         let ok = if waited == 0 { GetExitCodeProcess(pi.h_process, &mut code) != 0 } else { false };
         CloseHandle(pi.h_thread);
         CloseHandle(pi.h_process);
-        if ok { Some(code) } else { None }
+        if ok { Some((pi.dw_process_id, code)) } else { None }
     }
+}
+
+/// Run a command line and wait for it. Returns the exit code, or `None` when
+/// the process could not start or did not end within `timeout_ms`.
+pub fn run_wait(command_line: &str, hidden: bool, timeout_ms: u32) -> Option<u32> {
+    run_wait_pid(command_line, hidden, timeout_ms).map(|(_, code)| code)
 }
 
 /// Forcibly end one process. Returns true when the call succeeded.

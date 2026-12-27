@@ -94,8 +94,9 @@ Also kept on purpose, because the engine loads them at runtime:
 
 **Keep it that way** (Windows)
 
-- install adds one scheduled task, **Miden Keep** (runs as SYSTEM at logon and every 15 minutes, hidden): `Miden.exe --keep`
-- `--keep` does nothing while `RobloxPlayerBeta.exe` is running, and nothing when the newest build is already optimized and 7/7 locked
+- install adds one scheduled task, **Miden Keep** (runs as the signed-in user with highest privileges at logon and every 15 minutes, hidden): `Miden.exe --keep`
+- `--keep` does nothing while `RobloxPlayerBeta.exe` is running or while Roblox's own installer/launcher is updating, and nothing when the newest build is already optimized, 7/7 locked and the Windows tweaks match
+- the launch fast path and `--keep` re-apply the GPU and Game DVR tweaks if Windows or the user changed them
 - after a Roblox update it optimizes and locks the new `version-*` folder, removes the old one and cleans logs, so the locks and debloat survive every update
 - Uninstall stops and deletes the task
 
@@ -103,6 +104,7 @@ Also kept on purpose, because the engine loads them at runtime:
 
 - the install registers `MidenLaunch.exe` (a tiny non-elevated helper) for the `roblox-player:` and `roblox:` URL schemes under `HKCU\Software\Classes`, which overrides Roblox's machine-wide handler without touching HKLM
 - pressing Play on roblox.com starts Roblox through Miden: an optimized install launches at once; a non-optimized one hands off to `Miden.exe --uri <link>` for one administrator prompt
+- if Roblox Player is missing, `MidenLaunch.exe` hands the link to `Miden.exe --uri <link>`, which installs Roblox Player, optimizes it and then opens the link, so the Play click is never lost
 - Uninstall deletes the keys and puts back any handler that was saved before
 
 ## Install

@@ -127,8 +127,22 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
     Ok(report)
 }
 
-fn keep_task_xml(exe: &Path) -> String {
-    let cmd = exe.to_string_lossy().replace('&', "&amp;").replace('<', "&lt;");
+/// `DOMAIN\User` of the account that ran the installer. The keep task runs as
+/// this signed-in user so the GPU and Game DVR tweaks (HKCU) and Roblox logs
+/// (%LOCALAPPDATA%) are the ones that matter.
+fn current_user() -> Option<String> {
+    let name = std::env::var("USERNAME").ok()?;
+    if name.is_empty() {
+        return None;
+    }
+    let domain = std::env::var("USERDOMAIN").unwrap_or_default();
+    Some(if domain.is_empty() { name } else { format!("{domain}\\{name}") })
+}
+
+fn keep_task_xml(exe: &Path, user: &str) -> String {
+    let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let cmd = escape(&exe.to_string_lossy());
+    let user = escape(user);
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -143,7 +157,7 @@ fn keep_task_xml(exe: &Path) -> String {
       <Enabled>true</Enabled>
     </TimeTrigger>
   </Triggers>
-  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
   <Settings>
     <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
@@ -163,10 +177,12 @@ fn keep_task_xml(exe: &Path) -> String {
     )
 }
 
-/// Register the Miden Keep task: runs at logon and every 15 minutes as SYSTEM,
-/// calls `Miden.exe --keep`, and skips while Roblox is running.
+/// Register the Miden Keep task: runs as the signed-in user with highest
+/// privileges at logon and every 15 minutes, calls `Miden.exe --keep`, and
+/// skips while Roblox is running or updating.
 pub fn register_keep_task(exe: &Path) -> bool {
-    let xml = keep_task_xml(exe);
+    let Some(user) = current_user() else { return false };
+    let xml = keep_task_xml(exe, &user);
     let path = std::env::temp_dir().join("miden-keep-task.xml");
     let mut bytes = Vec::with_capacity(xml.len() * 2 + 2);
     bytes.extend_from_slice(&[0xFF, 0xFE]);

@@ -261,9 +261,12 @@ fn purge_old_versions(install: &Install, report: &mut Report) {
     if install.platform != Platform::Windows || !install.version.starts_with("version-") {
         return;
     }
-    // Never delete a folder while any Roblox player process is alive.
+    // Never delete a folder while Roblox is running or updating.
     #[cfg(windows)]
-    if !crate::win::processes_named("RobloxPlayerBeta.exe").is_empty() {
+    if ["RobloxPlayerBeta.exe", "RobloxPlayerInstaller.exe", "RobloxPlayerLauncher.exe"]
+        .iter()
+        .any(|name| !crate::win::processes_named(name).is_empty())
+    {
         return;
     }
     let Some(parent) = install.root.parent() else { return };

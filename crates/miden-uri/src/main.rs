@@ -38,11 +38,16 @@ fn main() {
     };
 
     let Some(install) = discover::find_latest() else {
-        // No Roblox yet: let the Miden window explain what to do.
+        // No Roblox yet: hand the link to Miden.exe, which installs Roblox
+        // Player, optimizes it and then opens the link. The link is never lost.
+        let params = ops::uri_params(&uri);
+        if app.is_file() && win::shell_execute("runas", &app.to_string_lossy(), Some(&params), app.parent(), 1) {
+            return;
+        }
         if app.is_file() {
             win::shell_execute("open", &app.to_string_lossy(), None, app.parent(), 1);
         } else {
-            alert("Roblox Player was not found on this PC. Install Roblox Player, then try again.");
+            alert("Roblox Player was not found on this PC. Install Miden, then try the link again.");
         }
         return;
     };

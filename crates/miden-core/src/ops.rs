@@ -5,10 +5,13 @@ use crate::harden::{self, OptimizeOptions, Status};
 use crate::launch::{self, LaunchReport};
 use crate::model::{human_bytes, Install, Report};
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
 /// Official Roblox Player installer, served by Roblox's CDN.
+#[cfg(windows)]
 const INSTALLER_HOST: &str = "setup.rbxcdn.com";
+#[cfg(windows)]
 const INSTALLER_PATH: &str = "/RobloxPlayerInstaller.exe";
 
 /// Standard backup folder: `<exe folder>/backup`. `MIDEN_BACKUP_DIR` overrides it.
@@ -19,9 +22,28 @@ pub fn backup_dir(exe_dir: &Path) -> PathBuf {
     exe_dir.join("backup")
 }
 
+/// True while Roblox's own installer or launcher is writing files. Miden
+/// leaves the install alone until it finishes so a half-written build is
+/// never locked or stripped.
+pub fn update_in_progress() -> bool {
+    #[cfg(windows)]
+    {
+        ["RobloxPlayerInstaller.exe", "RobloxPlayerLauncher.exe"]
+            .iter()
+            .any(|name| !crate::win::processes_named(name).is_empty())
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Optimize the newest install. Returns the install, what changed, and the
 /// verified state afterwards.
 pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status), String> {
+    if update_in_progress() {
+        return Err("Roblox is updating. Miden will check again when the update finishes.".to_string());
+    }
     let install = discover::find_latest().ok_or_else(|| "Roblox Player was not found on this PC.".to_string())?;
     let opts = OptimizeOptions::new(backup);
     let report = harden::optimize(&install, &opts);
@@ -39,10 +61,16 @@ pub fn launch_latest(backup: Option<&Path>) -> Result<(Install, Report, Status, 
 /// A verified install skips the optimize scan, so the game starts at once.
 /// When Roblox is missing, the official installer runs first.
 pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Install, Report, Status, LaunchReport), String> {
+    if update_in_progress() {
+        return Err("Roblox is updating. Try again when the update finishes.".to_string());
+    }
     let (install, report, status) = match discover::find_latest() {
         Some(install) => {
             let status = harden::verify(&install);
             if status.optimized {
+                // Fast path: keep the Windows tweaks fresh (four registry
+                // reads) and skip the optimize scan entirely.
+                crate::tweaks::apply(&mut Report::default());
                 (install, Report::default(), status)
             } else {
                 optimize_latest(backup)?
@@ -88,23 +116,29 @@ pub fn install_roblox() -> Result<Install, String> {
         let quoted = format!("\"{}\"", installer.display());
         // Silent flags first; if no version folder shows up, run the installer
         // plainly so its own progress window can finish the job.
-        let mut code = win::run_wait(&format!("{quoted} -install -silent"), false, 600_000);
+        let mut result = win::run_wait_pid(&format!("{quoted} -install -silent"), false, 600_000);
         let mut install = wait_for_version(Duration::from_secs(8));
         if install.is_none() {
-            code = win::run_wait(&quoted, false, 600_000);
+            result = win::run_wait_pid(&quoted, false, 600_000);
             install = wait_for_version(Duration::from_secs(150));
         }
         let _ = std::fs::remove_file(&installer);
-        let install = install.ok_or_else(|| match code {
+        let (installer_pid, exit_code) = match result {
+            Some((pid, code)) => (Some(pid), Some(code)),
+            None => (None, None),
+        };
+        let install = install.ok_or_else(|| match exit_code {
             Some(c) => format!("the Roblox installer did not finish (exit code {c}). Install Roblox from roblox.com, then try again."),
             None => "the Roblox installer did not finish. Install Roblox from roblox.com, then try again.".to_string(),
         })?;
-        // The installer may open a blank Roblox window; close only processes it
-        // started, so Miden can launch the game itself with the priority lock.
-        std::thread::sleep(Duration::from_millis(800));
-        for pid in win::processes_named("RobloxPlayerBeta.exe") {
-            if !before.contains(&pid) {
-                win::terminate_pid(pid);
+        // The installer may open a blank Roblox home when it finishes. Close
+        // only processes it started (same parent), never one the user opened.
+        std::thread::sleep(Duration::from_millis(600));
+        if let Some(parent) = installer_pid {
+            for (pid, ppid) in win::processes_named_with_parent("RobloxPlayerBeta.exe") {
+                if ppid == parent && !before.contains(&pid) {
+                    win::terminate_pid(pid);
+                }
             }
         }
         Ok(install)
@@ -135,13 +169,16 @@ fn wait_for_version(timeout: Duration) -> Option<Install> {
 /// nothing when the newest install is already optimized and locked. After a
 /// Roblox update this re-optimizes and re-locks the new version folder.
 pub fn keep_locked(backup: Option<&Path>) -> bool {
+    if update_in_progress() {
+        return false;
+    }
     #[cfg(windows)]
     if !crate::win::processes_named("RobloxPlayerBeta.exe").is_empty() {
         return false;
     }
     let Some(install) = discover::find_latest() else { return false };
     let status = harden::verify(&install);
-    if status.optimized && status.locked >= status.lock_total {
+    if status.optimized && status.locked >= status.lock_total && crate::tweaks::matches_all() {
         return false;
     }
     optimize_latest(backup).is_ok()

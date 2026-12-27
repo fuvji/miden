@@ -148,7 +148,7 @@
               <svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14.5v1.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
             </span>
             <h3>Locked and optimized, always</h3>
-            <p>ExtraContent, PlatformContent, shaders, content, Cursors, ssl and ClientSettings get a protected DACL and read-only files, so Roblox updates cannot put bloat back. A SYSTEM task called Miden Keep runs at logon and every 15 minutes: after a Roblox update it re-optimizes and re-locks the new build once the game is closed.</p>
+            <p>ExtraContent, PlatformContent, shaders, content, Cursors, ssl and ClientSettings get a protected DACL and read-only files, so Roblox updates cannot put bloat back. A hidden Miden Keep task runs as you, with highest privileges, at logon and every 15 minutes: after a Roblox update it re-optimizes and re-locks the new build once the game is closed, and it puts the GPU and Game DVR tweaks back if they drift.</p>
           </article>
 
           <article class="card">
@@ -274,7 +274,7 @@
           </details>
           <details>
             <summary>What happens when Roblox updates?</summary>
-            <p>Roblox installs each update into a new <code>version-*</code> folder. Miden picks the newest folder and strips and locks it on the next launch or window open; older <code>version-*</code> folders are removed. The scheduled <strong>Miden Keep</strong> task (at logon and every 15 minutes, as SYSTEM) also re-optimizes and re-locks the new build after an update, and never touches files while Roblox is running. Folders Miden owns are protected, so in-place writes cannot restore removed files.</p>
+            <p>Roblox installs each update into a new <code>version-*</code> folder. Miden picks the newest folder and strips and locks it on the next launch or window open; older <code>version-*</code> folders are removed. The scheduled <strong>Miden Keep</strong> task (at logon and every 15 minutes, running as you with highest privileges) also re-optimizes and re-locks the new build after an update, and never touches files while Roblox is running or updating. Folders Miden owns are protected, so in-place writes cannot restore removed files.</p>
           </details>
           <details>
             <summary>Why is there no Re-optimize, Unlock or Uninstall button?</summary>
