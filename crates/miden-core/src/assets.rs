@@ -4,26 +4,6 @@
 /// Contents of `ClientSettings/ClientAppSettings.json`.
 pub const CLIENT_APP_SETTINGS: &str = include_str!("../../../ClientSettings/ClientAppSettings.json");
 
-/// Short labels for the cursor picker, in the same order as `CURSORS`.
-pub const CURSOR_LABELS: &[&str] = &[
-    "CrossMouseIcon",
-    "DragDetector/ActivatedCursor",
-    "DragDetector/HoverCursor",
-    "FocusLocation",
-    "Gamepad/IBeamCursor",
-    "Gamepad/Pointer",
-    "Gamepad/Pointer@2x",
-    "Gamepad/PointerOver",
-    "Gamepad/PointerOver@2x",
-    "ArrowCursor",
-    "ArrowCursorDecalDrag",
-    "ArrowFarCursor",
-    "KeyboardMouse/IBeamCursor",
-    "CameraOrbit",
-    "CameraTrack",
-    "CameraZoom",
-];
-
 /// Custom cursor files, relative to `content/textures/Cursors`.
 pub const CURSORS: &[(&str, &[u8])] = &[
     ("CrossMouseIcon.png", include_bytes!("../../../Cursors/CrossMouseIcon.png")),

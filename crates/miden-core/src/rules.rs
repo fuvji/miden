@@ -4,7 +4,8 @@
 //! editors and tools, dead or test files, and sky/cloud lighting textures that
 //! only cost GPU time. Runtime assets (UI textures, fonts, avatar meshes,
 //! sounds, animation scripts, Lua packages) are kept. The translations
-//! folder is removed on request: the English strings live in the binary.
+//! folder and the extra `ExtraContent` packs are removed on request: the
+//! English strings live in the binary.
 
 use crate::model::Platform;
 
@@ -107,6 +108,14 @@ pub const EXTRA_TEXTURE_DIRS: &[&str] = &["texture", "textures"];
 /// `translations` holds the CoreScript localization tables; the client falls
 /// back to the English strings compiled into the binary.
 pub const EXTRA_JUNK_DIRS: &[&str] = &["translations"];
+
+/// `ExtraContent/models` children that stay. Everything else inside that
+/// folder (licenses, avatar and voice patches, other app payloads) is erased.
+pub const EXTRA_MODEL_KEEP: &[&str] = &["UniversalApp", "InExperience"];
+
+/// `ExtraContent` paths removed on request: the FoundationImages pack inside
+/// the Lua package index. The rest of `LuaPackages` stays.
+pub const EXTRA_LUA_JUNK: &[&str] = &["LuaPackages/Packages/_Index/FoundationImages"];
 
 /// Everything Roblox writes into `%LOCALAPPDATA%\Roblox` while a session
 /// runs that only costs space or leaves a trace: logs and crash dumps, the

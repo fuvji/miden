@@ -1,25 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <style>
-    .f0 { fill: #ffffff; }
-    .f1 { fill: #e9e9e9; }
-    .f2 { fill: #cfcfcf; }
-    .f3 { fill: #adadad; }
-    .f4 { fill: #8f8f8f; }
+    .ring { fill: none; stroke: #f3f3f3; stroke-width: 5; }
+    .mu { fill: #f3f3f3; }
     @media (prefers-color-scheme: light) {
-      .f0 { fill: #111111; }
-      .f1 { fill: #1d1d1d; }
-      .f2 { fill: #2f2f2f; }
-      .f3 { fill: #4b4b4b; }
-      .f4 { fill: #6c6c6c; }
+      .ring { stroke: #111111; }
+      .mu { fill: #111111; }
     }
   </style>
-  <path class="f2" d="M32 4 L36.67 27.33 L60 32 L36.67 36.67 L32 60 L27.33 36.67 L4 32 L27.33 27.33 Z" />
-  <path class="f0" d="M32 32 L32 4 L36.67 27.33 Z" />
-  <path class="f1" d="M32 32 L36.67 27.33 L60 32 Z" />
-  <path class="f2" d="M32 32 L60 32 L36.67 36.67 Z" />
-  <path class="f3" d="M32 32 L36.67 36.67 L32 60 Z" />
-  <path class="f4" d="M32 32 L32 60 L27.33 36.67 Z" />
-  <path class="f3" d="M32 32 L27.33 36.67 L4 32 Z" />
-  <path class="f2" d="M32 32 L4 32 L27.33 27.33 Z" />
-  <path class="f1" d="M32 32 L27.33 27.33 L32 4 Z" />
+  <circle class="ring" cx="32" cy="32" r="25.2" />
+  <path class="mu" d="M16.9 17.9h5.6v28.2h-5.6zM41.5 17.9h5.6v28.2h-5.6zM16.9 17.9h5.6l12.3 28.2h-5.6zM41.5 17.9h5.6l-12.3 28.2h-5.6z" />
 </svg>

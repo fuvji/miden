@@ -1,12 +1,13 @@
-//! ClientSettings and Cursors panels: compact dark popups owned by the main
-//! window. ClientSettings edits ClientAppSettings.json as text with a native
-//! EDIT control (Save, Import, Export, Reset; Ctrl+S saves). Cursors lets the
-//! player pick a PNG for any cursor slot in the Roblox cursors folder.
+//! ClientSettings panel: a compact dark popup owned by the main window. It
+//! edits ClientAppSettings.json as text with a native EDIT control, checks the
+//! JSON as you type, and saves, imports, exports or resets the profile. The
+//! PNG picker for cursors lives here too, so the window can open Explorer
+//! without a second popup.
 
 #![allow(non_snake_case)]
 
 use crate::ui::{invalidate, lparam_point, render, wrap_two, wide, Align, Msg, Painter, Weight};
-use miden_core::win::DynLib;
+use crate::{Tone, Toast};
 use miden_core::{assets, ops, payload};
 use std::ffi::c_void;
 use std::fs;
@@ -28,7 +29,9 @@ const WM_ERASEBKGND: u32 = 0x0014;
 const WM_SETCURSOR: u32 = 0x0020;
 const WM_NCHITTEST: u32 = 0x0084;
 const WM_KEYDOWN: u32 = 0x0100;
+const WM_COMMAND: u32 = 0x0111;
 const WM_MOUSEMOVE: u32 = 0x0200;
+const WM_MOUSEWHEEL: u32 = 0x020A;
 const WM_LBUTTONDOWN: u32 = 0x0201;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -38,12 +41,13 @@ const WM_SETFONT: u32 = 0x0030;
 const EM_SETLIMITTEXT: u32 = 0x00C5;
 const EM_SETMARGINS: u32 = 0x00D3;
 const EM_SETBKGNDCOLOR: u32 = 0x0443;
+const EM_SCROLL: u32 = 0x00B5;
+const EN_CHANGE: usize = 0x0300;
 
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_CHILD: u32 = 0x4000_0000;
 const WS_VISIBLE: u32 = 0x1000_0000;
 const WS_CLIPCHILDREN: u32 = 0x0200_0000;
-const WS_VSCROLL: u32 = 0x0020_0000;
 const WS_TABSTOP: u32 = 0x0001_0000;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const CS_HREDRAW: u32 = 0x0002;
@@ -65,14 +69,21 @@ const OFN_PATHMUSTEXIST: u32 = 0x0000_0800;
 const OFN_FILEMUSTEXIST: u32 = 0x0000_1000;
 const OFN_EXPLORER: u32 = 0x0008_0000;
 
-// Palette (same as the main window).
+// Palette (same as the main window), plus success green and error red.
 const C_TEXT: u32 = 0xFFF3F3F3;
 const C_FAINT: u32 = 0xFF6A6A6A;
+const C_HINT: u32 = 0xFF5A5A5A;
+const C_GOOD: u32 = 0xFF5AD98A;
+const C_BAD: u32 = 0xFFF26B6B;
+const C_HINT_BAD: u32 = 0xFFD98A8A;
 const C_BTN: u32 = 0xFFF2F2F2;
 const C_BTN_HOVER: u32 = 0xFFFFFFFF;
 const C_BTN_DOWN: u32 = 0xFFD4D4D4;
 const EDIT_BG: u32 = 0x000A_0A0A;
 const EDIT_TEXT: u32 = 0x00E8_E8E8;
+
+const PANEL_W: f32 = 440.0;
+const PANEL_H: f32 = 438.0;
 
 #[repr(C)]
 struct WndClassExW {
@@ -216,13 +227,6 @@ enum Hot {
     Import,
     Export,
     Reset,
-    ResetAll,
-    Cell(usize),
-}
-
-enum Mode {
-    Settings { custom: bool },
-    Cursors { overrides: [bool; 16] },
 }
 
 struct Panel {
@@ -231,7 +235,6 @@ struct Panel {
     pw: i32,
     ph: i32,
     lw: f32,
-    mode: Mode,
     hot: Hot,
     pressed: Hot,
     down: bool,
@@ -242,7 +245,8 @@ struct Panel {
     arrow: Hcursor,
     hand: Hcursor,
     status: String,
-    status_bright: bool,
+    tone: Tone,
+    last_toast: Option<Toast>,
 }
 
 #[derive(Clone, Copy)]
@@ -269,16 +273,11 @@ fn close_box(s: f32, lw: f32) -> B {
 
 fn settings_btn(s: f32, lw: f32, which: u8) -> B {
     match which {
-        0 => bx(s, 16.0, 334.0, 96.0, 32.0),
-        1 => bx(s, 118.0, 334.0, 84.0, 32.0),
-        2 => bx(s, 208.0, 334.0, 84.0, 32.0),
-        _ => bx(s, 298.0, 334.0, lw - 314.0, 32.0),
+        0 => bx(s, 16.0, 356.0, 100.0, 32.0),
+        1 => bx(s, 122.0, 356.0, 84.0, 32.0),
+        2 => bx(s, 212.0, 356.0, 84.0, 32.0),
+        _ => bx(s, 302.0, 356.0, lw - 318.0, 32.0),
     }
-}
-
-fn cell_box(s: f32, lw: f32, index: usize) -> B {
-    let w = (lw - 42.0) / 2.0;
-    bx(s, 16.0 + (index % 2) as f32 * (w + 10.0), 56.0 + (index / 2) as f32 * 32.0, w, 28.0)
 }
 
 fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
@@ -286,23 +285,9 @@ fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
     if close_box(s, panel.lw).has(x, y) {
         return Hot::Close;
     }
-    match &panel.mode {
-        Mode::Settings { .. } => {
-            for (i, hot) in [(0u8, Hot::Save), (1, Hot::Import), (2, Hot::Export), (3, Hot::Reset)] {
-                if settings_btn(s, panel.lw, i).has(x, y) {
-                    return hot;
-                }
-            }
-        }
-        Mode::Cursors { overrides } => {
-            if bx(s, 16.0, 322.0, 100.0, 30.0).has(x, y) {
-                return Hot::ResetAll;
-            }
-            for i in 0..overrides.len() {
-                if cell_box(s, panel.lw, i).has(x, y) {
-                    return Hot::Cell(i);
-                }
-            }
+    for (i, hot) in [(0u8, Hot::Save), (1, Hot::Import), (2, Hot::Export), (3, Hot::Reset)] {
+        if settings_btn(s, panel.lw, i).has(x, y) {
+            return hot;
         }
     }
     Hot::None
@@ -333,11 +318,11 @@ fn set_edit_text(edit: Hwnd, text: &str) {
     }
 }
 
-// ---------- File dialog ----------
+// ---------- File dialogs ----------
 
 fn pick_file(owner: Hwnd, save: bool, png: bool) -> Option<String> {
     let (label, pattern, title, ext) = if png {
-        ("PNG images (*.png)", "*.png", "Pick a cursor PNG", "png")
+        ("PNG images (*.png)", "*.png", "Choose cursor.png", "png")
     } else if save {
         ("JSON files (*.json)", "*.json", "Export ClientSettings", "json")
     } else {
@@ -371,115 +356,86 @@ fn pick_file(owner: Hwnd, save: bool, png: bool) -> Option<String> {
     Some(String::from_utf16_lossy(&file[..end]))
 }
 
-// ---------- Actions ----------
-
-fn backup_dir() -> Option<String> {
-    let exe = std::env::current_exe().ok()?;
-    Some(ops::backup_dir(exe.parent()?).to_string_lossy().into_owned())
+/// Open Explorer to pick a cursor PNG. `None` when the player cancels.
+pub fn pick_png(owner: Hwnd) -> Option<String> {
+    pick_file(owner, false, true)
 }
+
+// ---------- Actions ----------
 
 fn apply_payload_to(backup: &Option<String>) -> Result<miden_core::harden::Status, String> {
     ops::apply_payload(backup.as_deref().map(Path::new))
 }
 
-fn say(panel: &mut Panel, msg: &str, bright: bool) {
-    say_parts(panel, &[msg], bright);
+fn say(panel: &mut Panel, msg: &str, tone: Tone) {
+    say_parts(panel, &[msg], tone);
 }
 
-fn say_parts(panel: &mut Panel, parts: &[&str], bright: bool) {
+fn say_parts(panel: &mut Panel, parts: &[&str], tone: Tone) {
     panel.status.clear();
     for part in parts {
         panel.status.push_str(part);
     }
-    panel.status_bright = bright;
+    panel.tone = tone;
     invalidate(panel.hwnd);
-}
-
-fn apply_change(panel: &mut Panel, done: &str) {
-    let backup = backup_dir();
-    match apply_payload_to(&backup) {
-        Ok(_) => say_parts(panel, &[done, " Applied and locked."], false),
-        Err(e) => say_parts(panel, &[done, " ", &e], false),
-    }
 }
 
 fn save_settings(panel: &mut Panel) {
     let text = edit_text(panel.edit);
     match payload::save_settings(&text) {
         Ok(()) => {
-            if let Mode::Settings { custom } = &mut panel.mode {
-                *custom = payload::settings_custom();
-            }
-            let backup = backup_dir();
+            let backup = ops::exe_backup_dir().map(|p| p.to_string_lossy().into_owned());
             match apply_payload_to(&backup) {
-                Ok(_) => say(panel, "Saved, applied and locked.", false),
-                Err(e) => say_parts(panel, &["Saved. ", &e], false),
+                Ok(_) => {
+                    panel.last_toast = Some(Toast::temp("ClientSettings saved, applied and locked.", Tone::Good));
+                    say(panel, "Saved, applied and locked.", Tone::Good);
+                }
+                Err(e) => say_parts(panel, &["Saved. Not applied: ", &e], Tone::Bad),
             }
         }
-        Err(e) => say_parts(panel, &["Not saved. ", e], true),
+        Err(e) => say_parts(panel, &["Not saved: ", e], Tone::Bad),
+    }
+}
+
+fn reset_settings(panel: &mut Panel) {
+    match payload::reset_settings() {
+        Ok(()) => {
+            set_edit_text(panel.edit, assets::CLIENT_APP_SETTINGS);
+            let backup = ops::exe_backup_dir().map(|p| p.to_string_lossy().into_owned());
+            match apply_payload_to(&backup) {
+                Ok(_) => {
+                    panel.last_toast = Some(Toast::temp("ClientSettings reset, applied and locked.", Tone::Good));
+                    say(panel, "Reset to the tuned default, applied and locked.", Tone::Good);
+                }
+                Err(e) => say_parts(panel, &["Reset. Not applied: ", &e], Tone::Bad),
+            }
+        }
+        Err(e) => say_parts(panel, &["Not reset: ", e], Tone::Bad),
     }
 }
 
 fn import_settings(panel: &mut Panel) {
     let Some(path) = pick_file(panel.hwnd, false, false) else { return };
     let Ok(text) = fs::read_to_string(&path) else {
-        say(panel, "Could not read file.", true);
+        say(panel, "Could not read the file.", Tone::Bad);
         return;
     };
     set_edit_text(panel.edit, &text);
     match payload::validate_settings(&text) {
-        Ok(_) => say(panel, "Imported. Save to apply.", false),
-        Err(e) => say_parts(panel, &["Imported; fix JSON: ", e], true),
+        Ok(keys) => {
+            let msg = format!("Imported {}. Save to apply.", key_label(keys));
+            say(panel, &msg, Tone::Neutral);
+        }
+        Err(e) => say_parts(panel, &["Imported, but the JSON is not valid: ", e], Tone::Bad),
     }
 }
 
 fn export_settings(panel: &mut Panel) {
     let Some(path) = pick_file(panel.hwnd, true, false) else { return };
-    let text = edit_text(panel.edit);
+    let text = payload::normalize_settings(&edit_text(panel.edit));
     match fs::write(&path, text.as_bytes()) {
-        Ok(()) => say(panel, "Exported.", false),
-        Err(_) => say(panel, "Could not export file.", true),
-    }
-}
-
-fn load_default(panel: &mut Panel) {
-    set_edit_text(panel.edit, assets::CLIENT_APP_SETTINGS);
-    say(panel, "Loaded tuned default. Save to apply.", false);
-}
-
-fn pick_cursor(panel: &mut Panel, index: usize) {
-    if index >= assets::CURSORS.len() {
-        return;
-    }
-    let Some(path) = pick_file(panel.hwnd, false, true) else { return };
-    let Ok(data) = fs::read(&path) else {
-        say(panel, "Could not read file.", true);
-        return;
-    };
-    match payload::save_cursor(assets::CURSORS[index].0, &data) {
-        Ok(()) => {
-            if let Mode::Cursors { overrides } = &mut panel.mode {
-                overrides[index] = true;
-            }
-            let mut done = String::new();
-            done.push_str("Updated ");
-            done.push_str(assets::CURSOR_LABELS[index]);
-            done.push('.');
-            apply_change(panel, &done);
-        }
-        Err(e) => say(panel, e, true),
-    }
-}
-
-fn reset_all_cursors(panel: &mut Panel) {
-    match payload::reset_cursors() {
-        Ok(()) => {
-            if let Mode::Cursors { overrides } = &mut panel.mode {
-                *overrides = [false; 16];
-            }
-            apply_change(panel, "Restored the bundled cursors.");
-        }
-        Err(e) => say(panel, e, true),
+        Ok(()) => say(panel, "Exported.", Tone::Good),
+        Err(_) => say(panel, "Could not write the file.", Tone::Bad),
     }
 }
 
@@ -491,14 +447,20 @@ fn activate(panel: &mut Panel, hot: Hot) {
         Hot::Save => save_settings(panel),
         Hot::Import => import_settings(panel),
         Hot::Export => export_settings(panel),
-        Hot::Reset => load_default(panel),
-        Hot::ResetAll => reset_all_cursors(panel),
-        Hot::Cell(i) => pick_cursor(panel, i),
+        Hot::Reset => reset_settings(panel),
         Hot::None => {}
     }
 }
 
 // ---------- Painting ----------
+
+fn tone_color(tone: Tone) -> u32 {
+    match tone {
+        Tone::Neutral => 0xFF9A9A9A,
+        Tone::Good => C_GOOD,
+        Tone::Bad => C_BAD,
+    }
+}
 
 fn draw_button(p: &Painter, panel: &Panel, hot: Hot, b: B, label: &str, primary: bool) {
     let active = panel.hot == hot;
@@ -527,24 +489,54 @@ fn draw_button(p: &Painter, panel: &Panel, hot: Hot, b: B, label: &str, primary:
 }
 
 fn draw_status(p: &Painter, panel: &Panel, x: f32, y: f32, w: f32) {
+    let s = p.scale;
     if panel.status.is_empty() {
+        p.text("Ctrl+S saves · Esc closes", Weight::Regular, 9.0, C_HINT, x * s, y * s, w * s, 12.5 * s, Align::Left);
         return;
     }
-    let s = p.scale;
-    let color = if panel.status_bright { 0xFFE8E8E8 } else { 0xFF8C8C8C };
-    let lines = wrap_two(&panel.status, (w / 4.8) as usize);
+    let color = tone_color(panel.tone);
+    let lines = wrap_two(&panel.status, (w / 4.7) as usize);
     for (i, line) in lines.iter().take(2).enumerate() {
         p.text(line, Weight::Regular, 9.5, color, x * s, y * s + i as f32 * 12.5 * s, w * s, 12.5 * s, Align::Left);
+    }
+}
+
+fn key_label(keys: usize) -> String {
+    if keys == 1 {
+        "1 key".to_string()
+    } else {
+        format!("{keys} keys")
+    }
+}
+
+fn profile_label(text: &str) -> &'static str {
+    let text = payload::normalize_settings(text);
+    if text == assets::CLIENT_APP_SETTINGS {
+        "tuned default"
+    } else if payload::settings_custom()
+        && fs::read_to_string(payload::settings_file())
+            .map(|saved| payload::normalize_settings(&saved) == text)
+            .unwrap_or(false)
+    {
+        "custom profile"
+    } else {
+        "unsaved edits"
     }
 }
 
 fn draw_panel(p: &Painter, panel: &Panel) {
     let s = p.scale;
     let lw = panel.lw;
-    let settings_mode = matches!(panel.mode, Mode::Settings { .. });
-    let (title, sub) = if settings_mode { ("ClientSettings", "ClientAppSettings.json") } else { ("Cursors", "content/textures/Cursors") };
-    p.text(title, Weight::Light, 17.0, C_TEXT, 18.0 * s, 8.0 * s, 260.0 * s, 24.0 * s, Align::Left);
-    p.text(sub, Weight::Regular, 9.5, C_FAINT, 18.0 * s, 32.0 * s, 220.0 * s, 13.0 * s, Align::Left);
+    p.text("ClientSettings", Weight::Light, 17.0, C_TEXT, 18.0 * s, 8.0 * s, 260.0 * s, 24.0 * s, Align::Left);
+    p.text("ClientAppSettings.json", Weight::Regular, 9.5, C_FAINT, 18.0 * s, 32.0 * s, 220.0 * s, 13.0 * s, Align::Left);
+
+    // Live JSON check on the right of the header.
+    let text = edit_text(panel.edit);
+    let (info, info_color) = match payload::validate_settings(&text) {
+        Ok(keys) => (format!("{} · {}", key_label(keys), profile_label(&text)), C_FAINT),
+        Err(e) => (format!("Invalid JSON: {e}"), C_HINT_BAD),
+    };
+    p.text(&info, Weight::Regular, 9.5, info_color, lw - 268.0 * s, 32.0 * s, 252.0 * s, 13.0 * s, Align::Right);
 
     // Close button.
     let cb = close_box(s, lw);
@@ -559,42 +551,14 @@ fn draw_panel(p: &Painter, panel: &Panel) {
     p.line(ccx - d, ccy - d, ccx + d, ccy + d, ccol, 1.3 * s + 0.1);
     p.line(ccx - d, ccy + d, ccx + d, ccy - d, ccol, 1.3 * s + 0.1);
 
-    if settings_mode {
-        let custom = matches!(panel.mode, Mode::Settings { custom: true });
-        let text = edit_text(panel.edit);
-        let mut info = payload::key_count(&text).to_string();
-        info.push_str(if custom { " keys · custom profile" } else { " keys · tuned default" });
-        p.text(&info, Weight::Regular, 9.5, C_FAINT, lw - 214.0 * s, 32.0 * s, 198.0 * s, 13.0 * s, Align::Right);
-        // Rounded frame around the native editor (the edit sits inside it).
-        let (fx, fy, fw, fh) = (16.0 * s, 53.0 * s, (lw - 32.0) * s, 270.0 * s);
-        p.stroke_round(fx, fy, fw, fh, 8.0 * s, 0xFF242424, 1.0);
-        draw_button(p, panel, Hot::Save, settings_btn(s, lw, 0), "Save", true);
-        draw_button(p, panel, Hot::Import, settings_btn(s, lw, 1), "Import", false);
-        draw_button(p, panel, Hot::Export, settings_btn(s, lw, 2), "Export", false);
-        draw_button(p, panel, Hot::Reset, settings_btn(s, lw, 3), "Reset", false);
-        draw_status(p, panel, 18.0, 374.0, lw - 36.0);
-        return;
-    }
-
-    p.text("Pick a PNG per slot", Weight::Regular, 9.5, C_FAINT, lw - 214.0 * s, 32.0 * s, 198.0 * s, 13.0 * s, Align::Right);
-    let Mode::Cursors { overrides } = &panel.mode else { return };
-    for (i, label) in assets::CURSOR_LABELS.iter().enumerate() {
-        let label: &str = label;
-        let b = cell_box(s, lw, i);
-        let hot = panel.hot == Hot::Cell(i);
-        let down = panel.down && panel.pressed == Hot::Cell(i);
-        let bg = if down { 0xFF151515 } else if hot { 0xFF0F0F0F } else { 0xFF080808 };
-        p.fill_round(b.x, b.y, b.w, b.h, 7.0 * s, bg);
-        p.stroke_round(b.x, b.y, b.w, b.h, 7.0 * s, if hot { 0xFF363636 } else { 0xFF1C1C1C }, 1.0);
-        p.text(label, Weight::Regular, 10.0, if hot { 0xFFF2F2F2 } else { 0xFFC9C9C9 }, b.x + 10.0 * s, b.y, b.w - 48.0 * s, b.h, Align::Left);
-        if overrides[i] {
-            p.circle(b.x + b.w - 13.0 * s, b.y + b.h / 2.0, 2.3 * s, 0xFFF2F2F2);
-        } else {
-            p.text("pick", Weight::Regular, 8.5, 0xFF5E5E5E, b.x + b.w - 42.0 * s, b.y, 32.0 * s, b.h, Align::Right);
-        }
-    }
-    draw_button(p, panel, Hot::ResetAll, bx(s, 16.0, 322.0, 100.0, 30.0), "Reset all", false);
-    draw_status(p, panel, 126.0, 330.0, lw - 142.0);
+    // Rounded frame around the native editor (the edit sits inside it).
+    let (fx, fy, fw, fh) = (16.0 * s, 52.0 * s, (lw - 32.0) * s, 294.0 * s);
+    p.stroke_round(fx, fy, fw, fh, 8.0 * s, 0xFF262626, 1.0);
+    draw_button(p, panel, Hot::Save, settings_btn(s, lw, 0), "Save", true);
+    draw_button(p, panel, Hot::Import, settings_btn(s, lw, 1), "Import", false);
+    draw_button(p, panel, Hot::Export, settings_btn(s, lw, 2), "Export", false);
+    draw_button(p, panel, Hot::Reset, settings_btn(s, lw, 3), "Reset", false);
+    draw_status(p, panel, 18.0, 402.0, lw - 36.0);
 }
 
 // ---------- Window ----------
@@ -626,9 +590,10 @@ fn ensure_class() -> Hinstance {
     hinstance
 }
 
-fn open(owner: Hwnd, scale: f32, settings_mode: bool) {
+fn open(owner: Hwnd, scale: f32) -> Option<Toast> {
     let hinstance = ensure_class();
-    let (lw, lh) = if settings_mode { (424.0f32, 404.0f32) } else { (424.0f32, 368.0f32) };
+    let lw = PANEL_W;
+    let lh = PANEL_H;
     let pw = (lw * scale).round() as i32;
     let ph = (lh * scale).round() as i32;
 
@@ -643,18 +608,12 @@ fn open(owner: Hwnd, scale: f32, settings_mode: bool) {
 
     let arrow = unsafe { LoadCursorW(ptr::null_mut(), 32512usize as *const u16) };
     let hand = unsafe { LoadCursorW(ptr::null_mut(), 32649usize as *const u16) };
-    let mode = if settings_mode {
-        Mode::Settings { custom: payload::settings_custom() }
-    } else {
-        Mode::Cursors { overrides: std::array::from_fn(|i| payload::cursor_overridden(assets::CURSORS[i].0)) }
-    };
     let mut panel = Box::new(Panel {
         hwnd: ptr::null_mut(),
         scale,
         pw,
         ph,
         lw,
-        mode,
         hot: Hot::None,
         pressed: Hot::None,
         down: false,
@@ -665,12 +624,13 @@ fn open(owner: Hwnd, scale: f32, settings_mode: bool) {
         arrow,
         hand,
         status: String::new(),
-        status_bright: false,
+        tone: Tone::Neutral,
+        last_toast: None,
     });
 
     let panel_ptr = &mut *panel as *mut Panel as *mut c_void;
     let class = wide(CLASS_NAME);
-    let title = wide(if settings_mode { "Miden — ClientSettings" } else { "Miden — Cursors" });
+    let title = wide("Miden — ClientSettings");
     let hwnd = unsafe {
         CreateWindowExW(
             WS_EX_TOOLWINDOW,
@@ -688,53 +648,41 @@ fn open(owner: Hwnd, scale: f32, settings_mode: bool) {
         )
     };
     if hwnd.is_null() {
-        return;
+        return None;
     }
     crate::ui::rounded_chrome(hwnd);
 
-    if settings_mode {
-        let face = wide("Consolas");
-        let hfont = unsafe { CreateFontW(-(13.0 * scale).round() as i32, 0, 0, 0, 400, 0, 0, 0, 1 /* DEFAULT_CHARSET */, 0, 0, 5 /* CLEARTYPE_QUALITY */, 0x31 /* FIXED_PITCH|FF_MODERN */, face.as_ptr()) };
-        let edit_class = wide("EDIT");
-        let edit = unsafe {
-            CreateWindowExW(
-                0,
-                edit_class.as_ptr(),
-                ptr::null(),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | ES_NOHIDESEL,
-                (17.0 * scale).round() as i32,
-                (55.0 * scale).round() as i32,
-                ((lw - 34.0) * scale).round() as i32,
-                (266.0 * scale).round() as i32,
-                hwnd,
-                ptr::null_mut(),
-                hinstance,
-                ptr::null_mut(),
-            )
-        };
-        if !edit.is_null() {
-            unsafe {
-                SendMessageW(edit, WM_SETFONT, hfont as usize, 1);
-                SendMessageW(edit, EM_SETLIMITTEXT, 512 * 1024, 0);
-                SendMessageW(edit, EM_SETMARGINS, 3 /* EC_LEFTMARGIN|EC_RIGHTMARGIN */, (8 | (8 << 16)) as isize);
-                SendMessageW(edit, EM_SETBKGNDCOLOR, 0, EDIT_BG as isize);
-                let text = wide(&payload::settings_text());
-                SetWindowTextW(edit, text.as_ptr());
-            }
-            if let Some(uxtheme) = DynLib::load("uxtheme.dll") {
-                if let Some(set_theme) = unsafe { uxtheme.sym::<unsafe extern "system" fn(Hwnd, *const u16, *const u16) -> i32>("SetWindowTheme") } {
-                    let dark = wide("DarkMode_Explorer");
-                    let scrollbar = wide("ScrollBar");
-                    unsafe {
-                        set_theme(edit, dark.as_ptr(), ptr::null());
-                        set_theme(edit, scrollbar.as_ptr(), dark.as_ptr());
-                    }
-                }
-            }
-            panel.edit = edit;
-            panel.hfont = hfont;
-            panel.edit_bg = unsafe { CreateSolidBrush(EDIT_BG) };
+    let face = wide("Consolas");
+    let hfont = unsafe { CreateFontW(-(13.0 * scale).round() as i32, 0, 0, 0, 400, 0, 0, 0, 1 /* DEFAULT_CHARSET */, 0, 0, 5 /* CLEARTYPE_QUALITY */, 0x31 /* FIXED_PITCH|FF_MODERN */, face.as_ptr()) };
+    let edit_class = wide("EDIT");
+    let edit = unsafe {
+        CreateWindowExW(
+            0,
+            edit_class.as_ptr(),
+            ptr::null(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | ES_NOHIDESEL,
+            (17.0 * scale).round() as i32,
+            (54.0 * scale).round() as i32,
+            ((lw - 34.0) * scale).round() as i32,
+            (290.0 * scale).round() as i32,
+            hwnd,
+            ptr::null_mut(),
+            hinstance,
+            ptr::null_mut(),
+        )
+    };
+    if !edit.is_null() {
+        unsafe {
+            SendMessageW(edit, WM_SETFONT, hfont as usize, 1);
+            SendMessageW(edit, EM_SETLIMITTEXT, 512 * 1024, 0);
+            SendMessageW(edit, EM_SETMARGINS, 3 /* EC_LEFTMARGIN|EC_RIGHTMARGIN */, (8 | (8 << 16)) as isize);
+            SendMessageW(edit, EM_SETBKGNDCOLOR, 0, EDIT_BG as isize);
+            let text = wide(&payload::settings_text());
+            SetWindowTextW(edit, text.as_ptr());
         }
+        panel.edit = edit;
+        panel.hfont = hfont;
+        panel.edit_bg = unsafe { CreateSolidBrush(EDIT_BG) };
     }
 
     unsafe {
@@ -759,8 +707,20 @@ fn open(owner: Hwnd, scale: f32, settings_mode: bool) {
             continue;
         }
         // Ctrl+S saves without leaving the editor.
-        if settings_mode && msg.message == WM_KEYDOWN && msg.w_param == 0x53 && (unsafe { GetKeyState(0x11) } as u16 & 0x8000) != 0 {
+        if msg.message == WM_KEYDOWN && msg.w_param == 0x53 && (unsafe { GetKeyState(0x11) } as u16 & 0x8000) != 0 {
             save_settings(&mut panel);
+            continue;
+        }
+        // The editor has no scrollbar (it would be a bright strip in the dark
+        // panel), so the mouse wheel scrolls it by lines here.
+        if msg.message == WM_MOUSEWHEEL && !panel.edit.is_null() {
+            let delta = (msg.w_param >> 16) as i16;
+            let code = if delta > 0 { 0 /* SB_LINEUP */ } else { 1 /* SB_LINEDOWN */ };
+            for _ in 0..3 {
+                unsafe {
+                    SendMessageW(panel.edit, EM_SCROLL, code, 0);
+                }
+            }
             continue;
         }
         unsafe {
@@ -783,6 +743,7 @@ fn open(owner: Hwnd, scale: f32, settings_mode: bool) {
             DeleteObject(panel.edit_bg);
         }
     }
+    panel.last_toast
 }
 
 unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
@@ -801,6 +762,16 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
     }
     let panel = &mut *ptr;
     match msg {
+        WM_COMMAND => {
+            // Live JSON check in the header while the editor changes. Any old
+            // action status is stale once the text differs from what was saved.
+            if (wparam >> 16) == EN_CHANGE && lparam as Hwnd == panel.edit {
+                panel.status.clear();
+                panel.last_toast = None;
+                invalidate(hwnd);
+            }
+            0
+        }
         WM_MOUSEMOVE => {
             let (x, y) = lparam_point(lparam);
             let hot = hit(panel, x, y);
@@ -903,11 +874,8 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
 }
 
 /// ClientSettings editor: edit, import, export, save and reset the profile.
-pub fn open_settings(owner: Hwnd, scale: f32) {
-    open(owner, scale, true);
-}
-
-/// Cursors picker: pick a PNG for any cursor slot, reset to the bundled set.
-pub fn open_cursors(owner: Hwnd, scale: f32) {
-    open(owner, scale, false);
+/// Returns the confirmation toast for the main window when a save or reset
+/// succeeded before the panel closed.
+pub fn open_settings(owner: Hwnd, scale: f32) -> Option<Toast> {
+    open(owner, scale)
 }

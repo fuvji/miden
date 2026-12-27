@@ -1,11 +1,15 @@
-# Draws the Miden logo: a crystal star cut into eight facets from a single
-# four-point sparkle. No background, clean silhouette, reads at 16 px.
+# Draws the Miden mark: the Greek letter Mu inside a perfect zero.
+# Miden comes from the Greek μηδέν ("nothing, zero"), the word in the Delphic
+# maxim ΜΗΔΕΝ ΑΓΑΝ carved on the Temple of Apollo. One geometric monogram,
+# monochrome so it stays crisp from 16 px to the social card.
+# Geometry is shared with draw_mark in crates/miden-app/src/ui.rs,
+# docs/logo.svg and docs/favicon.svg: keep the four in sync.
 # Writes:
-#   assets/logo.png            transparent 256 px white logo for the GUI and dark pages
-#   assets/logo-dark.png       transparent 256 px dark logo for light pages (README)
-#   assets/miden.ico           multi-size icon embedded into every exe
-#   docs/favicon.png           browser favicon
-#   docs/apple-touch-icon.png  touch icon
+#   assets/logo.png            transparent 256 px light mark for dark surfaces
+#   assets/logo-dark.png       transparent 256 px ink mark for light surfaces (README)
+#   assets/miden.ico           multi-size app tile embedded into every exe
+#   docs/favicon.png           browser favicon (app tile)
+#   docs/apple-touch-icon.png  touch icon (app tile)
 #   docs/og.png                1200x630 social preview card
 # Run from the repository root:  powershell -ExecutionPolicy Bypass -File tools/make-icon.ps1
 
@@ -13,7 +17,6 @@ Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
-$pi = [Math]::PI
 
 function New-MarkBitmap([int]$size, [bool]$darkMode = $false) {
   $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -23,37 +26,71 @@ function New-MarkBitmap([int]$size, [bool]$darkMode = $false) {
   $g.Clear([System.Drawing.Color]::Transparent)
   $u = [single]($size / 64.0)
 
-  # Vertex ring: four long tips (R 28) and four waist points (r 6.6) at 45 degrees.
-  $verts = @()
-  for ($i = 0; $i -lt 8; $i++) {
-    $radius = if ($i % 2 -eq 0) { 28.0 } else { 6.6 }
-    $deg = (-90.0 + $i * 45.0) * $pi / 180.0
-    $verts += New-Object System.Drawing.PointF([single]((32.0 + $radius * [Math]::Cos($deg)) * $u), [single]((32.0 + $radius * [Math]::Sin($deg)) * $u))
-  }
-  $center = New-Object System.Drawing.PointF([single](32.0 * $u), [single](32.0 * $u))
+  $ink = if ($darkMode) { 17 } else { 243 }
+  $color = [System.Drawing.Color]::FromArgb(255, $ink, $ink, $ink)
 
-  function Get-Shade([int]$lum, [bool]$dark) {
-    if (-not $dark) { return $lum }
-    # Map the crystal shades onto dark ink for light pages.
-    $t = ($lum - 143.0) / 112.0
-    return [int][Math]::Round(17 + $t * 108)
+  # Optical sizing: tiny icons get a touch more weight so ring and Mu stay crisp.
+  if ($size -le 24) {
+    $ringR = 24.9; $ringW = 5.9
+    $xa = 19.9; $xb = 44.1; $top = 18.1; $bottom = 45.9; $thick = 6.3
+  } else {
+    $ringR = 25.2; $ringW = 5.0
+    $xa = 19.7; $xb = 44.3; $top = 17.9; $bottom = 46.1; $thick = 5.6
   }
+  $cx = 32.0
 
-  # Opaque silhouette first so the antialiased tips never show seams.
-  $base = Get-Shade 207 $darkMode
-  $baseBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, $base, $base, $base))
-  $g.FillPolygon($baseBrush, [System.Drawing.PointF[]]$verts)
-  $baseBrush.Dispose()
+  # Perfect zero: a ring with the same weight as the letter.
+  $pen = New-Object System.Drawing.Pen($color, ([single]($ringW * $u)))
+  $g.DrawEllipse($pen, [single](($cx - $ringR) * $u), [single](($cx - $ringR) * $u), [single](2 * $ringR * $u), [single](2 * $ringR * $u))
+  $pen.Dispose()
 
-  # Eight facets: each kite half of the star, lit from the top left.
-  $shades = @(255, 233, 207, 173, 143, 173, 207, 233)
-  for ($i = 0; $i -lt 8; $i++) {
-    $lum = Get-Shade $shades[$i] $darkMode
-    $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, $lum, $lum, $lum))
-    $tri = [System.Drawing.PointF[]]@($center, $verts[$i], $verts[($i + 1) % 8])
-    $g.FillPolygon($brush, $tri)
-    $brush.Dispose()
+  # Greek Mu: two stems and two diagonals. Flat tops, vertex on the baseline.
+  $brush = New-Object System.Drawing.SolidBrush($color)
+  function Fill-Band([single]$x1, [single]$y1, [single]$x2, [single]$y2) {
+    $half = [single]($thick / 2.0)
+    $pts = [System.Drawing.PointF[]]@(
+      (New-Object System.Drawing.PointF([single](($x1 - $half) * $u), [single]($y1 * $u))),
+      (New-Object System.Drawing.PointF([single](($x1 + $half) * $u), [single]($y1 * $u))),
+      (New-Object System.Drawing.PointF([single](($x2 + $half) * $u), [single]($y2 * $u))),
+      (New-Object System.Drawing.PointF([single](($x2 - $half) * $u), [single]($y2 * $u)))
+    )
+    $g.FillPolygon($brush, $pts)
   }
+  Fill-Band $xa $top $xa $bottom
+  Fill-Band $xb $top $xb $bottom
+  Fill-Band $xa $top $cx $bottom
+  Fill-Band $xb $top $cx $bottom
+  $brush.Dispose()
+  $g.Dispose()
+  return $bmp
+}
+
+# App tile: the light mark on a pure black rounded square, so the icon reads on
+# light and dark taskbars, tabs and home screens.
+function New-TileBitmap([int]$size) {
+  $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+  $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+  $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+  $g.Clear([System.Drawing.Color]::Transparent)
+  $r = [single]($size * 0.22)
+  $d = [single]($r * 2.0)
+  $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $path.AddArc(0, 0, $d, $d, 180, 90)
+  $path.AddArc([single]($size - $d), 0, $d, $d, 270, 90)
+  $path.AddArc([single]($size - $d), [single]($size - $d), $d, $d, 0, 90)
+  $path.AddArc(0, [single]($size - $d), $d, $d, 90, 90)
+  $path.CloseFigure()
+  $bg = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 6, 6, 6))
+  $g.FillPath($bg, $path)
+  $bg.Dispose(); $path.Dispose()
+
+  $markSize = [int][Math]::Round($size * 0.68)
+  $mark = New-MarkBitmap $markSize
+  $off = [single](($size - $markSize) / 2.0)
+  $g.DrawImage($mark, $off, $off, [single]$markSize, [single]$markSize)
+  $mark.Dispose()
   $g.Dispose()
   return $bmp
 }
@@ -63,7 +100,7 @@ function Save-Png($bmp, [string]$path) {
   $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
 }
 
-# Transparent logo for the GUI and dark pages, plus a dark one for light pages.
+# Transparent logo for the GUI and dark pages, plus an ink one for light pages.
 $logo = New-MarkBitmap 256
 Save-Png $logo (Join-Path $root "assets\logo.png")
 $logo.Dispose()
@@ -71,14 +108,16 @@ $dark = New-MarkBitmap 256 $true
 Save-Png $dark (Join-Path $root "assets\logo-dark.png")
 $dark.Dispose()
 
-# Icons.
-Save-Png (New-MarkBitmap 64) (Join-Path $root "docs\favicon.png")
-Save-Png (New-MarkBitmap 180) (Join-Path $root "docs\apple-touch-icon.png")
+# Icons: black rounded tile with the mark.
+Save-Png (New-TileBitmap 64) (Join-Path $root "docs\favicon.png")
+Save-Png (New-TileBitmap 180) (Join-Path $root "docs\apple-touch-icon.png")
 
-$sizes = @(16, 20, 24, 32, 40, 48, 64, 128, 256)
+# The app draws its mark as vectors from the same geometry in ui.rs. Keep the
+# icon set lean: every extra entry is embedded into every Miden exe.
+$sizes = @(16, 20, 24, 32, 48, 64, 256)
 $payloads = @()
 foreach ($s in $sizes) {
-  $bmp = New-MarkBitmap $s
+  $bmp = New-TileBitmap $s
   $ms = New-Object System.IO.MemoryStream
   $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
   $payloads += ,($ms.ToArray())

@@ -179,14 +179,33 @@ fn clean_platform_content(install: &Install, report: &mut Report) {
 }
 
 fn clean_extra_content(install: &Install, report: &mut Report) {
+    let extra = install.extra_content();
     for name in rules::EXTRA_TEXTURE_DIRS.iter().chain(rules::EXTRA_JUNK_DIRS) {
-        let path = install.extra_content().join(name);
+        let path = extra.join(name);
         if let Some(bytes) = remove_path(&path) {
             report.removed_bytes += bytes;
             report.removed_items += 1;
             report.step(format!("Removed ExtraContent/{name} ({})", human_bytes(bytes)));
         }
     }
+
+    // Everything inside ExtraContent/models except the runtime folders.
+    let mut batch = Batch::default();
+    if let Ok(entries) = fs::read_dir(extra.join("models")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !rules::EXTRA_MODEL_KEEP.iter().any(|keep| *keep == name) {
+                batch.purge(&entry.path());
+            }
+        }
+    }
+    batch.report(report, "Erased extra ExtraContent/models folders");
+
+    let mut batch = Batch::default();
+    for rel in rules::EXTRA_LUA_JUNK {
+        batch.purge(&extra.join(rel));
+    }
+    batch.report(report, "Erased ExtraContent/LuaPackages/Packages/_Index/FoundationImages");
 }
 
 fn clean_shaders(install: &Install, report: &mut Report) {
@@ -562,8 +581,20 @@ pub fn verify(install: &Install) -> Status {
     bytes += batch.0;
     items += batch.1;
 
+    let extra = install.extra_content();
     for name in rules::EXTRA_TEXTURE_DIRS.iter().chain(rules::EXTRA_JUNK_DIRS) {
-        add(&install.extra_content().join(name), &mut bytes, &mut items);
+        add(&extra.join(name), &mut bytes, &mut items);
+    }
+    if let Ok(entries) = fs::read_dir(extra.join("models")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !rules::EXTRA_MODEL_KEEP.iter().any(|keep| *keep == name) {
+                add(&entry.path(), &mut bytes, &mut items);
+            }
+        }
+    }
+    for rel in rules::EXTRA_LUA_JUNK {
+        add(&extra.join(rel), &mut bytes, &mut items);
     }
 
     let mut shader = String::from("none");
@@ -716,6 +747,12 @@ mod tests {
             "ExtraContent/translations",
             "ExtraContent/places",
             "ExtraContent/LuaPackages",
+            "ExtraContent/LuaPackages/Packages/_Index/FoundationImages",
+            "ExtraContent/LuaPackages/Packages/_Index/BuilderIcons",
+            "ExtraContent/models/UniversalApp",
+            "ExtraContent/models/InExperience",
+            "ExtraContent/models/Licenses",
+            "ExtraContent/models/AvatarContextMenu",
             "shaders",
             "content/textures/StudioSharedUI",
             "content/textures/ui",
@@ -744,6 +781,12 @@ mod tests {
         fs::write(version.join("ExtraContent/places/AbuseReportingTest.rbxl"), b"t").unwrap();
         fs::write(version.join("ExtraContent/places/Maquettes.rbxl"), b"m").unwrap();
         fs::write(version.join("ExtraContent/LuaPackages/keep.lua"), b"k").unwrap();
+        fs::write(version.join("ExtraContent/LuaPackages/Packages/_Index/FoundationImages/img.png"), b"img").unwrap();
+        fs::write(version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/icon.png"), b"icon").unwrap();
+        fs::write(version.join("ExtraContent/models/UniversalApp/boot.json"), b"u").unwrap();
+        fs::write(version.join("ExtraContent/models/InExperience/ui.bin"), b"i").unwrap();
+        fs::write(version.join("ExtraContent/models/Licenses/license.txt"), b"l").unwrap();
+        fs::write(version.join("ExtraContent/models/AvatarContextMenu/menu.rbxm"), b"a").unwrap();
         for pack in ["shaders_d3d10.pack", "shaders_d3d10_1.pack", "shaders_d3d11.pack", "shaders_glsl3.pack", "shaders_vulkan_desktop.pack"] {
             fs::write(version.join("shaders").join(pack), b"pack").unwrap();
         }
@@ -802,6 +845,12 @@ mod tests {
         assert!(!install.extra_content().join("textures").exists());
         assert!(!install.extra_content().join("texture").exists());
         assert!(!install.extra_content().join("translations").exists());
+        assert!(!install.extra_content().join("LuaPackages/Packages/_Index/FoundationImages").exists());
+        assert!(install.extra_content().join("LuaPackages/Packages/_Index/BuilderIcons/icon.png").exists());
+        assert!(!install.extra_content().join("models/Licenses").exists());
+        assert!(!install.extra_content().join("models/AvatarContextMenu").exists());
+        assert!(install.extra_content().join("models/UniversalApp/boot.json").exists());
+        assert!(install.extra_content().join("models/InExperience/ui.bin").exists());
         assert!(!install.extra_content().join("places/AbuseReportingTest.rbxl").exists());
         assert!(install.extra_content().join("places/Maquettes.rbxl").exists());
         assert!(!install.content().join("models/Thumbnails").exists());

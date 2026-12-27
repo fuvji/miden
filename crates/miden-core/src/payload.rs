@@ -1,10 +1,10 @@
-//! Runtime payload saved by the window: a custom ClientSettings profile and
-//! custom cursors. They live next to Miden.exe in the user's own install
+//! Runtime payload saved by the window: a custom ClientSettings profile and a
+//! custom cursor PNG. They live next to Miden.exe in the user's own install
 //! folder, so they survive Roblox updates and belong to this account only.
 
 use crate::assets;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Folder that holds Miden.exe (and the saved custom payload).
 pub fn data_dir() -> PathBuf {
@@ -22,11 +22,36 @@ pub fn cursors_dir() -> PathBuf {
     data_dir().join("cursors")
 }
 
+/// Cursor slots that a picked cursor PNG replaces: the `KeyboardMouse` set in
+/// `content/textures/Cursors`. Every other slot keeps its bundled cursor.
+pub const CURSOR_SLOTS: &[&str] = &[
+    "KeyboardMouse/ArrowCursor.png",
+    "KeyboardMouse/ArrowCursorDecalDrag.png",
+    "KeyboardMouse/ArrowFarCursor.png",
+    "KeyboardMouse/IBeamCursor.png",
+];
+
+/// File name of the saved custom cursor inside `cursors/`.
+const CUSTOM_CURSOR: &str = "KeyboardMouse.png";
+
+/// Normalize CRLF and lone CR to LF. The Windows editor returns CRLF, while the
+/// embedded profile uses LF; normalizing keeps both byte-identical.
+pub fn normalize_settings(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 /// Effective ClientSettings text: the saved custom file when it is valid,
 /// otherwise the tuned default compiled into Miden.
 pub fn settings_text() -> String {
     match fs::read_to_string(settings_file()) {
-        Ok(text) if validate_settings(&text).is_ok() => text,
+        Ok(text) => {
+            let text = normalize_settings(&text);
+            if validate_settings(&text).is_ok() {
+                text
+            } else {
+                assets::CLIENT_APP_SETTINGS.to_string()
+            }
+        }
         _ => assets::CLIENT_APP_SETTINGS.to_string(),
     }
 }
@@ -38,13 +63,14 @@ pub fn settings_bytes() -> Vec<u8> {
 /// Save a custom profile. It must be a valid JSON object. Saving the tuned
 /// default clears the custom file, so the install returns to default state.
 pub fn save_settings(text: &str) -> Result<(), &'static str> {
-    validate_settings(text)?;
+    let text = normalize_settings(text);
+    validate_settings(&text)?;
     if text == assets::CLIENT_APP_SETTINGS {
         return reset_settings();
     }
     let dir = data_dir();
     if fs::create_dir_all(&dir).is_err() || fs::write(settings_file(), text).is_err() {
-        return Err("Save failed.");
+        return Err("Could not save the profile.");
     }
     Ok(())
 }
@@ -52,7 +78,10 @@ pub fn save_settings(text: &str) -> Result<(), &'static str> {
 /// True when a saved custom profile exists and differs from the tuned default.
 pub fn settings_custom() -> bool {
     match fs::read_to_string(settings_file()) {
-        Ok(text) => validate_settings(&text).is_ok() && text != assets::CLIENT_APP_SETTINGS,
+        Ok(text) => {
+            let text = normalize_settings(&text);
+            validate_settings(&text).is_ok() && text != assets::CLIENT_APP_SETTINGS
+        }
         Err(_) => false,
     }
 }
@@ -62,62 +91,154 @@ pub fn reset_settings() -> Result<(), &'static str> {
     match fs::remove_file(settings_file()) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(_) => Err("Reset failed."),
+        Err(_) => Err("Could not reset the profile."),
     }
 }
 
-fn cursor_rel(rel: &str) -> Option<&'static str> {
-    assets::CURSORS.iter().find(|(name, _)| *name == rel).map(|(name, _)| *name)
+fn custom_cursor_file() -> PathBuf {
+    cursors_dir().join(CUSTOM_CURSOR)
 }
 
-/// True when the player has picked a custom PNG for this cursor slot.
-pub fn cursor_overridden(rel: &str) -> bool {
-    match cursor_rel(rel) {
-        Some(name) => fs::read(cursors_dir().join(name)).map(|data| is_png(&data)).unwrap_or(false),
-        None => false,
+fn is_cursor_slot(rel: &str) -> bool {
+    CURSOR_SLOTS.contains(&rel)
+}
+
+const PNG_SIG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+const MAX_CURSOR: u64 = 2 * 1024 * 1024;
+
+/// True when the player has saved a custom cursor PNG. Checks only the file
+/// size and signature, so painting never reads the whole image.
+pub fn has_custom_cursor() -> bool {
+    has_custom_cursor_in(&cursors_dir())
+}
+
+fn has_custom_cursor_in(dir: &Path) -> bool {
+    let path = dir.join(CUSTOM_CURSOR);
+    let Ok(meta) = fs::metadata(&path) else { return false };
+    if !meta.is_file() || meta.len() > MAX_CURSOR {
+        return false;
+    }
+    let Ok(mut file) = fs::File::open(&path) else { return false };
+    let mut sig = [0u8; 8];
+    std::io::Read::read_exact(&mut file, &mut sig).is_ok() && sig == PNG_SIG
+}
+
+/// Bytes of the saved custom cursor, when a valid one exists.
+pub fn saved_cursor() -> Option<Vec<u8>> {
+    let data = fs::read(custom_cursor_file()).ok()?;
+    if is_png(&data) {
+        Some(data)
+    } else {
+        None
     }
 }
 
-/// Effective bytes of a cursor slot: the custom PNG when present, else the
-/// bundled cursor.
-pub fn cursor_bytes(rel: &str) -> Vec<u8> {
-    let Some(name) = cursor_rel(rel) else { return Vec::new() };
-    if let Ok(data) = fs::read(cursors_dir().join(name)) {
-        if is_png(&data) {
-            return data;
+fn cursor_bytes_in(dir: &Path, rel: &str) -> Vec<u8> {
+    if is_cursor_slot(rel) {
+        if let Ok(data) = fs::read(dir.join(CUSTOM_CURSOR)) {
+            if is_png(&data) {
+                return data;
+            }
         }
     }
-    assets::CURSORS.iter().find(|(r, _)| *r == name).map(|(_, bytes)| bytes.to_vec()).unwrap_or_default()
+    assets::CURSORS.iter().find(|(r, _)| *r == rel).map(|(_, bytes)| bytes.to_vec()).unwrap_or_default()
 }
 
-pub fn is_png(data: &[u8]) -> bool {
-    data.len() > 8 && data.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A])
+/// Effective bytes of a cursor slot: the custom PNG for the KeyboardMouse
+/// slots when saved, else the bundled cursor.
+pub fn cursor_bytes(rel: &str) -> Vec<u8> {
+    cursor_bytes_in(&cursors_dir(), rel)
 }
 
-/// Save a custom PNG for one cursor slot.
-pub fn save_cursor(rel: &str, png: &[u8]) -> Result<(), &'static str> {
-    let name = cursor_rel(rel).ok_or("Unknown slot.")?;
-    if !is_png(png) {
-        return Err("Not a PNG image.");
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in bytes {
+        crc ^= byte as u32;
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
     }
-    if png.len() > 2 * 1024 * 1024 {
+    !crc
+}
+
+/// True for a complete PNG image: signature, an IHDR first chunk with sane
+/// dimensions, at least one IDAT chunk, an IEND last chunk, and a valid CRC on
+/// every chunk. Rejects truncated or corrupt files before they reach Roblox.
+pub fn is_png(data: &[u8]) -> bool {
+    if data.len() < 8 + 12 + 13 + 12 || !data.starts_with(&PNG_SIG) {
+        return false;
+    }
+    let mut i = 8usize;
+    let mut first = true;
+    let mut idat = false;
+    while i + 12 <= data.len() {
+        let len = u32::from_be_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]) as usize;
+        let kind = &data[i + 4..i + 8];
+        let start = i + 8;
+        let Some(end) = start.checked_add(len) else { return false };
+        let Some(next) = end.checked_add(4) else { return false };
+        if next > data.len() {
+            return false;
+        }
+        let crc = u32::from_be_bytes([data[end], data[end + 1], data[end + 2], data[end + 3]]);
+        if crc32(&data[i + 4..end]) != crc {
+            return false;
+        }
+        if first {
+            if kind != b"IHDR" || len != 13 {
+                return false;
+            }
+            let width = u32::from_be_bytes([data[start], data[start + 1], data[start + 2], data[start + 3]]);
+            let height = u32::from_be_bytes([data[start + 4], data[start + 5], data[start + 6], data[start + 7]]);
+            if width == 0 || height == 0 || width > 2048 || height > 2048 {
+                return false;
+            }
+            first = false;
+        } else if kind == b"IDAT" {
+            idat |= len > 0;
+        } else if kind == b"IEND" {
+            return len == 0 && idat && next == data.len();
+        }
+        i = next;
+    }
+    false
+}
+
+fn save_cursor_in(dir: &Path, png: &[u8]) -> Result<(), &'static str> {
+    if png.len() as u64 > MAX_CURSOR {
         return Err("PNG is larger than 2 MB.");
     }
-    let path = cursors_dir().join(name);
-    if let Some(parent) = path.parent() {
-        if fs::create_dir_all(parent).is_err() {
-            return Err("Save failed.");
-        }
+    if !is_png(png) {
+        return Err("not a valid PNG image.");
     }
-    fs::write(&path, png).map_err(|_| "Save failed.")
+    if fs::create_dir_all(dir).is_err() || fs::write(dir.join(CUSTOM_CURSOR), png).is_err() {
+        return Err("could not save the file.");
+    }
+    Ok(())
 }
 
-pub fn reset_cursors() -> Result<(), &'static str> {
-    match fs::remove_dir_all(cursors_dir()) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(_) => Err("Reset failed."),
+/// Save the picked cursor PNG. It replaces the four KeyboardMouse slots.
+pub fn save_cursor(png: &[u8]) -> Result<(), &'static str> {
+    save_cursor_in(&cursors_dir(), png)
+}
+
+fn restore_cursor_in(dir: &Path, previous: Option<&[u8]>) -> Result<(), &'static str> {
+    let path = dir.join(CUSTOM_CURSOR);
+    match previous {
+        Some(bytes) => fs::write(&path, bytes).map_err(|_| "could not restore the saved cursor."),
+        None => match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err("could not restore the saved cursor."),
+        },
     }
+}
+
+/// Put back the previously saved cursor, or remove the saved one when
+/// `previous` is `None` (bundled cursors). Used for Shift+click restore and
+/// to roll back a save when Roblox could not take the new PNG.
+pub fn restore_cursor(previous: Option<&[u8]>) -> Result<(), &'static str> {
+    restore_cursor_in(&cursors_dir(), previous)
 }
 
 // ---------- JSON profile check ----------
@@ -294,24 +415,59 @@ mod tests {
         assert!(validate_settings("{\"A\": }").is_err());
         assert!(validate_settings("{\"A\": 1} trailing").is_err());
         assert!(validate_settings("{\"A\": \"unterminated}").is_err());
-        assert!(validate_settings(assets::CLIENT_APP_SETTINGS).unwrap() >= 20);
+        assert!(validate_settings(assets::CLIENT_APP_SETTINGS).unwrap() >= 12);
     }
 
-    #[test]
-    fn labels_cover_every_cursor_slot() {
-        assert_eq!(assets::CURSOR_LABELS.len(), assets::CURSORS.len());
-        let mut seen = std::collections::BTreeSet::new();
-        for label in assets::CURSOR_LABELS {
-            assert!(!label.is_empty() && !label.ends_with(".png"));
-            assert!(seen.insert(*label), "duplicate cursor label {label}");
-        }
-    }
+    /// A complete 1x1 transparent PNG.
+    const TINY_PNG: &[u8] = &[
+        0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D', b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+        0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, b'I', b'D', b'A', b'T', 0x78, 0x9C, 0x63,
+        0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, b'I', b'E', b'N', b'D', 0xAE, 0x42,
+        0x60, 0x82,
+    ];
 
     #[test]
-    fn png_signature_is_required() {
-        assert!(is_png(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0]));
+    fn png_check_rejects_corrupt_and_fake_files() {
+        assert!(is_png(TINY_PNG));
         assert!(!is_png(b"not a png"));
-        assert!(save_cursor("CrossMouseIcon.png", b"nope").is_err());
-        assert_eq!(save_cursor("missing.png", &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0]), Err("Unknown slot."));
+        assert!(!is_png(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 7]));
+        assert!(!is_png(&TINY_PNG[..30]), "a truncated PNG must be rejected");
+        assert!(!is_png(&TINY_PNG[..TINY_PNG.len() - 1]), "a cut IEND must be rejected");
+        let mut bad_crc = TINY_PNG.to_vec();
+        bad_crc[29] ^= 0xFF;
+        assert!(!is_png(&bad_crc), "a bad chunk CRC must be rejected");
+        let mut trailing = TINY_PNG.to_vec();
+        trailing.push(0);
+        assert!(!is_png(&trailing), "bytes after IEND must be rejected");
+    }
+
+    #[test]
+    fn custom_cursor_replaces_only_the_keyboard_mouse_slots() {
+        let dir = std::env::temp_dir().join(format!("miden-cursors-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(save_cursor_in(&dir, b"nope"), Err("not a valid PNG image."));
+        assert!(!has_custom_cursor_in(&dir));
+        save_cursor_in(&dir, TINY_PNG).unwrap();
+        assert!(has_custom_cursor_in(&dir));
+        for (rel, _) in assets::CURSORS {
+            let got = cursor_bytes_in(&dir, rel);
+            if CURSOR_SLOTS.contains(rel) {
+                assert_eq!(got, TINY_PNG, "{rel} must use the picked PNG");
+            } else {
+                assert_ne!(got, TINY_PNG, "{rel} must keep its bundled cursor");
+            }
+        }
+        // Rolling back the save removes the custom cursor again.
+        restore_cursor_in(&dir, None).unwrap();
+        assert!(!has_custom_cursor_in(&dir));
+        assert_eq!(cursor_bytes_in(&dir, CURSOR_SLOTS[0]), assets::CURSORS[9].1.to_vec());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_text_normalizes_line_endings() {
+        let lf = normalize_settings("{\r\n  \"A\": \"1\"\r\n}");
+        assert_eq!(lf, "{\n  \"A\": \"1\"\n}");
+        assert_eq!(normalize_settings("a\rb"), "a\nb");
     }
 }

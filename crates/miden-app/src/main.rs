@@ -95,11 +95,45 @@ impl Info {
 
 }
 
+/// Colour of a status line: neutral gray, positive green or negative red.
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Neutral,
+    Good,
+    Bad,
+}
+
+/// Status text shown under the Launch button. A temporary toast clears itself
+/// after a few seconds; the others stay until the next action.
+#[cfg(windows)]
+#[derive(Clone)]
+pub struct Toast {
+    pub text: String,
+    pub tone: Tone,
+    pub temporary: bool,
+}
+
+#[cfg(windows)]
+impl Toast {
+    pub fn new(text: &str, tone: Tone) -> Toast {
+        Toast { text: text.to_string(), tone, temporary: false }
+    }
+
+    /// Status that clears itself after a few seconds (cursor and settings results).
+    pub fn temp(text: &str, tone: Tone) -> Toast {
+        Toast { text: text.to_string(), tone, temporary: true }
+    }
+
+    pub fn none() -> Toast {
+        Toast { text: String::new(), tone: Tone::Neutral, temporary: false }
+    }
+}
+
 #[cfg(windows)]
 pub struct Outcome {
     pub info: Info,
-    pub toast: String,
-    pub bright: bool,
+    pub toast: Toast,
     pub exit: bool,
     /// Hide the window and stay resident while Roblox runs.
     pub hide: bool,

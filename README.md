@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo.png" />
-    <img src="assets/logo-dark.png" width="80" alt="Miden logo: a crystal star" />
+    <img src="assets/logo-dark.png" width="80" alt="Miden logo: the Greek letter Mu inside a perfect zero" />
   </picture>
 </p>
 
@@ -15,12 +15,12 @@
   <a href="https://github.com/fuvji/Miden/releases/latest"><img src="https://img.shields.io/github/v/release/fuvji/Miden?style=flat-square&labelColor=000000&color=1f1f1f" alt="Latest release" /></a>
   <a href="https://fuvji.github.io/miden"><img src="https://img.shields.io/badge/website-fuvji.github.io%2Fmiden-1f1f1f?style=flat-square&labelColor=000000" alt="Website" /></a>
   <a href="https://github.com/fuvji/Miden/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/fuvji/Miden/release.yml?style=flat-square&labelColor=000000&color=1f1f1f" alt="Release build" /></a>
-  <img src="https://img.shields.io/badge/size-under%20500%20KB-1f1f1f?style=flat-square&labelColor=000000" alt="Under 500 KB" />
+  <img src="https://img.shields.io/badge/size-about%20500%20KB-1f1f1f?style=flat-square&labelColor=000000" alt="About 500 KB" />
   <img src="https://img.shields.io/badge/telemetry-zero-1f1f1f?style=flat-square&labelColor=000000" alt="Zero telemetry" />
 </p>
 
 <p align="center">
-  <img src="docs/app.png" width="336" height="238" alt="The Miden window: a crystal star logo, a status card with Roblox ready, 0 B bloat left, 6/6 folders locked and Above normal priority, a Launch Roblox button, a Roblox folder button, GitHub and Website links, and Settings and Cursors tool icons" />
+  <img src="docs/app.png" width="336" height="238" alt="The Miden window: the Mu-in-zero mark, a status card with Roblox ready, 0 B bloat left, 6/6 folders locked and Above normal priority, a Launch Roblox button, a Roblox folder button, GitHub and Website links, and Settings and Cursors tool icons" />
 </p>
 
 <p align="center"><sub>Made by <a href="https://github.com/epufk">@epufk</a></sub></p>
@@ -33,15 +33,16 @@ erases every log, cache and trace it left, verifies the install once more and ex
 
 [Website](https://fuvji.github.io/miden) · [Releases](https://github.com/fuvji/Miden/releases) · MIT licensed
 
-- under 500 KB native Windows app, no runtime, no dependencies, zero telemetry
+- about 500 KB native Windows app, no runtime, no dependencies, zero telemetry
 - installed for this user only, in `%LOCALAPPDATA%\Programs\Miden`: other accounts on the PC cannot see or open it
 - Windows, macOS and Linux from one Rust core
 - resident while Roblox runs: hidden window, trimmed working set, Idle priority, Efficiency Mode and lowest memory priority (0% idle usage)
 - focused Roblox: Above Normal priority, power throttling off; unfocused or minimized: Idle priority and Efficiency Mode at once, no disconnect
 - after the last Roblox process exits: logs, caches, traces and trackers erased, install re-verified, then Miden exits
-- ClientSettings and Cursors panels in the window: edit, validate, import, export and reset the JSON profile; pick a PNG per cursor slot
+- ClientSettings editor in the window: live JSON check, save, import, export and reset, with green success and red failure status
+- Cursors icon opens Explorer: pick one `cursor.png` and it replaces the four `Cursors/KeyboardMouse` files at once, with a temporary green success or red failure status
 - always optimizes the newest Roblox version it finds, and installs Roblox Player with the official installer when it is missing
-- a crystal-star logo everywhere: window, icon, site and social card
+- the Miden mark everywhere: a Greek Mu inside the perfect zero (μηδέν means nothing), in the window, icon, site, README and social card
 
 ## What Miden does to Roblox
 
@@ -52,6 +53,8 @@ Every optimize pass works on the newest detected install. A verified, locked ins
 - `ssl` folder (removed completely)
 - everything inside `PlatformContent/pc`
 - `ExtraContent/textures` (and `ExtraContent/texture`), and `ExtraContent/translations`
+- everything inside `ExtraContent/models` except `UniversalApp` and `InExperience`
+- `ExtraContent/LuaPackages/Packages/_Index/FoundationImages`
 - every shader pack except one set per OS:
   - Windows: D3D11 (`shaders_d3d11.pack`)
   - Linux: Vulkan (`shaders_vulkan*`, D3D11 fallback via DXVK)
@@ -74,10 +77,25 @@ engine loads them at runtime: `ExtraContent/places/*` (`Mobile.rbxl` hosts the i
 
 **Install**
 
-- the tuned default `ClientAppSettings.json`, or your saved custom profile from
+- the tuned default `ClientAppSettings.json` (16 flags, every one on Roblox's official FastFlag allowlist, so the
+  client honors all of them), or your saved custom profile from
   `%LOCALAPPDATA%\Programs\Miden\ClientAppSettings.json`
-- the bundled `Cursors/` files, or your saved custom PNGs from `%LOCALAPPDATA%\Programs\Miden\cursors\`
-- Windows: `DFIntMaxFrameBufferSize` set to `1` in the default profile for the smallest buffer and lowest latency
+- the bundled `Cursors/` files; a picked `cursor.png` (saved in `%LOCALAPPDATA%\Programs\Miden\cursors\`) is copied
+  into the four `Cursors/KeyboardMouse` slots: `ArrowCursor`, `ArrowCursorDecalDrag`, `ArrowFarCursor`, `IBeamCursor`
+
+**Tuned ClientSettings** (default profile)
+
+- `FFlagDebugGraphicsPreferD3D11` = True: D3D11 renderer on Windows
+- `DFIntDebugFRMQualityLevelOverride` = 1: lowest graphics quality level
+- `DFIntTextureQualityOverride` = 0 with `DFFlagTextureQualityOverrideEnabled` = True: lowest texture quality
+- `FIntDebugForceMSAASamples` = 1: MSAA off
+- `DFFlagDisableDPIScale` = True: UI drawn at 1:1, no DPI scaling work
+- `DFFlagDebugPauseVoxelizer` = True: no voxel lighting updates
+- `FIntFRMMinGrassDistance` = 0, `FIntFRMMaxGrassDistance` = 0, `FIntGrassMovementReducedMotionFactor` = 0: no grass, no sway
+- `DFIntCSGLevelOfDetailSwitchingDistance` = 1, `...L12` = 0, `...L23` = 0, `...L34` = 0: CSG parts drop to their lowest detail close by
+- `FFlagDebugSkyGray` = True: flat gray sky instead of the gradient sky (visible in games that use the default sky)
+- `FFlagHandleAltEnterFullscreenManually` = False: Windows handles Alt+Enter fullscreen
+- flags outside Roblox's allowlist are ignored by the client, so the default profile does not carry any
 
 **Lock** (so Roblox updates cannot put the bloat back)
 
@@ -101,20 +119,25 @@ engine loads them at runtime: `ExtraContent/places/*` (`Mobile.rbxl` hosts the i
   - Roblox focused again: boost returns at once
 - when the last Roblox player process exits: Miden erases the session junk, runs one last optimize and verify pass, then exits
 
-**ClientSettings panel** (sliders icon in the window)
+**ClientSettings editor** (sliders icon in the window)
 
-- full JSON editor with a dark monospace editor; Save validates the JSON (`{ ... }` object, strings, escapes, nesting), writes your profile, applies it to Roblox at once and re-locks it
+- compact JSON editor on a dark monospace field; it checks the JSON as you type and shows the key count and whether the text is the tuned default, your saved custom profile or unsaved edits
+- Save validates the JSON (`{ ... }` object, strings, escapes, nesting), writes your profile, applies it to Roblox at once and re-locks it
 - Import and Export through the native Windows file dialog (`.json`)
-- Reset loads the tuned default profile into the editor; Save then returns to the exact default state
+- Reset restores the tuned default at once, applies it and re-locks it
+- status lines use color: green when an action succeeds, red when it fails
+- after the panel closes, the window shows a green confirmation for a save or reset
 - a small white dot on the icon marks a saved custom profile
 - Ctrl+S saves, Esc closes
 
-**Cursors panel** (pointer icon in the window)
+**Cursors** (pointer icon in the window)
 
-- 16 cursor slots in a two-column grid; `pick` opens a PNG picker for that slot
-- the picked PNG is saved for this user, copied into `content/textures/Cursors` at once and locked; a white dot marks custom slots
-- Reset all restores the bundled cursors and removes the saved overrides
-- a white dot on the icon marks custom cursors
+- no menu: the icon opens Explorer with a PNG picker for `cursor.png`
+- the picked PNG replaces the four `Cursors/KeyboardMouse` files (`ArrowCursor`, `ArrowCursorDecalDrag`, `ArrowFarCursor`, `IBeamCursor`) and nothing else; every other cursor keeps its bundled file
+- Miden checks the PNG is complete (signature, chunk checksums, sane size), saves it for this user, applies it to Roblox at once and re-locks the folder; if Roblox cannot take it, the save is rolled back
+- a temporary green status under the Launch button confirms the change and clears itself after 6 seconds; a temporary red status reports why it failed (not a valid PNG, larger than 2 MB or over 2048 px, Roblox missing or updating)
+- Shift+click the pointer icon to restore the bundled cursors at once (green or red status, no menu); without the app, delete `%LOCALAPPDATA%\Programs\Miden\cursors\KeyboardMouse.png` and run `Miden.exe --optimize`
+- a white dot on the icon marks a saved custom cursor
 
 **Install or reinstall Roblox** (Windows)
 
@@ -176,7 +199,7 @@ This installs the `miden` CLI to `~/.local/bin`. Or download a tarball from
 
 ## Use
 
-Windows app: a compact 336×238 black window with the crystal-star mark, the status card (**Bloat left**, **Folders
+Windows app: a compact 336×238 black window with the Miden mark (a Greek Mu inside a perfect zero), the status card (**Bloat left**, **Folders
 locked** out of 6, **Priority**), **Launch Roblox**, a **Roblox folder** icon button, GitHub / Website links, and
 **Settings** (sliders) and **Cursors** (pointer) tool icons. There is no Uninstall button: **Uninstall Miden** lives in
 the Start Menu and Apps & Features. Opening the app runs any pending optimization by itself and installs Roblox Player
@@ -237,7 +260,7 @@ cargo build --release
 
 Outputs:
 
-- `target/release/Miden.exe` — Windows app (icon and manifest are embedded at build time; 498,688 bytes in v1.5.0)
+- `target/release/Miden.exe` — Windows app (icon and manifest are embedded at build time; 492 KiB in v1.5.1)
 - `target/release/MidenLaunch.exe` — browser link helper for Windows
 - `target/release/uninstall-miden.exe` — uninstaller
 - `target/release/miden-cli` — CLI for Linux and macOS
@@ -257,7 +280,7 @@ In the app, the **Settings** and **Cursors** icons change the profile and cursor
 
 ```
 crates/miden-core     shared logic: discovery, rules, debloat, locking, tweaks, launch, session, payload, install
-crates/miden-app      Windows GUI (raw Win32 + GDI+, no frameworks) and the Settings / Cursors panels
+crates/miden-app      Windows GUI (raw Win32 + GDI+, no frameworks) and the ClientSettings panel
 crates/miden-uninstall  Uninstall Miden
 crates/miden-uri      MidenLaunch, the browser Roblox link helper
 crates/miden-cli      miden CLI for Linux and macOS
@@ -271,6 +294,6 @@ COPYRIGHT.txt         copyright, MIT license and credit (Made by @epufk)
 ## Notes
 
 - Roblox updates arrive as new `version-*` folders. Miden picks the newest one, optimizes it and deletes the older folders on the next launch, window open or Miden Keep check. There is no Unlock button: run `Miden.exe --restore` (or `miden restore`) when you want an in-place update, and the next launch or keep check locks the new build again.
-- The logo is a crystal star, in `assets/` and `docs/`; `tools/make-icon.ps1` redraws every PNG and the app icon, and `docs/logo.svg` / `docs/favicon.svg` hold the vector versions.
+- The logo is a Greek Mu inside a perfect zero: Miden comes from Greek μηδέν ("nothing, zero"), the word in the Delphic maxim ΜΗΔΕΝ ΑΓΑΝ carved on the Temple of Apollo at Delphi. `tools/make-icon.ps1` redraws every PNG and the app tile icon, and `docs/logo.svg` / `docs/favicon.svg` hold the vector versions.
 - `RobloxCrashHandler.exe` stays in the version folder: Roblox needs it to start.
 - Made by [@epufk](https://github.com/epufk). Not affiliated with Roblox Corporation.

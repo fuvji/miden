@@ -4,7 +4,7 @@
 #![allow(non_snake_case, clippy::too_many_arguments)]
 
 use crate::gdiplus::{Gdiplus, RectF, PIXEL_FORMAT_32BPP_PARGB};
-use crate::{console, panels, Action, Info, Outcome, WM_APP_DONE};
+use crate::{console, panels, Action, Info, Outcome, Toast, Tone, WM_APP_DONE};
 use miden_core::model::human_bytes;
 use miden_core::{install, ops, payload, win};
 use std::ffi::c_void;
@@ -34,6 +34,11 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_DPICHANGED: u32 = 0x02E0;
 const WM_NCCREATE: u32 = 0x0081;
 const WM_SETICON: u32 = 0x0080;
+const WM_TIMER: u32 = 0x0113;
+
+/// Timer that clears the temporary status line.
+const TOAST_TIMER: usize = 1;
+const TOAST_MS: u32 = 6000;
 
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_SYSMENU: u32 = 0x0008_0000;
@@ -68,6 +73,9 @@ const C_VALUE: u32 = 0xFFECECEC;
 const C_BTN: u32 = 0xFFF2F2F2;
 const C_BTN_HOVER: u32 = 0xFFFFFFFF;
 const C_BTN_DOWN: u32 = 0xFFD4D4D4;
+const C_GOOD: u32 = 0xFF5AD98A;
+const C_BAD: u32 = 0xFFF26B6B;
+const C_INFO: u32 = 0xFF8C8C8C;
 
 const LOGICAL_W: f32 = 336.0;
 const LOGICAL_H: f32 = 238.0;
@@ -174,15 +182,15 @@ extern "system" {
     fn GetWindowLongPtrW(hWnd: Hwnd, nIndex: i32) -> isize;
     fn SetWindowLongPtrW(hWnd: Hwnd, nIndex: i32, dwNewLong: isize) -> isize;
     fn SendMessageW(hWnd: Hwnd, Msg: u32, wParam: usize, lParam: isize) -> isize;
+    fn SetTimer(hWnd: Hwnd, nIDEvent: usize, uElapse: u32, lpTimerFunc: *mut c_void) -> usize;
+    fn KillTimer(hWnd: Hwnd, uIDEvent: usize) -> i32;
+    fn GetAsyncKeyState(vKey: i32) -> i16;
 }
 
 #[link(name = "gdi32")]
 extern "system" {
     fn GetStockObject(i: i32) -> Hbrush;
 }
-
-/// The logo mark (transparent PNG) drawn in place of any app title.
-const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo.png");
 
 pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -220,30 +228,6 @@ unsafe impl Sync for Fonts {}
 
 pub(crate) static GDIP: OnceLock<Gdiplus> = OnceLock::new();
 pub(crate) static FONTS: OnceLock<Fonts> = OnceLock::new();
-static LOGO: OnceLock<usize> = OnceLock::new();
-
-/// GDI+ bitmap of the embedded logo, created once from the PNG bytes. The
-/// stream stays open for the whole process because the bitmap reads from it;
-/// SHCreateMemStream is resolved at runtime so no import library is needed.
-pub(crate) fn logo_bitmap(gp: &Gdiplus) -> *mut c_void {
-    let cached = *LOGO.get_or_init(|| {
-        let Some(dll) = win::DynLib::load("shlwapi.dll") else { return 0 };
-        let create: Option<unsafe extern "system" fn(*const u8, u32) -> *mut c_void> = unsafe { dll.sym("SHCreateMemStream") };
-        let Some(create) = create else { return 0 };
-        unsafe {
-            let stream = create(LOGO_PNG.as_ptr(), LOGO_PNG.len() as u32);
-            if stream.is_null() {
-                return 0;
-            }
-            let mut bitmap: *mut c_void = ptr::null_mut();
-            if (gp.create_bitmap_from_stream)(stream, &mut bitmap) != 0 || bitmap.is_null() {
-                return 0;
-            }
-            bitmap as usize
-        }
-    });
-    cached as *mut c_void
-}
 
 fn make_family(gp: &Gdiplus, names: &[&str]) -> *mut c_void {
     for name in names {
@@ -424,15 +408,6 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn image(&self, bitmap: *mut c_void, x: f32, y: f32, w: f32, h: f32) {
-        if bitmap.is_null() {
-            return;
-        }
-        unsafe {
-            (self.gp.draw_image_rect)(self.g, bitmap, x.round() as i32, y.round() as i32, w.round() as i32, h.round() as i32);
-        }
-    }
-
     pub(crate) fn measure(&self, text: &str, weight: Weight, size: f32) -> f32 {
         let units: Vec<u16> = text.encode_utf16().collect();
         let font = self.font(weight, size * self.scale);
@@ -563,8 +538,7 @@ struct App {
     mouse_down: bool,
     busy: Option<&'static str>,
     info: Info,
-    toast: String,
-    toast_bright: bool,
+    toast: Toast,
     tracking: bool,
     cursor_arrow: Hcursor,
     cursor_hand: Hcursor,
@@ -611,6 +585,75 @@ fn setup_window_chrome(app: &mut App) {
 
 // ---------- Actions ----------
 
+/// Set the status line. A temporary toast with text (re)starts the 6-second
+/// timer that clears it; every other toast stays until the next action.
+fn set_toast(app: &mut App, toast: Toast) {
+    let timed = toast.temporary && !toast.text.is_empty();
+    app.toast = toast;
+    unsafe {
+        if timed {
+            SetTimer(app.hwnd, TOAST_TIMER, TOAST_MS, ptr::null_mut());
+        } else {
+            KillTimer(app.hwnd, TOAST_TIMER);
+        }
+    }
+}
+
+fn show_toast(app: &mut App, toast: Toast) {
+    set_toast(app, toast);
+    invalidate(app.hwnd);
+}
+
+fn result_toast(result: Result<&'static str, String>) -> Toast {
+    match result {
+        Ok(msg) => Toast::temp(msg, Tone::Good),
+        Err(msg) => Toast::temp(&msg, Tone::Bad),
+    }
+}
+
+fn finish_cursor(app: &mut App, result: Result<&'static str, String>) {
+    app.info = Info::gather();
+    app.hot = Hot::None;
+    show_toast(app, result_toast(result));
+}
+
+/// Pick a cursor PNG in Explorer and apply it to the KeyboardMouse slots.
+fn pick_cursor(app: &mut App) {
+    let Some(path) = panels::pick_png(app.hwnd) else { return };
+    let result = (|| -> Result<&'static str, String> {
+        let data = std::fs::read(&path).map_err(|_| "Cursors not changed: could not read the file.".to_string())?;
+        let previous = payload::saved_cursor();
+        payload::save_cursor(&data).map_err(|e| format!("Cursors not changed: {e}"))?;
+        match ops::apply_payload(ops::exe_backup_dir().as_deref()) {
+            Ok(_) => Ok("Cursors changed · KeyboardMouse applied and locked."),
+            Err(e) => {
+                // Roblox did not take the PNG: leave the saved state as it was.
+                let _ = payload::restore_cursor(previous.as_deref());
+                Err(format!("Cursors not changed: {e}"))
+            }
+        }
+    })();
+    finish_cursor(app, result);
+}
+
+/// Shift+click on the pointer icon: drop the saved PNG and go back to the
+/// bundled cursors. No menu; plain click still opens Explorer.
+fn restore_cursors(app: &mut App) {
+    let result = (|| -> Result<&'static str, String> {
+        let previous = payload::saved_cursor();
+        payload::restore_cursor(None).map_err(|e| format!("Cursors not changed: {e}"))?;
+        match ops::apply_payload(ops::exe_backup_dir().as_deref()) {
+            Ok(_) if previous.is_some() => Ok("Bundled cursors restored and locked."),
+            Ok(_) => Ok("Bundled cursors already active and locked."),
+            Err(e) => {
+                let _ = payload::restore_cursor(previous.as_deref());
+                Err(format!("Cursors not changed: {e}"))
+            }
+        }
+    })();
+    finish_cursor(app, result);
+}
+
 fn start_action(app: &mut App, action: Action) {
     if app.busy.is_some() {
         return;
@@ -620,9 +663,7 @@ fn start_action(app: &mut App, action: Action) {
         Action::Optimize => "Optimizing…",
         Action::Install => "Installing Roblox…",
     });
-    app.toast.clear();
-    app.toast_bright = false;
-    invalidate(app.hwnd);
+    show_toast(app, Toast::none());
 
     let hwnd = app.hwnd as usize;
     std::thread::spawn(move || {
@@ -639,16 +680,16 @@ fn start_action(app: &mut App, action: Action) {
                     // Roblox is up: hide the window and stay resident in the
                     // background until the game exits. The last outcome ends
                     // the process after cleanup.
-                    post(Outcome { info: Info::from_status(&status), toast: String::new(), bright: false, exit: false, hide: true });
+                    post(Outcome { info: Info::from_status(&status), toast: Toast::none(), exit: false, hide: true });
                     let _session = miden_core::session::watch(backup.as_deref(), true);
-                    post(Outcome { info: Info::gather(), toast: String::new(), bright: false, exit: true, hide: false });
+                    post(Outcome { info: Info::gather(), toast: Toast::none(), exit: true, hide: false });
                 }
-                Err(error) => post(Outcome { info: Info::gather(), toast: error, bright: true, exit: false, hide: false }),
+                Err(error) => post(Outcome { info: Info::gather(), toast: Toast::new(&error, Tone::Bad), exit: false, hide: false }),
             },
             Action::Optimize => {
                 let outcome = match ops::optimize_latest(backup.as_deref()) {
-                    Ok((_install, report, status)) => Outcome { info: Info::from_status(&status), toast: ops::outcome_line(&report, &status), bright: false, exit: false, hide: false },
-                    Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false, hide: false },
+                    Ok((_install, report, status)) => Outcome { info: Info::from_status(&status), toast: Toast::new(&ops::outcome_line(&report, &status), Tone::Neutral), exit: false, hide: false },
+                    Err(error) => Outcome { info: Info::gather(), toast: Toast::new(&error, Tone::Bad), exit: false, hide: false },
                 };
                 post(outcome);
             }
@@ -663,9 +704,9 @@ fn start_action(app: &mut App, action: Action) {
                         } else {
                             ops::outcome_line(&report, &status)
                         };
-                        Outcome { info, toast, bright: false, exit: false, hide: false }
+                        Outcome { info, toast: Toast::new(&toast, Tone::Neutral), exit: false, hide: false }
                     }
-                    Err(error) => Outcome { info: Info::gather(), toast: error, bright: true, exit: false, hide: false },
+                    Err(error) => Outcome { info: Info::gather(), toast: Toast::new(&error, Tone::Bad), exit: false, hide: false },
                 };
                 post(outcome);
             }
@@ -687,8 +728,6 @@ fn on_click(app: &mut App, hot: Hot) {
             }
             // Roblox may have been installed or updated after the window opened.
             app.info = Info::gather();
-            app.toast.clear();
-            app.toast_bright = false;
             // The worker skips the optimize pass on a verified install, installs
             // Roblox when it is missing (auto-reinstall), then starts the game.
             start_action(app, Action::Launch);
@@ -696,35 +735,36 @@ fn on_click(app: &mut App, hot: Hot) {
         Hot::Folder => match ops::latest_root() {
             Some(root) => {
                 if !win::shell_execute("open", &root.to_string_lossy(), None, None, 1) {
-                    app.toast = "Could not open the Roblox folder.".to_string();
-                    app.toast_bright = true;
-                    invalidate(app.hwnd);
+                    show_toast(app, Toast::new("Could not open the Roblox folder.", Tone::Bad));
                 }
             }
             None => {
                 app.info = Info::gather();
-                app.toast = "Roblox is not installed yet. Press Install Roblox.".to_string();
-                app.toast_bright = true;
-                invalidate(app.hwnd);
+                show_toast(app, Toast::new("Roblox is not installed yet. Press Install Roblox.", Tone::Bad));
             }
         },
         Hot::Settings => {
             if app.busy.is_some() {
                 return;
             }
-            panels::open_settings(app.hwnd, app.scale);
+            let toast = panels::open_settings(app.hwnd, app.scale);
             app.info = Info::gather();
             app.hot = Hot::None;
-            invalidate(app.hwnd);
+            match toast {
+                Some(toast) => show_toast(app, toast),
+                None => invalidate(app.hwnd),
+            }
         }
         Hot::Cursors => {
             if app.busy.is_some() {
                 return;
             }
-            panels::open_cursors(app.hwnd, app.scale);
-            app.info = Info::gather();
-            app.hot = Hot::None;
-            invalidate(app.hwnd);
+            // Shift+click restores the bundled cursors without a menu.
+            if (unsafe { GetAsyncKeyState(0x10) } as u16 & 0x8000) != 0 {
+                restore_cursors(app);
+            } else {
+                pick_cursor(app);
+            }
         }
         Hot::Website => {
             win::shell_execute("open", install::WEBSITE, None, None, 1);
@@ -737,6 +777,27 @@ fn on_click(app: &mut App, hot: Hot) {
 }
 
 // ---------- Painting ----------
+
+/// Draw the Miden mark: a Greek Mu inside a perfect zero. Pure vector, so it
+/// stays crisp at every DPI and adds no image payload to the binary.
+fn draw_mark(p: &Painter, cx: f32, cy: f32, size: f32, color: u32) {
+    let u = size / 64.0;
+    // Perfect zero.
+    p.stroke_round(cx - 25.2 * u, cy - 25.2 * u, 50.4 * u, 50.4 * u, 25.2 * u, color, 5.0 * u);
+    // Greek Mu: two stems and two diagonals, flat tops, vertex on the baseline.
+    let (xa, xb, top, bottom, thick) = (19.7f32, 44.3f32, 17.9f32, 46.1f32, 5.6f32);
+    let band = |x1: f32, y1: f32, x2: f32, y2: f32| {
+        let h = thick / 2.0;
+        let x = |v: f32| cx + (v - 32.0) * u;
+        let y = |v: f32| cy + (v - 32.0) * u;
+        let pts = [(x(x1 - h), y(y1)), (x(x1 + h), y(y1)), (x(x2 + h), y(y2)), (x(x2 - h), y(y2))];
+        p.fill_poly(&pts, color);
+    };
+    band(xa, top, xa, bottom);
+    band(xb, top, xb, bottom);
+    band(xa, top, 32.0, bottom);
+    band(xb, top, 32.0, bottom);
+}
 
 fn draw_window_buttons(p: &Painter, app: &App) {
     let s = p.scale;
@@ -810,16 +871,10 @@ fn draw_contents(p: &Painter, app: &App) {
     let busy = app.busy.is_some();
     let info = &app.info;
 
-    let logo = logo_bitmap(p.gp);
     draw_window_buttons(p, app);
 
     // The mark, centered. No title and no tagline.
-    if logo.is_null() {
-        p.text("Miden", Weight::Light, 26.0, C_TEXT, 0.0, 10.0 * s, app.width as f32, 40.0 * s, Align::Center);
-    } else {
-        let size = 44.0 * s;
-        p.image(logo, (app.width as f32 - size) / 2.0, 8.0 * s, size, size);
-    }
+    draw_mark(p, app.width as f32 / 2.0, 30.0 * s, 44.0 * s, C_TEXT);
 
     // Status card.
     let c = app.layout.card;
@@ -900,10 +955,14 @@ fn draw_contents(p: &Painter, app: &App) {
     p.stroke_round(f.x, f.y, f.w, f.h, f.h / 2.0, f_line, 1.0);
     icon_folder(p, f.x + f.w / 2.0, f.y + f.h / 2.0, f_ic);
 
-    // Toast.
-    if !app.toast.is_empty() {
-        let color = if app.toast_bright { 0xFFE2E2E2 } else { 0xFF858585 };
-        let lines = wrap_two(&app.toast, 62);
+    // Toast: gray info, green success, red failure.
+    if !app.toast.text.is_empty() {
+        let color = match app.toast.tone {
+            Tone::Good => C_GOOD,
+            Tone::Bad => C_BAD,
+            Tone::Neutral => C_INFO,
+        };
+        let lines = wrap_two(&app.toast.text, 62);
         let ty = 177.0 * s;
         for (i, line) in lines.iter().take(2).enumerate() {
             p.text(line, Weight::Regular, 10.0, color, 16.0 * s, ty + i as f32 * 13.0 * s, app.width as f32 - 32.0 * s, 13.0 * s, Align::Center);
@@ -919,7 +978,7 @@ fn draw_contents(p: &Painter, app: &App) {
     p.text("Website ↗", Weight::Regular, 10.5, bottom_text(app.hot == Hot::Website), wbox.x + 4.0 * s, bottom_y, wbox.w, 16.0 * s, Align::Left);
 
     let custom_settings = payload::settings_custom();
-    let custom_cursors = payload::cursors_dir().is_dir();
+    let custom_cursors = payload::has_custom_cursor();
     let draw_tool = |hot: Hot, tb: Box4, custom: bool, kind: u8| {
         let is_hot = app.hot == hot;
         let is_down = app.mouse_down && app.pressed == hot;
@@ -1129,8 +1188,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             let outcome = *Box::from_raw(lparam as *mut Outcome);
             app.busy = None;
             app.info = outcome.info;
-            app.toast = outcome.toast;
-            app.toast_bright = outcome.bright;
+            set_toast(app, outcome.toast);
             app.pressed = Hot::None;
             app.mouse_down = false;
             if outcome.hide {
@@ -1147,6 +1205,16 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                 // Roblox exited and cleanup finished: end Miden.
                 DestroyWindow(hwnd);
                 std::process::exit(0);
+            }
+            0
+        }
+        WM_TIMER => {
+            if wparam == TOAST_TIMER {
+                KillTimer(hwnd, TOAST_TIMER);
+                if !app.toast.text.is_empty() {
+                    app.toast = Toast::none();
+                    invalidate(hwnd);
+                }
             }
             0
         }
@@ -1226,8 +1294,7 @@ pub fn run(info: Info) {
         mouse_down: false,
         busy: None,
         info,
-        toast: String::new(),
-        toast_bright: false,
+        toast: Toast::none(),
         tracking: false,
         cursor_arrow,
         cursor_hand,
