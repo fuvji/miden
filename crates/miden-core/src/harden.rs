@@ -240,6 +240,33 @@ fn clean_shaders(install: &Install, report: &mut Report) {
     }
 }
 
+/// Files under `content/avatar` whose name carries a dynamic head or face
+/// marker (case-insensitive): 3D dynamic heads, face mood animations and the
+/// morph editors. New Roblox builds that rename them are still cleaned;
+/// classic `heads` models and shared meshes are never touched.
+fn avatar_dynamic_files(install: &Install) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![install.content().join("avatar")];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                let heads = path.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("heads")).unwrap_or(false);
+                if !heads {
+                    stack.push(path);
+                }
+            } else if let Some(name) = path.file_name() {
+                let lower = name.to_string_lossy().to_ascii_lowercase();
+                if rules::AVATAR_DYNAMIC_MARKERS.iter().any(|m| lower.contains(m)) {
+                    out.push(path);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn clean_content(install: &Install, report: &mut Report) {
     let content = install.content();
     let textures = content.join("textures");
@@ -261,6 +288,12 @@ fn clean_content(install: &Install, report: &mut Report) {
         batch.purge(&content.join("avatar").join(name));
     }
     batch.report(report, "Removed avatar editor and legacy avatar folders");
+
+    let mut batch = Batch::default();
+    for path in avatar_dynamic_files(install) {
+        batch.purge(&path);
+    }
+    batch.report(report, "Removed dynamic head and face assets");
 }
 
 /// Erase the font families Roblox ships inside `content/fonts` that the player
@@ -906,6 +939,103 @@ fn install_logos(install: &Install, backup_dir: Option<&Path>, report: &mut Repo
     }
 }
 
+// ---------- Bloated textures cleared to transparent ----------
+
+/// 1x1 fully transparent PNG, built once. Replacing a texture with it keeps
+/// Roblox's asset loading happy (a valid PNG is still there) while nothing is
+/// drawn.
+fn clear_png() -> &'static [u8] {
+    static PNG: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    PNG.get_or_init(|| crate::png::encode(&crate::png::Image { w: 1, h: 1, rgba: vec![0, 0, 0, 0] }))
+}
+
+fn clear_backup_name(rel: &str) -> String {
+    rel.replace('/', "_")
+}
+
+fn is_png_path(path: &Path) -> bool {
+    path.extension().map(|e| e.eq_ignore_ascii_case("png")).unwrap_or(false)
+}
+
+fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            walk_files(&path, out);
+        } else {
+            out.push(path);
+        }
+    }
+}
+
+/// Every target texture rel path in `content/textures` (files and PNG files
+/// inside the target folders) as (full path, slash-separated rel path).
+fn clear_targets(textures: &Path) -> Vec<(PathBuf, String)> {
+    let mut out = Vec::new();
+    for rel in rules::TRANSPARENT_TEXTURE_FILES {
+        out.push((textures.join(rel), rel.to_string()));
+    }
+    for rel in rules::TRANSPARENT_TEXTURE_DIRS {
+        let mut files = Vec::new();
+        walk_files(&textures.join(rel), &mut files);
+        for path in files {
+            if !is_png_path(&path) {
+                continue;
+            }
+            let sub = path.strip_prefix(textures).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            out.push((path, sub));
+        }
+    }
+    out
+}
+
+/// True when every target texture that exists is already the transparent PNG.
+pub fn clear_textures_match(install: &Install) -> bool {
+    let textures = install.content().join("textures");
+    let clear = clear_png();
+    clear_targets(&textures).into_iter().all(|(path, _)| !path.is_file() || fs::read(&path).ok().as_deref() == Some(clear))
+}
+
+/// Replace every bloated particle sheet and obsolete UI texture with the 1x1
+/// transparent PNG. Originals are backed up once under `backup/ClearTextures`
+/// so Uninstall can put them back.
+fn clear_bloat_textures(install: &Install, backup_dir: Option<&Path>, report: &mut Report) {
+    let textures = install.content().join("textures");
+    let clear = clear_png();
+    let backup_root = backup_dir.map(|d| d.join("ClearTextures"));
+    let mut replaced = 0u32;
+    let mut saved = 0u64;
+    let mut failed = false;
+    for (path, rel) in clear_targets(&textures) {
+        let Ok(current) = fs::read(&path) else { continue };
+        if current == clear {
+            continue;
+        }
+        if let Some(root) = &backup_root {
+            let target = root.join(clear_backup_name(&rel));
+            if !target.exists() {
+                if let Some(parent) = target.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let _ = fs::write(&target, &current);
+            }
+        }
+        clear_readonly(&path);
+        if fs::write(&path, clear).is_ok() {
+            replaced += 1;
+            saved += (current.len() as u64).saturating_sub(clear.len() as u64);
+        } else {
+            failed = true;
+        }
+    }
+    if failed {
+        report.note("Could not clear some bloated textures; run Miden as administrator");
+    } else if replaced > 0 {
+        report.step(format!("Cleared {replaced} bloated textures to transparent ({})", human_bytes(saved)));
+    }
+}
+
 // ---------- Logs ----------
 
 fn logs_dir(platform: Platform) -> Option<PathBuf> {
@@ -1028,6 +1158,7 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     install_face(install, opts.backup_dir, &mut report);
     install_fonts_with(install, &active_font(), opts.backup_dir, &font_cache, &mut report);
     install_logos(install, opts.backup_dir, &mut report);
+    clear_bloat_textures(install, opts.backup_dir, &mut report);
     install_builder_icons(install, &mut report);
     if opts.clean_logs {
         // On Windows clean_post_play already purges the logs folder, so the
@@ -1146,6 +1277,12 @@ pub fn verify(install: &Install) -> Status {
     for name in rules::AVATAR_EDITOR_DIRS {
         add(&content.join("avatar").join(name), &mut bytes, &mut items);
     }
+    let mut dynamic = (0u64, 0u64);
+    for path in avatar_dynamic_files(install) {
+        add(&path, &mut dynamic.0, &mut dynamic.1);
+    }
+    bytes += dynamic.0;
+    items += dynamic.1;
     for name in rules::ROOT_JUNK_DIRS {
         add(&install.root.join(name), &mut bytes, &mut items);
     }
@@ -1196,6 +1333,17 @@ pub fn verify(install: &Install) -> Status {
     items += font_items;
     if !logos_match(install) {
         items += 1;
+    }
+    // Bloated textures that still draw: count their bytes as bloat.
+    {
+        let clear = clear_png();
+        for (path, _) in clear_targets(&install.content().join("textures")) {
+            let Ok(data) = fs::read(&path) else { continue };
+            if data != clear {
+                bytes += data.len() as u64;
+                items += 1;
+            }
+        }
     }
     {
         let backup = crate::ops::exe_backup_dir();
@@ -1347,6 +1495,21 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
                 report.step("Restored Roblox's original logo textures");
             }
         }
+        let clear_backup = dir.join("ClearTextures");
+        if clear_backup.is_dir() {
+            lock::prepare_modify(&install.content());
+            let mut restored = 0u32;
+            for (target, rel) in clear_targets(&install.content().join("textures")) {
+                let Ok(orig) = fs::read(clear_backup.join(clear_backup_name(&rel))) else { continue };
+                clear_readonly(&target);
+                if fs::write(&target, orig).is_ok() {
+                    restored += 1;
+                }
+            }
+            if restored > 0 {
+                report.step("Restored Roblox's original bloated textures");
+            }
+        }
     }
     report
 }
@@ -1440,6 +1603,14 @@ mod tests {
         fs::write(version.join("content/avatar/scripts/humanoid_DEPRECATED_20260101.lua"), b"dead").unwrap();
         fs::write(version.join("content/avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm"), b"dead").unwrap();
         fs::write(version.join("content/avatar/animations/humanoidR15.rbxm"), b"keep").unwrap();
+        // Avatar files erased on request (dynamic-head extras, deprecated
+        // animation, T-shirt compositing mesh); live files next to them stay.
+        fs::create_dir_all(version.join("content/avatar/compositing")).unwrap();
+        for rel in ["characterR15DynamicHeadV2.rbxm", "defaultDynamicHead.rbxm", "animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm", "compositing/CompositTShirt.mesh"] {
+            fs::write(version.join("content/avatar").join(rel), b"avatar-extra").unwrap();
+        }
+        fs::write(version.join("content/avatar/animations/humanoidR15AnimateChildren.rbxm"), b"keep").unwrap();
+        fs::write(version.join("content/avatar/compositing/CompositQuad.mesh"), b"keep").unwrap();
         fs::write(version.join("content/avatar/ugcValidation/rig.rbxm"), b"u").unwrap();
         for dir in ["unification", "abilities"] {
             fs::write(version.join("content/avatar").join(dir).join("data.rbxm"), b"old").unwrap();
@@ -1469,6 +1640,14 @@ mod tests {
             fs::write(path, b"roblox-logo").unwrap();
         }
         fs::write(version.join("content/textures/ui/ScreenshotHud_keep.png"), b"keep").unwrap();
+        // Bloated particle sheets and obsolete UI textures become transparent;
+        // non-PNG files and UI outside the lists stay untouched.
+        for rel in ["explosion.png", "glow.png", "ui/LegacyRbxGui/old.png", "ui/Moments/big_heart.png", "ui/VR/button.png", "ui/TopBar/icon_menu.png", "ui/Moments/readme.txt"] {
+            let path = version.join("content/textures").join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let data: &[u8] = if rel.ends_with(".txt") { b"keep" } else { b"bloated-texture-bytes" };
+            fs::write(path, data).unwrap();
+        }
         fs::create_dir_all(version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons")).unwrap();
         fs::write(
             version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json"),
@@ -1584,6 +1763,11 @@ mod tests {
         }
         assert!(!install.content().join("avatar/morpherEditorR15.rbxmx").exists());
         assert!(install.content().join("avatar/animations/humanoidR15.rbxm").exists());
+        for rel in ["characterR15DynamicHeadV2.rbxm", "defaultDynamicHead.rbxm", "animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm", "compositing/CompositTShirt.mesh"] {
+            assert!(!install.content().join("avatar").join(rel).exists(), "avatar/{rel} must be erased");
+        }
+        assert!(install.content().join("avatar/animations/humanoidR15AnimateChildren.rbxm").exists());
+        assert!(install.content().join("avatar/compositing/CompositQuad.mesh").exists());
         assert!(!install.settings.join("ClientAppSettings.json.bak").exists());
         // Face decal swapped for Green Galaxy Gaze; the original is backed up.
         assert_eq!(fs::read(install.content().join("textures/face.png")).unwrap(), assets::FACE_PNG);
@@ -1594,6 +1778,15 @@ mod tests {
         assert!(install.extra_content().join("LuaPackages/keep.lua").exists());
         assert!(install.content().join("textures/ui/health.png").exists());
         assert!(install.content().join("textures/ArrowCursor.png").exists());
+        // Bloated textures are now 1x1 transparent PNGs; originals are backed up.
+        for rel in ["explosion.png", "glow.png", "ui/LegacyRbxGui/old.png", "ui/Moments/big_heart.png", "ui/VR/button.png"] {
+            assert_eq!(fs::read(install.content().join("textures").join(rel)).unwrap(), clear_png(), "{rel} is transparent");
+        }
+        assert_eq!(fs::read(install.content().join("textures/ui/Moments/readme.txt")).unwrap(), b"keep");
+        assert_eq!(fs::read(install.content().join("textures/ui/TopBar/icon_menu.png")).unwrap(), b"bloated-texture-bytes", "UI outside the lists is not touched");
+        assert_eq!(fs::read(backup.join("ClearTextures/explosion.png")).unwrap(), b"bloated-texture-bytes");
+        assert_eq!(fs::read(backup.join("ClearTextures/ui_Moments_big_heart.png")).unwrap(), b"bloated-texture-bytes");
+        assert!(clear_textures_match(&install));
         assert!(install.content().join("avatar/character.rbxm").exists());
         // The engine still loads *_DEPRECATED_* avatar animations; they must stay.
         assert!(install.content().join("avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm").exists());
@@ -1670,6 +1863,16 @@ mod tests {
         optimize(&install, &opts);
         let clean = verify(&install);
         assert!(clean.optimized);
+
+        // A bloated texture that Roblox put back counts as bloat until the
+        // next optimize clears it to transparent again.
+        release_locks(&install);
+        fs::write(install.content().join("textures/glow.png"), b"glow-again").unwrap();
+        let texture_dirty = verify(&install);
+        assert!(!texture_dirty.optimized);
+        optimize(&install, &opts);
+        assert_eq!(fs::read(install.content().join("textures/glow.png")).unwrap(), clear_png());
+        assert!(verify(&install).optimized);
 
         // Simulate Roblox restoring something after unlocking.
         release_locks(&install);
@@ -1877,6 +2080,8 @@ mod tests {
         assert_eq!(fs::read(install.content().join("textures/icon_ROBUX.png")).unwrap(), b"roblox-logo");
         assert_eq!(fs::read(install.content().join("textures/ui/TopBar/coloredlogo.png")).unwrap(), b"roblox-logo");
         assert!(!install.content().join("textures/ui/ScreenshotHud/RobloxLogo.png").exists(), "revert must not create textures Roblox does not ship");
+        assert_eq!(fs::read(install.content().join("textures/explosion.png")).unwrap(), b"bloated-texture-bytes");
+        assert_eq!(fs::read(install.content().join("textures/ui/Moments/big_heart.png")).unwrap(), b"bloated-texture-bytes");
         let status = verify(&install);
         assert_eq!(status.locked, 0);
         let _ = fs::remove_dir_all(&base);

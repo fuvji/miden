@@ -53,7 +53,7 @@ echo "cursor authors fetched: $(wc -l < "$TMP/osu/ids.txt" | tr -d ' ')"
         id=$(printf '%s' "$u" | sed 's#.*/##; s/\.png$//')
         author=$(cat "$TMP/osu/elements/$id.txt" 2>/dev/null || true)
         [ -z "$author" ] && author="anonymous"
-        base="Cursor by $author"
+        base="$author"
         seen=$(grep -cxF "$base" "$TMP/osu/names_seen.txt" || true)
         printf '%s\n' "$base" >> "$TMP/osu/names_seen.txt"
         seen=$((seen + 1))

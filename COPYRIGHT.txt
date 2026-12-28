@@ -1,11 +1,40 @@
 Miden — an optimized Roblox client, not a bootstrapper.
 
-Copyright (c) 2026 @epufk
+Copyright (c) 2026 @epufk (https://github.com/fuvji). All rights reserved.
 
 Made by @epufk (https://github.com/fuvji).
-
 Website: https://fuvji.github.io/miden
-Source:  https://github.com/fuvji/Miden
+Repository: https://github.com/fuvji/Miden
 
-MIT licensed. See LICENSE.
-Not affiliated with Roblox Corporation. Roblox is a trademark of Roblox Corporation.
+PROPRIETARY AND CONFIDENTIAL. This software, its source code, its user
+interface, its visual design, its documentation, its website, its logos, its
+icons and its assets are the exclusive property of @epufk and are protected by
+copyright law and international treaties. Miden is NOT open source and is NOT
+free software.
+
+No license or other right is granted to any person, except the limited right
+to download and run the official, unmodified release builds published by
+@epufk for personal, non-commercial use.
+
+Without the prior written permission of @epufk, you may NOT, in whole or in
+part: copy, reproduce, mirror, fork, clone, download, publish, redistribute,
+re-upload, sublicense, sell, rent, lease, lend, trade, or otherwise transfer
+the software or any part of it; modify, adapt, translate, patch, decompile,
+disassemble, reverse engineer, or create derivative works of the software;
+take, copy, imitate or reuse any part of its code, features, design, layout,
+interface, artwork, icons, logos, text, catalog, name or branding to create,
+improve or contribute to any other product or project; remove, alter or hide
+this notice or any ownership notice; or help, allow or encourage any other
+person to do any of these things.
+
+Any unauthorized use is a violation of copyright law. @epufk reserves the
+right to pursue all legal remedies, including injunctive relief and damages,
+against any person or entity that infringes these rights.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL @epufk BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY ARISING FROM THE USE OF THE SOFTWARE.
+
+Third-party notices: Roblox is a trademark of Roblox Corporation; Miden is not
+affiliated with, endorsed by or sponsored by Roblox Corporation. Bundled
+Google Fonts and osuskinner.com cursors keep their own licenses and credits.

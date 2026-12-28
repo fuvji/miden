@@ -1,21 +1,24 @@
-MIT License
+Miden Proprietary License
 
-Copyright (c) 2026 epufk
+Copyright (c) 2026 @epufk (https://github.com/fuvji). All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This software and its source code, user interface, visual design, documentation,
+website, logos, icons and assets are proprietary and confidential property of
+@epufk. Miden is NOT open source and is NOT free software.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+No license or other right is granted, except the limited right to download and
+run the official, unmodified release builds published by @epufk for personal,
+non-commercial use.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Without prior written permission from @epufk, you may NOT, in whole or in part:
+copy, reproduce, mirror, fork, clone, download, publish, redistribute,
+sublicense, sell, rent, lease, lend or otherwise transfer the software;
+modify, adapt, translate, patch, decompile, disassemble, reverse engineer or
+create derivative works of the software; copy, imitate or reuse any part of its
+code, features, design, layout, interface, artwork, icons, logos, text,
+catalog, name or branding in any other product or project; or remove or alter
+any ownership notice. Unauthorized use is a violation of copyright law.
+
+See COPYRIGHT.txt for the full terms. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
+WARRANTY OF ANY KIND. IN NO EVENT SHALL @epufk BE LIABLE FOR ANY CLAIM, DAMAGES
+OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.

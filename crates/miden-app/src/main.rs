@@ -187,6 +187,7 @@ Environment:
 
 #[cfg(windows)]
 fn main() {
+    let _ = miden_core::payload::migrate_cursor_names();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
 
@@ -459,7 +460,7 @@ fn cmd_profile(args: &[String]) -> bool {
                 let trimmed = text.trim();
                 // "l:<slug>" picks a saved library cursor (imported or cloud).
                 let picked: Result<(bool, String), &'static str> = if let Some(slug) = trimmed.strip_prefix("l:") {
-                    payload::select_cursor_library(slug).map(|_| (true, payload::pretty_name(slug)))
+                    payload::select_cursor_library(slug).map(|_| (true, payload::cursor_name(slug)))
                 } else {
                     let index = match trimmed.parse::<usize>() {
                         Ok(i) => Some(i),

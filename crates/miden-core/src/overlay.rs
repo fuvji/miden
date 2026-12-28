@@ -7,15 +7,15 @@
 //! stays on top of the game too.
 //!
 //! Values (one straight, scan-friendly list):
-//!   * FPS, FRAME TIME and 1% LOW: ETW present events of the Roblox process
+//!   * FPS, FRM (frame time) and 1% LOW: ETW present events of the Roblox process
 //!     (see `present.rs`), the same source Intel PresentMon uses.
 //!   * CPU: Roblox's own CPU time over all cores.
 //!   * GPU: Roblox's 3D engine utilization from the GPU Engine counter.
 //!   * RAM: working set of the Roblox processes.
-//!   * PING and PACKET LOSS: a worker thread sends ICMP echo probes (8-byte
+//!   * PING and LOSS: a worker thread sends ICMP echo probes (8-byte
 //!     payload, 160 ms timeout, 250 ms cadence) to the public Roblox TCP peer
-//!     the player is connected to, or to www.roblox.com when no peer is found. PACKET LOSS
-//!     is the share of failed probes in the last 20. This is the latency and
+//!     the player is connected to, or to www.roblox.com when no peer is found.
+//!     LOSS is the share of failed probes in the last 20 (packet loss). This is the latency and
 //!     loss on the network path to Roblox's edge, not the game server's
 //!     in-experience UDP ping. Both values show "—" when there is no target
 //!     or when the network blocks echo requests (loss needs at least one
@@ -37,7 +37,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 type Hwnd = *mut c_void;
 type Hdc = *mut c_void;
@@ -79,33 +79,36 @@ const ALL_PROCESSOR_GROUPS: u16 = 0xFFFF;
 /// Logical overlay height (scaled by the Roblox window's DPI): one slim
 /// horizontal strip that sits flush in the top-right corner, with no outer
 /// margin. The width is measured from the text so no cell has spare room.
-const OH: f32 = 20.0;
-/// Size and inset of the Roblox top-left menu icon in fullscreen, matched so
-/// the Miden mark covers it exactly.
-const ESC_SIZE: f32 = 36.0;
-const ESC_INSET: f32 = 8.0;
+const OH: f32 = 18.0;
+/// Roblox's in-game top-left menu button in fullscreen: a 44 px circle, 16 px
+/// from the left edge and 12 px below the top edge (TopBar constants at
+/// 96 DPI). The overlay draws the same 44 px circle at the same spot, with
+/// the same opaque dark fill, so it hides the Roblox logo completely.
+const ESC_SIZE: f32 = 44.0;
+const ESC_INSET_X: f32 = 16.0;
+const ESC_INSET_Y: f32 = 12.0;
 /// Minimum share of the monitor the Roblox window must cover to count as
 /// fullscreen. The stats and the Miden icon stay hidden in every windowed mode.
 const FULLSCREEN_PERCENT: i64 = 98;
 /// Window width when the window is created, before the text is measured.
-const OW_GUESS: f32 = 532.0;
+const OW_GUESS: f32 = 520.0;
 /// Translucent dark strip: flat, no rounded corners, see-through so the game
 /// stays readable under it.
 const BG_ALPHA: f32 = 92.0;
 const BG_RGB: (u32, u32, u32) = (9, 11, 15);
 /// Metric labels, left to right. Each cell holds a label on the left and its
 /// value on the right, both in the same font and size, on one baseline.
-const LABELS: [&str; 8] = ["FPS", "FRAME TIME", "1% LOW", "CPU", "GPU", "RAM", "PING", "PACKET LOSS"];
+const LABELS: [&str; 8] = ["FPS", "FRM", "1% LOW", "CPU", "GPU", "RAM", "PING", "LOSS"];
 /// Longest text each value can show: every cell is measured against its
 /// longest value, so a changing number never moves the row.
 const MAX_VALUES: [&str; 8] = ["1004", "1000.0 ms", "1004", "100%", "100%", "63.9G", "9999 ms", "100.0%"];
 /// One font for labels and values alike: Segoe UI Semilight, 10 px.
 /// Weight 350 is a little less bold than regular (400) for a cleaner row.
-const TEXT_PX: f32 = 10.0;
+const TEXT_PX: f32 = 9.5;
 const TEXT_WEIGHT: i32 = 350;
-const PAD_X: f32 = 8.0;
-const COL_GAP: f32 = 8.0;
-const CELL_GAP: f32 = 5.0;
+const PAD_X: f32 = 6.0;
+const COL_GAP: f32 = 6.0;
+const CELL_GAP: f32 = 4.0;
 
 type Rgb = (u32, u32, u32);
 const C_TEXT: Rgb = (242, 244, 248);
@@ -837,15 +840,14 @@ fn covers_fullscreen(win_w: i64, win_h: i64, mon_w: i64, mon_h: i64) -> bool {
     win_w > 0 && win_h > 0 && mon_w > 0 && mon_h > 0 && win_w * 100 >= mon_w * FULLSCREEN_PERCENT && win_h * 100 >= mon_h * FULLSCREEN_PERCENT
 }
 
-/// Rounded-square coverage for one pixel center (0..1, anti-aliased edge).
-fn rounded_coverage(px: f32, py: f32, size: f32, radius: f32) -> f32 {
-    let half = size / 2.0;
-    let cx = (px - half).abs();
-    let cy = (py - half).abs();
-    let qx = cx - (half - radius);
-    let qy = cy - (half - radius);
-    let dist = if qx > 0.0 && qy > 0.0 { (qx * qx + qy * qy).sqrt() - radius } else { qx.max(qy) - radius };
-    (0.5 - dist).clamp(0.0, 1.0)
+/// True only for a borderless window that covers the whole monitor. Leaving
+/// F11 gives Roblox its caption and thick frame back (or can leave it sized
+/// like the monitor for a frame), so the style check hides the overlay at
+/// once instead of waiting for the bounds to shrink.
+fn is_borderless_fullscreen(style: u32, win_w: i64, win_h: i64, mon_w: i64, mon_h: i64) -> bool {
+    const WS_CAPTION: u32 = 0x00C0_0000;
+    const WS_THICKFRAME: u32 = 0x0004_0000;
+    style & (WS_CAPTION | WS_THICKFRAME) == 0 && covers_fullscreen(win_w, win_h, mon_w, mon_h)
 }
 
 /// Bilinear alpha sample from a straight RGBA logo at normalized (u, v).
@@ -867,41 +869,58 @@ fn logo_alpha(img: &crate::png::Image, u: f32, v: f32) -> f32 {
     (top * (1.0 - ty) + bot * ty).clamp(0.0, 1.0)
 }
 
-/// Draw the Miden mark on a dark rounded square the same size as the Roblox
-/// top-left menu button. Returns premultiplied BGRA pixels for a layered window.
+/// Draw the Miden mark on the same round button as Roblox's in-game top-left
+/// Esc button: a 44 px circle filled with RGB(18, 18, 21) (Roblox's
+/// OverMedia_0 colour), fully opaque so the Roblox logo underneath cannot
+/// show through. The circle edge, the background and the mark are rendered
+/// 8x supersampled and box-filtered down, so the outline is a smooth circle
+/// and the mark stays sharp at every DPI. Returns premultiplied BGRA pixels.
 fn render_esc_icon(size: i32, logo: Option<&crate::png::Image>) -> Vec<u32> {
+    const SS: i32 = 8;
+    const BG: (f32, f32, f32) = (18.0, 18.0, 21.0);
+    const FG: (f32, f32, f32) = (245.0, 245.0, 245.0);
     let n = size.max(1);
-    let sf = n as f32;
-    let radius = (10.0 * sf / ESC_SIZE).clamp(2.0, sf / 2.0);
+    let hi = n * SS;
+    let hf = hi as f32;
+    let center = hf / 2.0;
+    let radius = hf / 2.0;
+    // The mark takes 26 of the 44 logical pixels, centered in the circle.
+    let mark_side = hf * (26.0 / ESC_SIZE);
+    let mark_origin = (hf - mark_side) / 2.0;
+    let inv = 1.0 / (SS * SS) as f32;
     let mut out = vec![0u32; (n * n) as usize];
-    let mark_side = sf * 0.62;
-    let mark_origin = (sf - mark_side) / 2.0;
-    let bg = (12.0f32, 13.0f32, 16.0f32);
-    let bg_a = 0.92f32;
-    let fg = (243.0f32, 243.0f32, 243.0f32);
     for y in 0..n {
         for x in 0..n {
-            let cov = rounded_coverage(x as f32 + 0.5, y as f32 + 0.5, sf, radius);
-            if cov <= 0.0 {
-                continue;
-            }
-            let mut a = bg_a * cov;
-            let mut r = bg.0 * a;
-            let mut g = bg.1 * a;
-            let mut b = bg.2 * a;
-            if let Some(img) = logo {
-                let u = (x as f32 + 0.5 - mark_origin) / mark_side;
-                let v = (y as f32 + 0.5 - mark_origin) / mark_side;
-                if (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v) {
-                    let la = logo_alpha(img, u, v) * cov;
-                    if la > 0.0 {
-                        r = fg.0 * la + r * (1.0 - la);
-                        g = fg.1 * la + g * (1.0 - la);
-                        b = fg.2 * la + b * (1.0 - la);
-                        a = la + a * (1.0 - la);
+            let (mut sr, mut sg, mut sb, mut sa) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+            for sy in 0..SS {
+                for sx in 0..SS {
+                    let px = (x * SS + sx) as f32 + 0.5;
+                    let py = (y * SS + sy) as f32 + 0.5;
+                    let dx = px - center;
+                    let dy = py - center;
+                    // Analytic pixel coverage of the circle edge.
+                    let cov = (radius + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+                    if cov <= 0.0 {
+                        continue;
                     }
+                    let mut la = 0.0f32;
+                    if let Some(img) = logo {
+                        let u = (px - mark_origin) / mark_side;
+                        let v = (py - mark_origin) / mark_side;
+                        if (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v) {
+                            la = logo_alpha(img, u, v);
+                        }
+                    }
+                    sr += (BG.0 * (1.0 - la) + FG.0 * la) * cov;
+                    sg += (BG.1 * (1.0 - la) + FG.1 * la) * cov;
+                    sb += (BG.2 * (1.0 - la) + FG.2 * la) * cov;
+                    sa += cov;
                 }
             }
+            let r = sr * inv;
+            let g = sg * inv;
+            let b = sb * inv;
+            let a = sa * inv;
             out[(y * n + x) as usize] = ((a.clamp(0.0, 1.0) * 255.0).round() as u32) << 24
                 | ((r.clamp(0.0, 255.0)).round() as u32) << 16
                 | ((g.clamp(0.0, 255.0)).round() as u32) << 8
@@ -934,6 +953,11 @@ struct Overlay {
     logo: Option<crate::png::Image>,
     pids: Arc<Mutex<Vec<u32>>>,
     watch: Option<PresentWatch>,
+    /// When the current frame trace started, when frames last arrived and
+    /// when a missing trace was last retried.
+    watch_started: Instant,
+    last_frame_at: Option<Instant>,
+    last_watch_retry: Instant,
     net: NetMeter,
     mem_dc: Hdc,
     dib: Hbitmap,
@@ -1112,22 +1136,32 @@ impl Overlay {
 
         // One horizontal row: label left, value right in each metric cell,
         // every name and value in the same font, size and baseline.
-        let stats: [(&str, String, Rgb); 8] = [
-            ("FPS", format_fps(m.fps), value_color(m.fps, fps_color)),
-            ("FRAME TIME", format_ms(m.fps), if m.fps.is_some() { C_TEXT } else { C_DIM }),
-            ("1% LOW", format_low(m.low), value_color(m.low, fps_color)),
-            ("CPU", format_percent(m.cpu), value_color(m.cpu, |_| C_CPU)),
-            ("GPU", format_percent(m.gpu), value_color(m.gpu, |_| C_GPU)),
-            ("RAM", format_ram(m.ram_mb), value_color(m.ram_mb, |_| C_RAM)),
-            ("PING", format_ping(m.ping_ms), value_color(m.ping_ms, ping_color)),
-            ("PACKET LOSS", format_loss(m.loss_pct), value_color(m.loss_pct, loss_color)),
+        let values: [String; 8] = [
+            format_fps(m.fps),
+            format_ms(m.fps),
+            format_low(m.low),
+            format_percent(m.cpu),
+            format_percent(m.gpu),
+            format_ram(m.ram_mb),
+            format_ping(m.ping_ms),
+            format_loss(m.loss_pct),
+        ];
+        let colors: [Rgb; 8] = [
+            value_color(m.fps, fps_color),
+            if m.fps.is_some() { C_TEXT } else { C_DIM },
+            value_color(m.low, fps_color),
+            value_color(m.cpu, |_| C_CPU),
+            value_color(m.gpu, |_| C_GPU),
+            value_color(m.ram_mb, |_| C_RAM),
+            value_color(m.ping_ms, ping_color),
+            value_color(m.loss_pct, loss_color),
         ];
         let font = self.font;
         let mut x = PAD_X * s;
-        for (i, (name, text, color)) in stats.iter().enumerate() {
+        for i in 0..LABELS.len() {
             let cw = self.col_w[i] * s;
-            self.run(name, font, x, 0.0, cw, h, DT_LEFT, C_LABEL);
-            self.run(text, font, x, 0.0, cw, h, DT_RIGHT, *color);
+            self.run(LABELS[i], font, x, 0.0, cw, h, DT_LEFT, C_LABEL);
+            self.run(&values[i], font, x, 0.0, cw, h, DT_RIGHT, colors[i]);
             x += cw + COL_GAP * s;
         }
     }
@@ -1227,11 +1261,14 @@ impl Overlay {
             p.last_cpu = None;
         }
         // Drop presents that arrived while the overlay was hidden, so the first
-        // visible sample never inherits a backlog.
+        // visible sample never inherits a backlog. A trace that was never
+        // silent gets a fresh grace period, so it is not restarted on show.
         if let Some(watch) = &self.watch {
             watch.set_pids(&[]);
             let _ = watch.take_frames();
         }
+        self.watch_started = Instant::now();
+        self.last_frame_at = None;
         self.last_tick = Instant::now();
     }
 
@@ -1241,15 +1278,46 @@ impl Overlay {
         self.last_tick = now;
         let mut out = Metrics::default();
 
-        // FPS from ETW presents, over a sliding window of about one second.
+        // FPS from ETW presents, over a sliding time window of one second.
+        // The trace starts again when Windows refused it or when it went
+        // silent (stopped session, lost real-time buffers), so FPS, FRM and
+        // 1% LOW never stay blank for the rest of a session.
+        const WATCH_RETRY: Duration = Duration::from_secs(2);
+        const WATCH_SILENT: Duration = Duration::from_secs(3);
+        const FPS_WINDOW_SECS: f64 = 1.0;
+        if self.watch.is_none() && now.duration_since(self.last_watch_retry) >= WATCH_RETRY {
+            self.last_watch_retry = now;
+            if let Ok(watch) = PresentWatch::start() {
+                self.watch = Some(watch);
+                self.watch_started = now;
+                self.last_frame_at = None;
+                self.fps_window.clear();
+            }
+        }
         if let Some(watch) = &self.watch {
             watch.set_pids(pids);
             let frames = watch.take_frames();
-            if dt > 0.01 && dt < 1.0 {
+            if frames > 0 {
+                self.last_frame_at = Some(now);
+            }
+            if dt > 0.01 && dt <= 2.0 {
                 self.fps_window.push_back((frames, dt));
-                while self.fps_window.len() > 8 {
+                // Keep the newest samples that fit in about one second, but
+                // always at least two so a slow tick never empties the window.
+                while self.fps_window.len() > 2 {
+                    let span: f64 = self.fps_window.iter().map(|(_, t)| *t).sum();
+                    let oldest = self.fps_window.front().map(|(_, t)| *t).unwrap_or(0.0);
+                    if span - oldest < FPS_WINDOW_SECS {
+                        break;
+                    }
                     self.fps_window.pop_front();
                 }
+            } else if dt > 2.0 {
+                // A long stall (sleep, debugger, hung timer) starts a fresh window.
+                self.fps_window.clear();
+            }
+            while self.fps_window.len() > 64 {
+                self.fps_window.pop_front();
             }
             let total_frames: u64 = self.fps_window.iter().map(|(f, _)| *f).sum();
             let total_time: f64 = self.fps_window.iter().map(|(_, t)| *t).sum();
@@ -1263,6 +1331,18 @@ impl Overlay {
             if self.low_samples.len() >= 5 {
                 let samples: Vec<f64> = self.low_samples.iter().copied().collect();
                 out.low = one_percent_low(&samples);
+            }
+            // Restart a trace that stopped delivering frames for this game.
+            let since = self.last_frame_at.unwrap_or(self.watch_started);
+            if now.duration_since(since) >= WATCH_SILENT {
+                if let Some(old) = self.watch.take() {
+                    old.stop();
+                }
+                self.watch_started = now;
+                self.last_watch_retry = now;
+                self.last_frame_at = None;
+                self.fps_window.clear();
+                out.fps = None;
             }
         }
 
@@ -1376,9 +1456,12 @@ impl Overlay {
         let monitor = unsafe { MonitorFromWindow(fg, 2 /* MONITOR_DEFAULTTONEAREST */) };
         let mut info: MonitorInfo = unsafe { std::mem::zeroed() };
         info.cb_size = std::mem::size_of::<MonitorInfo>() as u32;
+        const GWL_STYLE: i32 = -16;
+        let style = unsafe { GetWindowLongPtrW(fg, GWL_STYLE) } as u32;
         let fullscreen = !monitor.is_null()
             && unsafe { GetMonitorInfoW(monitor, &mut info) } != 0
-            && covers_fullscreen(
+            && is_borderless_fullscreen(
+                style,
                 (rect.right - rect.left) as i64,
                 (rect.bottom - rect.top) as i64,
                 (info.monitor.right - info.monitor.left) as i64,
@@ -1413,9 +1496,9 @@ impl Overlay {
             self.shown = true;
         }
         self.present(x, y);
-        // Miden mark over the Roblox top-left menu icon, same size and inset.
-        let inset = (ESC_INSET * scale).round() as i32;
-        self.show_esc(rect.left + inset, rect.top + inset);
+        // Miden mark on the round Roblox top-left Esc button, same 44 px
+        // circle at 16 px from the left and 12 px from the top.
+        self.show_esc(rect.left + (ESC_INSET_X * scale).round() as i32, rect.top + (ESC_INSET_Y * scale).round() as i32);
     }
 }
 
@@ -1588,6 +1671,9 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
         logo: crate::png::decode(crate::assets::LOGO_PNG),
         pids,
         watch: PresentWatch::start().ok(),
+        watch_started: Instant::now(),
+        last_frame_at: None,
+        last_watch_retry: Instant::now(),
         net,
         mem_dc,
         dib,
@@ -1682,7 +1768,10 @@ mod tests {
         assert!((18.0..=22.0).contains(&OH), "strip stays slim");
         assert!(TEXT_PX <= 10.0 && TEXT_WEIGHT <= 350, "labels and values share one lighter font");
         assert_eq!(LABELS.len(), 8);
+        assert_eq!(LABELS[1], "FRM");
+        assert_eq!(LABELS[7], "LOSS");
         assert_eq!(MAX_VALUES.len(), LABELS.len());
+        assert!(OH <= 18.0 && PAD_X <= 6.0 && COL_GAP <= 6.0 && CELL_GAP <= 4.0, "stats strip stays compact");
     }
 
     #[test]
@@ -1697,18 +1786,52 @@ mod tests {
     }
 
     #[test]
-    fn esc_mark_draws_center_and_clear_corners() {
+    fn only_a_borderless_full_monitor_window_counts_as_fullscreen() {
+        const WS_POPUP: u32 = 0x8000_0000;
+        const WS_VISIBLE: u32 = 0x1000_0000;
+        const WS_CAPTION: u32 = 0x00C0_0000;
+        const WS_THICKFRAME: u32 = 0x0004_0000;
+        let borderless = WS_POPUP | WS_VISIBLE;
+        assert!(is_borderless_fullscreen(borderless, 1920, 1080, 1920, 1080));
+        assert!(is_borderless_fullscreen(borderless, 2560, 1440, 2560, 1440));
+        // F11 off with a caption or resize frame: hidden even at monitor size.
+        assert!(!is_borderless_fullscreen(borderless | WS_CAPTION, 1920, 1080, 1920, 1080));
+        assert!(!is_borderless_fullscreen(borderless | WS_THICKFRAME, 1920, 1080, 1920, 1080));
+        assert!(!is_borderless_fullscreen(WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_THICKFRAME, 1920, 1032, 1920, 1080));
+        // A borderless window that does not cover the monitor: hidden.
+        assert!(!is_borderless_fullscreen(borderless, 1280, 720, 1920, 1080));
+        assert!(!is_borderless_fullscreen(borderless, 0, 0, 1920, 1080));
+    }
+
+    #[test]
+    fn esc_mark_is_a_round_opaque_button_like_robloxs() {
+        assert_eq!((ESC_SIZE, ESC_INSET_X, ESC_INSET_Y), (44.0, 16.0, 12.0));
         let logo = crate::png::decode(crate::assets::LOGO_PNG);
-        let px = render_esc_icon(36, logo.as_ref());
-        assert_eq!(px.len(), 36 * 36);
-        assert_eq!(px[0] >> 24, 0, "rounded corner is transparent");
-        assert_eq!(px[35] >> 24, 0, "rounded corner is transparent");
-        let center = px[(18 * 36 + 18) as usize];
-        assert!(center >> 24 > 0, "rounded tile is opaque at the center");
+        let px = render_esc_icon(44, logo.as_ref());
+        assert_eq!(px.len(), 44 * 44);
+        for (x, y) in [(0usize, 0usize), (43, 0), (0, 43), (43, 43)] {
+            assert_eq!(px[y * 44 + x] >> 24, 0, "corner outside the circle is transparent");
+        }
+        // Left and right edge pixels are the soft anti-aliased circle edge.
+        let edge = px[22 * 44];
+        let edge_right = px[22 * 44 + 43];
+        assert!(edge >> 24 > 0 && edge >> 24 < 255, "round edge is anti-aliased");
+        assert!(edge_right >> 24 > 0 && edge_right >> 24 < 255, "right edge is anti-aliased");
+        assert_eq!(edge, edge_right, "the circle is symmetric left to right");
+        assert_eq!(px[22 * 44 + 1] >> 24, 255, "circle is fully opaque inside the edge");
+        assert_eq!(px[22 * 44 + 42] >> 24, 255);
+        // Background matches Roblox's OverMedia_0 fill RGB(18, 18, 21).
+        let clear = px[3 * 44 + 22];
+        assert_eq!(clear >> 24, 255, "background is fully opaque to hide the Roblox logo");
+        assert_eq!((clear >> 16) & 0xFF, 18);
+        assert_eq!((clear >> 8) & 0xFF, 18);
+        assert_eq!(clear & 0xFF, 21);
+        let center = px[22 * 44 + 22];
+        assert_eq!(center >> 24, 255, "round button is opaque at the center");
         let max_alpha = px.iter().map(|p| p >> 24).max().unwrap_or(0);
-        assert!(max_alpha >= 230);
+        assert_eq!(max_alpha, 255);
         let bright = px.iter().filter(|p| ((*p >> 16) & 0xFF) > 180).count();
-        assert!(bright > 20, "Miden mark is visible");
+        assert!(bright > 60, "Miden mark is visible and sharp");
     }
 
     #[test]
@@ -1781,17 +1904,25 @@ mod tests {
     fn render_esc_preview_png() {
         let Some(path) = std::env::var_os("MIDEN_ESC_PNG") else { return };
         let logo = crate::png::decode(crate::assets::LOGO_PNG);
-        let size = 72i32;
-        let px = render_esc_icon(size, logo.as_ref());
-        let mut rgba = Vec::with_capacity(px.len() * 16);
-        for p in &px {
-            let a = (p >> 24) & 0xFF;
-            let up = |c: u32| if a == 0 { 0 } else { ((c * 255 + a / 2) / a).min(255) };
-            for _ in 0..4 {
-                rgba.extend_from_slice(&[up((p >> 16) & 0xFF) as u8, up((p >> 8) & 0xFF) as u8, up(p & 0xFF) as u8, a as u8]);
+        let size = 72usize;
+        let px = render_esc_icon(size as i32, logo.as_ref());
+        let w = size * 2;
+        let mut rgba = vec![0u8; w * w * 4];
+        for y in 0..size {
+            for x in 0..size {
+                let p = px[y * size + x];
+                let a = (p >> 24) & 0xFF;
+                let up = |c: u32| if a == 0 { 0 } else { ((c * 255 + a / 2) / a).min(255) };
+                let texel = [up((p >> 16) & 0xFF) as u8, up((p >> 8) & 0xFF) as u8, up(p & 0xFF) as u8, a as u8];
+                for dy in 0..2 {
+                    for dx in 0..2 {
+                        let i = ((y * 2 + dy) * w + (x * 2 + dx)) * 4;
+                        rgba[i..i + 4].copy_from_slice(&texel);
+                    }
+                }
             }
         }
-        let img = crate::png::Image { w: (size * 2) as u32, h: (size * 2) as u32, rgba };
+        let img = crate::png::Image { w: w as u32, h: w as u32, rgba };
         std::fs::write(&path, crate::png::encode(&img)).expect("write esc preview");
     }
 
@@ -1817,6 +1948,9 @@ mod tests {
             logo: crate::png::decode(crate::assets::LOGO_PNG),
             pids: Arc::new(Mutex::new(Vec::new())),
             watch: None,
+            watch_started: Instant::now(),
+            last_frame_at: None,
+            last_watch_retry: Instant::now(),
             net: NetMeter { ping: Arc::new(AtomicU32::new(u32::MAX)), loss: Arc::new(AtomicU32::new(u32::MAX)), active: Arc::new(AtomicBool::new(false)), stop: Arc::new(AtomicBool::new(false)), thread: None },
             mem_dc,
             dib,

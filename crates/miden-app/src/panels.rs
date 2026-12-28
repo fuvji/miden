@@ -8,8 +8,8 @@
 //!   * Cursors: the active cursor, a size slider with - / + steps, and one
 //!     scrollable grid of bundled, saved and cloud cursors. Scrolling to the
 //!     bottom pulls the next cloud page by itself (endless scroll, no Load
-//!     more button). A click applies at once, × or Remove deletes a saved
-//!     cursor.
+//!     more button). A click applies at once, a star marks favorites, and
+//!     Remove deletes a saved cursor.
 //!   * Fonts: a scrollable list of every Roblox UI font, saved custom fonts
 //!     and cloud fonts (endless scroll like Cursors), each row drawn in its
 //!     own font, with Add font, Remove (active custom font), Reset, plus a
@@ -131,14 +131,19 @@ const FIELD_BG: u32 = 0xFF12_1212;
 
 const PANEL_W: f32 = 440.0;
 
+// Every panel has one compact header row (title, info, close); there is no
+// subtitle line and no hint line.
+const HEADER_H_PANEL: f32 = 32.0;
+const PANEL_BTN_H: f32 = 28.0;
+
 // ClientSettings table geometry (logical pixels).
 const ROW_H: f32 = 25.0;
 const VISIBLE_ROWS: usize = 10;
 const TABLE_X: f32 = 16.0;
-const TABLE_Y: f32 = 50.0;
+const TABLE_Y: f32 = 36.0;
 const TABLE_W: f32 = 408.0;
-const TABLE_H: f32 = 272.0;
-const HEADER_H: f32 = 22.0;
+const TABLE_H: f32 = 270.0;
+const HEADER_H: f32 = 20.0;
 const KEY_X: f32 = 30.0;
 const KEY_MAX_W: f32 = 230.0;
 const VALUE_X: f32 = 280.0;
@@ -147,6 +152,8 @@ const EDIT_KEY_X: f32 = 26.0;
 const EDIT_KEY_W: f32 = 242.0;
 const EDIT_VALUE_X: f32 = 274.0;
 const EDIT_VALUE_W: f32 = 132.0;
+const SETTINGS_BTN_Y: f32 = 310.0;
+const SETTINGS_STATUS_Y: f32 = 344.0;
 
 // Cursors geometry: active preview, size slider and a 9-wide scrollable grid
 // of bundled, saved and cloud cursors.
@@ -154,18 +161,21 @@ const TILE: f32 = 42.0;
 const TILE_GAP: f32 = 3.75;
 const TILE_COLS: usize = 9;
 const GRID_X: f32 = 16.0;
-const GRID_Y: f32 = 150.0;
+const GRID_Y: f32 = 118.0;
 const GRID_PITCH_Y: f32 = 45.0;
 const GRID_ROWS: usize = 3;
 const GRID_H: f32 = GRID_ROWS as f32 * GRID_PITCH_Y - TILE_GAP;
-const CURSOR_INFO_X: f32 = 100.0;
-const CS_Y: f32 = 119.0;
+const CURSOR_INFO_X: f32 = 88.0;
+const CURSOR_PREVIEW_Y: f32 = 36.0;
+const CURSOR_PREVIEW: f32 = 62.0;
+const CS_Y: f32 = 96.0;
 const CS_X0: f32 = 136.0;
 const CS_X1: f32 = 374.0;
-const CURSOR_BTN_Y: f32 = 288.0;
+const CURSOR_BTN_Y: f32 = 256.0;
+const CURSOR_STATUS_Y: f32 = 288.0;
 /// Search box in the header of the Cursors and Fonts panels.
 const SEARCH_X: f32 = 284.0;
-const SEARCH_Y: f32 = 9.0;
+const SEARCH_Y: f32 = 5.0;
 const SEARCH_W: f32 = 114.0;
 const SEARCH_H: f32 = 21.0;
 /// The native search EDIT sits inset inside the pill, so its text is centered
@@ -175,22 +185,28 @@ const SEARCH_EDIT_Y: f32 = SEARCH_Y + 3.0;
 const SEARCH_EDIT_W: f32 = SEARCH_W - 18.0;
 const SEARCH_EDIT_H: f32 = SEARCH_H - 6.0;
 const FPS_BOX_X: f32 = 300.0;
-const FPS_BOX_Y: f32 = 76.0;
+const FPS_BOX_Y: f32 = 48.0;
 const FPS_BOX_W: f32 = 124.0;
 const FPS_BOX_H: f32 = 30.0;
 const FPS_EDIT_X: f32 = FPS_BOX_X + 9.0;
 const FPS_EDIT_Y: f32 = FPS_BOX_Y + 6.0;
 const FPS_EDIT_W: f32 = FPS_BOX_W - 18.0;
 const FPS_EDIT_H: f32 = FPS_BOX_H - 12.0;
+const FPS_RESET_Y: f32 = 190.0;
+const FPS_STATUS_Y: f32 = 224.0;
 
 // Fonts list geometry, with the Text size strip under the list.
-const FONT_LIST_Y: f32 = 50.0;
+const FONT_LIST_Y: f32 = 36.0;
 const FONT_ROW_H: f32 = 30.0;
-const FONT_ROWS: usize = 7;
-const FONT_BTN_Y: f32 = 306.0;
+const FONT_ROWS: usize = 6;
+const FONT_BTN_Y: f32 = 262.0;
+const FONT_STATUS_Y: f32 = 294.0;
 const TS_X0: f32 = 58.0;
 const TS_X1: f32 = 372.0;
-const TS_Y: f32 = 290.0;
+const TS_Y: f32 = 244.0;
+// Miden summary panel.
+const APP_BTN_Y: f32 = 186.0;
+const APP_STATUS_Y: f32 = 220.0;
 
 // FPS cap: the slider covers the whole range, 1 to 1004 (1004 = uncapped).
 const FPS_SLIDER_MIN: u16 = payload::FPS_MIN;
@@ -364,8 +380,10 @@ enum Hot {
     Preset(usize),
     Row(usize),
     Tile(usize),
-    /// The small "×" on a saved cursor tile or a custom font row.
-    RemoveRow(usize),
+    /// Star toggle on a cursor tile or font row: saves it as a favorite.
+    Fav(usize),
+    /// Draggable scrollbar of the Settings, Cursors or Fonts list.
+    Scrollbar,
     Overlay,
 }
 
@@ -440,6 +458,10 @@ struct Panel {
     repeat_hot: Hot,
     repeat_count: u32,
     dragging: bool,
+    /// 0 = not dragging a scrollbar; 1 Settings, 2 Cursors, 3 Fonts.
+    sb_drag: u8,
+    /// Pointer offset inside the scrollbar thumb while dragging (logical px).
+    sb_grab: f32,
     tracking: bool,
     edit_a: Hwnd,
     edit_b: Hwnd,
@@ -466,6 +488,21 @@ struct Panel {
     c_dragging: bool,
     c_scroll: usize,
     cells: Vec<(CursorCell, Vec<u8>)>,
+    /// Paint cache: favorites, saved item counts and names, the active cursor
+    /// source and default size, the active font, the saved text size and
+    /// whether that font can be removed. Refreshed when settings or lists
+    /// change, so painting never reads disk.
+    fav_cursors: Vec<String>,
+    fav_fonts: Vec<String>,
+    saved_cursors: usize,
+    saved_fonts: usize,
+    saved_cursor_names: Vec<String>,
+    saved_font_names: Vec<String>,
+    c_src: CursorSource,
+    c_default_px: u16,
+    cur_font: String,
+    saved_text_size: u8,
+    can_remove_font: bool,
     cloud_rx: Arc<Mutex<Vec<CloudEvent>>>,
     cloud_cursors: Vec<CloudItem>,
     cloud_cursors_state: CloudState,
@@ -497,11 +534,11 @@ struct Panel {
 
 fn panel_height(kind: Kind) -> f32 {
     match kind {
-        Kind::Settings => 412.0,
-        Kind::Cursors => 356.0,
-        Kind::Fonts => 366.0,
-        Kind::Fps => 300.0,
-        Kind::App => 296.0,
+        Kind::Settings => 376.0,
+        Kind::Cursors => 320.0,
+        Kind::Fonts => 326.0,
+        Kind::Fps => 256.0,
+        Kind::App => 252.0,
     }
 }
 
@@ -516,54 +553,54 @@ fn panel_title(kind: Kind) -> &'static str {
 }
 
 fn close_box(s: f32, lw: f32) -> B {
-    bx(s, lw - 38.0, 6.0, 30.0, 30.0)
+    bx(s, lw - 34.0, 2.0, 28.0, 28.0)
 }
 
 fn row_btn(s: f32, lw: f32, y: f32, which: u8) -> B {
     match which {
-        0 => bx(s, 16.0, y, 128.0, 32.0),
-        1 => bx(s, 152.0, y, 128.0, 32.0),
-        _ => bx(s, 288.0, y, lw - 304.0, 32.0),
+        0 => bx(s, 16.0, y, 128.0, PANEL_BTN_H),
+        1 => bx(s, 152.0, y, 128.0, PANEL_BTN_H),
+        _ => bx(s, 288.0, y, lw - 304.0, PANEL_BTN_H),
     }
 }
 
 /// Three compact buttons in one row: Import, Export, Reset.
 fn cursor_btn(s: f32, which: u8) -> B {
     match which {
-        0 => bx(s, 16.0, CURSOR_BTN_Y, 126.0, 32.0),
-        1 => bx(s, 150.0, CURSOR_BTN_Y, 126.0, 32.0),
-        _ => bx(s, 284.0, CURSOR_BTN_Y, 140.0, 32.0),
+        0 => bx(s, 16.0, CURSOR_BTN_Y, 126.0, PANEL_BTN_H),
+        1 => bx(s, 150.0, CURSOR_BTN_Y, 126.0, PANEL_BTN_H),
+        _ => bx(s, 284.0, CURSOR_BTN_Y, 140.0, PANEL_BTN_H),
     }
 }
 
 /// Three compact buttons in one row: Reset, Add font, Remove.
 fn font_btn(s: f32, which: u8) -> B {
     match which {
-        0 => bx(s, 16.0, FONT_BTN_Y, 88.0, 32.0),
-        1 => bx(s, 112.0, FONT_BTN_Y, 142.0, 32.0),
-        _ => bx(s, 262.0, FONT_BTN_Y, 162.0, 32.0),
+        0 => bx(s, 16.0, FONT_BTN_Y, 88.0, PANEL_BTN_H),
+        1 => bx(s, 112.0, FONT_BTN_Y, 142.0, PANEL_BTN_H),
+        _ => bx(s, 262.0, FONT_BTN_Y, 162.0, PANEL_BTN_H),
     }
 }
 
 fn add_box(s: f32) -> B {
-    bx(s, 376.0, 52.0, 22.0, 18.0)
+    bx(s, 376.0, 38.0, 22.0, 18.0)
 }
 
 fn remove_box(s: f32) -> B {
-    bx(s, 400.0, 52.0, 22.0, 18.0)
+    bx(s, 400.0, 38.0, 22.0, 18.0)
 }
 
 fn slider_box(s: f32) -> B {
-    bx(s, 16.0, 142.0, 408.0, 36.0)
+    bx(s, 16.0, 102.0, 408.0, 36.0)
 }
 
 /// Slider strip for the FPS cap: [-] track [+] with the knob between.
 fn fps_minus_box(s: f32) -> B {
-    bx(s, 16.0, 147.0, 30.0, 26.0)
+    bx(s, 16.0, 106.0, 30.0, 26.0)
 }
 
 fn fps_plus_box(s: f32) -> B {
-    bx(s, 394.0, 147.0, 30.0, 26.0)
+    bx(s, 394.0, 106.0, 30.0, 26.0)
 }
 
 fn preset_box(s: f32, i: usize) -> B {
@@ -574,24 +611,24 @@ fn preset_box(s: f32, i: usize) -> B {
         3 => (234.0, 66.0),
         _ => (308.0, 112.0),
     };
-    bx(s, x, 190.0, w, 28.0)
+    bx(s, x, 150.0, w, 28.0)
 }
 
 // Cursors: remove button next to the active name and the size slider strip.
 fn cursor_remove_box(s: f32) -> B {
-    bx(s, 336.0, 60.0, 88.0, 26.0)
+    bx(s, 336.0, 40.0, 88.0, 24.0)
 }
 
 fn cursor_track_box(s: f32) -> B {
-    bx(s, CS_X0 - 6.0, 106.0, CS_X1 - CS_X0 + 12.0, 26.0)
+    bx(s, CS_X0 - 6.0, 84.0, CS_X1 - CS_X0 + 12.0, 26.0)
 }
 
 fn cursor_minus_box(s: f32) -> B {
-    bx(s, 100.0, 108.0, 22.0, 22.0)
+    bx(s, 100.0, 86.0, 22.0, 22.0)
 }
 
 fn cursor_plus_box(s: f32) -> B {
-    bx(s, 386.0, 108.0, 22.0, 22.0)
+    bx(s, 386.0, 86.0, 22.0, 22.0)
 }
 
 fn tile_box(s: f32, i: usize) -> B {
@@ -602,27 +639,27 @@ fn tile_box(s: f32, i: usize) -> B {
 
 /// Text size strip in the Fonts panel: [-] track [+] with the knob between.
 fn text_minus_box(s: f32) -> B {
-    bx(s, 16.0, 278.0, 24.0, 24.0)
+    bx(s, 16.0, 232.0, 24.0, 24.0)
 }
 
 fn text_plus_box(s: f32) -> B {
-    bx(s, 384.0, 278.0, 24.0, 24.0)
+    bx(s, 384.0, 232.0, 24.0, 24.0)
 }
 
 fn text_track_box(s: f32) -> B {
-    bx(s, 44.0, 278.0, 340.0, 24.0)
+    bx(s, 44.0, 232.0, 336.0, 24.0)
 }
 
-/// The small "×" corner on a saved library cursor tile `k` (visible index).
-fn tile_remove_box(s: f32, k: usize) -> B {
+/// Star corner on cursor tile `k` (visible index): saves it as a favorite.
+fn tile_star_box(s: f32, k: usize) -> B {
     let b = tile_box(s, k);
-    let size = 17.0 * s;
-    B { x: b.x + b.w - size - 1.0 * s, y: b.y + 1.0 * s, w: size, h: size }
+    let size = 18.0 * s;
+    B { x: b.x + b.w - size - 0.5 * s, y: b.y + 0.5 * s, w: size, h: size }
 }
 
-/// The "×" control on custom font row `k` (visible index).
-fn font_remove_box(s: f32, lw: f32, k: usize) -> B {
-    bx(s, lw - 36.0, FONT_LIST_Y + k as f32 * FONT_ROW_H + 2.0, 24.0, FONT_ROW_H - 6.0)
+/// Star control on font row `k` (visible index): saves it as a favorite.
+fn font_star_box(s: f32, lw: f32, k: usize) -> B {
+    bx(s, lw - 40.0, FONT_LIST_Y + k as f32 * FONT_ROW_H + 3.0, 24.0, FONT_ROW_H - 8.0)
 }
 
 /// Smart search rank: lower is better. Every query word must appear in the
@@ -662,6 +699,134 @@ fn search_matches(query: &str, name: &str) -> bool {
     search_rank(query, name).is_some()
 }
 
+/// Geometry of the active list's scrollbar: (top, height, visible, total).
+fn scroll_info(panel: &Panel) -> Option<(f32, f32, usize, usize)> {
+    match panel.kind {
+        Kind::Settings => Some((TABLE_Y + HEADER_H + 3.0, TABLE_H - HEADER_H - 6.0, VISIBLE_ROWS, panel.flags.len())),
+        Kind::Cursors => Some((GRID_Y + 1.0, GRID_H - 2.0, GRID_ROWS, cursor_rows(panel))),
+        Kind::Fonts => Some((FONT_LIST_Y + 1.0, FONT_ROW_H * FONT_ROWS as f32 - 4.0, FONT_ROWS, font_rows_count(panel))),
+        _ => None,
+    }
+}
+
+fn list_scroll(panel: &Panel) -> usize {
+    match panel.kind {
+        Kind::Settings => panel.scroll,
+        Kind::Cursors => panel.c_scroll,
+        Kind::Fonts => panel.f_scroll,
+        _ => 0,
+    }
+}
+
+fn set_list_scroll(panel: &mut Panel, v: usize) {
+    match panel.kind {
+        Kind::Settings => panel.scroll = v,
+        Kind::Cursors => panel.c_scroll = v,
+        Kind::Fonts => panel.f_scroll = v,
+        _ => {}
+    }
+}
+
+/// Hit area of a list scrollbar: a 12 px strip along the right edge, wide
+/// enough to grab with the mouse and drag up or down, and clear of the last
+/// cursor tile, the font stars and the table.
+fn scrollbar_hit(panel: &Panel) -> Option<B> {
+    let (top, h, visible, total) = scroll_info(panel)?;
+    if total <= visible {
+        return None;
+    }
+    Some(bx(panel.scale, panel.lw - 12.0, top - 2.0, 12.0, h + 4.0))
+}
+
+/// Thumb height and thumb top of a list scrollbar (logical pixels).
+fn scrollbar_thumb(top: f32, h: f32, visible: usize, total: usize, scroll: usize) -> (f32, f32) {
+    let thumb_h = (h * visible as f32 / total.max(1) as f32).max(24.0).min(h);
+    let max_scroll = total.saturating_sub(visible);
+    let t = if max_scroll > 0 { (scroll as f32 / max_scroll as f32).clamp(0.0, 1.0) } else { 0.0 };
+    (thumb_h, top + (h - thumb_h) * t)
+}
+
+/// Move the dragged scrollbar to the pointer position and update the list.
+fn scrollbar_to(panel: &mut Panel, y_phys: f32) {
+    let Some((top, h, visible, total)) = scroll_info(panel) else { return };
+    if total <= visible {
+        return;
+    }
+    let s = panel.scale;
+    let (thumb_h, _) = scrollbar_thumb(top, h, visible, total, list_scroll(panel));
+    let ly = y_phys / s;
+    let usable = (h - thumb_h).max(0.0);
+    let want = (ly - panel.sb_grab - top).clamp(0.0, usable);
+    let max_scroll = total - visible;
+    let next = if usable > 0.0 { ((want / usable) * max_scroll as f32).round().clamp(0.0, max_scroll as f32) as usize } else { 0 };
+    if next == list_scroll(panel) {
+        return;
+    }
+    set_list_scroll(panel, next);
+    match panel.kind {
+        Kind::Settings => sync_settings_edits(panel),
+        Kind::Cursors => {
+            if next + GRID_ROWS >= total {
+                cursor_auto_more(panel);
+            }
+        }
+        Kind::Fonts => {
+            if next + FONT_ROWS >= total {
+                fonts_auto_more(panel);
+            }
+        }
+        _ => {}
+    }
+    invalidate(panel.hwnd);
+}
+
+/// Starting a scrollbar drag: remember the pointer offset inside the thumb.
+fn scrollbar_grab(panel: &mut Panel, y_phys: f32) {
+    let Some((top, h, visible, total)) = scroll_info(panel) else { return };
+    if total <= visible {
+        return;
+    }
+    panel.sb_drag = match panel.kind {
+        Kind::Settings => 1,
+        Kind::Cursors => 2,
+        Kind::Fonts => 3,
+        _ => 0,
+    };
+    if panel.sb_drag == 0 {
+        return;
+    }
+    if panel.kind == Kind::Settings {
+        disarm_save(panel);
+        let _ = settings_commit(panel);
+    }
+    let (thumb_h, thumb_top) = scrollbar_thumb(top, h, visible, total, list_scroll(panel));
+    panel.sb_grab = (y_phys / panel.scale - thumb_top).clamp(0.0, thumb_h);
+    panel.last_toast = None;
+    panel.hot = Hot::Scrollbar;
+    unsafe {
+        SetCapture(panel.hwnd);
+    }
+    scrollbar_to(panel, y_phys);
+}
+
+/// Stored id of a cursor tile favorite (`aura`, `v:<n>` or `l:<slug>`).
+fn cursor_cell_favorite_id(cell: &CursorCell) -> Option<String> {
+    match cell {
+        CursorCell::Variant(0) => Some("aura".to_string()),
+        CursorCell::Variant(i) => Some(format!("v:{i}")),
+        CursorCell::Library(slug) => Some(format!("l:{slug}")),
+        CursorCell::Cloud(_) => None,
+    }
+}
+
+fn tile_label(panel: &Panel, cell: &CursorCell) -> String {
+    match cell {
+        CursorCell::Variant(i) => payload::CURSOR_VARIANTS.get(*i).map(|v| v.0.to_string()).unwrap_or_else(|| "Cursor".to_string()),
+        CursorCell::Library(slug) => payload::cursor_name(slug),
+        CursorCell::Cloud(idx) => panel.cloud_cursors.get(*idx).map(|c| c.name.clone()).unwrap_or_default(),
+    }
+}
+
 fn cursor_rows(panel: &Panel) -> usize {
     panel.cells.len().div_ceil(TILE_COLS)
 }
@@ -678,8 +843,11 @@ fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
     let (lx, ly) = (x / s, y / s);
     match panel.kind {
         Kind::Settings => {
+            if scrollbar_hit(panel).map(|b| b.has(x, y)).unwrap_or(false) {
+                return Hot::Scrollbar;
+            }
             for (i, hot) in [(0u8, Hot::B0), (1, Hot::B1), (2, Hot::B2)] {
-                if row_btn(s, panel.lw, 338.0, i).has(x, y) {
+                if row_btn(s, panel.lw, SETTINGS_BTN_Y, i).has(x, y) {
                     return hot;
                 }
             }
@@ -698,6 +866,9 @@ fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
             Hot::None
         }
         Kind::Cursors => {
+            if scrollbar_hit(panel).map(|b| b.has(x, y)).unwrap_or(false) {
+                return Hot::Scrollbar;
+            }
             // Button 0 Import (B0), 1 Export (B1), 2 Reset (B2).
             for (i, hot) in [(0u8, Hot::B0), (1, Hot::B1), (2, Hot::B2)] {
                 if cursor_btn(s, i).has(x, y) {
@@ -716,12 +887,12 @@ fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
             if cursor_plus_box(s).has(x, y) {
                 return Hot::Plus;
             }
-            // The small "×" on a saved tile removes that cursor; it wins
+            // The star corner on any tile toggles its favorite mark; it wins
             // over the tile pick underneath.
             for k in 0..GRID_ROWS * TILE_COLS {
                 let i = panel.c_scroll * TILE_COLS + k;
-                if matches!(panel.cells.get(i), Some((CursorCell::Library(_), _))) && tile_remove_box(s, k).has(x, y) {
-                    return Hot::RemoveRow(i);
+                if panel.cells.get(i).is_some() && tile_star_box(s, k).has(x, y) {
+                    return Hot::Fav(i);
                 }
             }
             if lx >= GRID_X - 4.0 && lx <= GRID_X + TILE_COLS as f32 * (TILE + TILE_GAP) && ly >= GRID_Y - 2.0 && ly < GRID_Y + GRID_H + 2.0 {
@@ -738,6 +909,9 @@ fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
             Hot::None
         }
         Kind::Fonts => {
+            if scrollbar_hit(panel).map(|b| b.has(x, y)).unwrap_or(false) {
+                return Hot::Scrollbar;
+            }
             for (i, hot) in [(0u8, Hot::B0), (1, Hot::B1), (2, Hot::Remove)] {
                 if font_btn(s, i).has(x, y) {
                     return hot;
@@ -752,10 +926,12 @@ fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
             if text_plus_box(s).has(x, y) {
                 return Hot::Plus;
             }
+            // The star on every row toggles its favorite mark; it wins over
+            // the row pick underneath.
             for k in 0..FONT_ROWS {
                 let i = panel.f_scroll + k;
-                if matches!(panel.font_rows.get(i), Some(FontRow::Custom(_))) && font_remove_box(s, panel.lw, k).has(x, y) {
-                    return Hot::RemoveRow(i);
+                if panel.font_rows.get(i).is_some() && font_star_box(s, panel.lw, k).has(x, y) {
+                    return Hot::Fav(i);
                 }
             }
             if lx >= 12.0 && lx <= panel.lw - 12.0 && ly >= FONT_LIST_Y && ly < FONT_LIST_Y + FONT_ROW_H * FONT_ROWS as f32 {
@@ -767,7 +943,7 @@ fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
             Hot::None
         }
         Kind::Fps => {
-            if bx(s, 16.0, 234.0, 110.0, 32.0).has(x, y) {
+            if bx(s, 16.0, FPS_RESET_Y, 110.0, PANEL_BTN_H).has(x, y) {
                 return Hot::B0;
             }
             if fps_minus_box(s).has(x, y) {
@@ -787,13 +963,13 @@ fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
             Hot::None
         }
         Kind::App => {
-            for (b, hot) in [(row_btn(s, panel.lw, 238.0, 0), Hot::B0), (row_btn(s, panel.lw, 238.0, 1), Hot::B1), (row_btn(s, panel.lw, 238.0, 2), Hot::B2)] {
+            for (b, hot) in [(row_btn(s, panel.lw, APP_BTN_Y, 0), Hot::B0), (row_btn(s, panel.lw, APP_BTN_Y, 1), Hot::B1), (row_btn(s, panel.lw, APP_BTN_Y, 2), Hot::B2)] {
                 if b.has(x, y) {
                     return hot;
                 }
             }
             // The "Performance stats" row (index 5) toggles the overlay.
-            if lx >= 14.0 && lx <= panel.lw - 14.0 && ly >= 180.0 && ly <= 206.0 {
+            if lx >= 14.0 && lx <= panel.lw - 14.0 && ly >= 155.0 && ly <= 181.0 {
                 return Hot::Overlay;
             }
             Hot::None
@@ -1401,32 +1577,109 @@ fn cursor_cell_active(src: &CursorSource, cell: &CursorCell) -> bool {
 /// Re-read the active cursor, the saved library and the shown cloud previews
 /// into the panel's cached grid, filtered by the search text.
 fn refresh_cursor_view(panel: &mut Panel) {
+    panel.c_src = payload::cursor_source();
+    panel.c_default_px = payload::default_cursor_size();
     panel.cursor_png = cursor_active_png();
     panel.c_size = payload::cursor_size();
     let query = panel.search.clone();
-    let mut ranked: Vec<(i32, CursorCell, Vec<u8>)> = Vec::new();
+    // Favorites sort first (0), then every other tile, each group by search
+    // rank. A cloud favorite is saved to the library first, so it keeps its
+    // star and its top place after a restart.
+    let favorites = payload::cursor_favorites();
+    let library = payload::cursor_library();
+    panel.fav_cursors = favorites.clone();
+    panel.saved_cursors = library.len();
+    panel.saved_cursor_names = library.iter().map(|e| e.name.to_ascii_lowercase()).collect();
+    let saved_names = panel.saved_cursor_names.clone();
+    let mut ranked: Vec<(u8, i32, CursorCell, Vec<u8>)> = Vec::new();
     for (i, (name, png)) in payload::CURSOR_VARIANTS.iter().enumerate() {
         if let Some(rank) = search_rank(&query, name) {
-            ranked.push((rank, CursorCell::Variant(i), png.to_vec()));
+            let cell = CursorCell::Variant(i);
+            let fav = cursor_cell_favorite_id(&cell).map(|id| favorites.contains(&id)).unwrap_or(false);
+            ranked.push((if fav { 0 } else { 1 }, rank, cell, png.to_vec()));
         }
     }
-    for entry in payload::cursor_library() {
+    for entry in library {
         let Some(rank) = search_rank(&query, &entry.name) else { continue };
         let png = payload::library_cursor_bytes(&entry.slug).unwrap_or_default();
-        ranked.push((rank, CursorCell::Library(entry.slug), png));
+        let cell = CursorCell::Library(entry.slug);
+        let fav = cursor_cell_favorite_id(&cell).map(|id| favorites.contains(&id)).unwrap_or(false);
+        ranked.push((if fav { 0 } else { 1 }, rank, cell, png));
     }
     let shown = panel.cloud_cursors_shown.min(panel.cloud_cursors.len());
     for idx in 0..shown {
         let name = panel.cloud_cursors.get(idx).map(|c| c.name.as_str()).unwrap_or("");
         let Some(rank) = search_rank(&query, name) else { continue };
+        // A cloud cursor already saved in the library shows once, as its
+        // library tile, so a starred favorite never appears twice.
+        if saved_names.iter().any(|n| *n == name.to_ascii_lowercase()) {
+            continue;
+        }
         let png = panel.cloud_previews.get(&idx).cloned().unwrap_or_default();
-        ranked.push((rank, CursorCell::Cloud(idx), png));
+        ranked.push((1, rank, CursorCell::Cloud(idx), png));
     }
-    ranked.sort_by_key(|item| item.0);
-    panel.cells = ranked.into_iter().map(|(_, cell, png)| (cell, png)).collect();
+    ranked.sort_by_key(|item| (item.0, item.1));
+    panel.cells = ranked.into_iter().map(|(_, _, cell, png)| (cell, png)).collect();
     let max_scroll = cursor_rows(panel).saturating_sub(GRID_ROWS);
     panel.c_scroll = panel.c_scroll.min(max_scroll);
     cursor_search_more(panel);
+}
+
+/// Toggle the star on a cursor tile. Favorites move to the top of the grid and
+/// stay saved in miden.json across restarts. A cloud cursor is first saved to
+/// the library so its favorite survives a restart too.
+fn cursor_toggle_favorite(panel: &mut Panel, index: usize) {
+    let Some((cell, png)) = panel.cells.get(index).cloned() else { return };
+    let mut favorites = payload::cursor_favorites();
+    let id = match &cell {
+        CursorCell::Cloud(idx) => {
+            let Some(item) = panel.cloud_cursors.get(*idx).cloned() else { return };
+            // Saved earlier (starred before, or by hand): toggle that library
+            // favorite instead of saving a second copy.
+            if let Some(existing) = payload::cursor_library().into_iter().find(|e| e.name.eq_ignore_ascii_case(&item.name)) {
+                format!("l:{}", existing.slug)
+            } else {
+                if png.is_empty() {
+                    panel.last_toast = None;
+                    say(panel, "That preview is still downloading.", Tone::Neutral);
+                    return;
+                }
+                match payload::add_cloud_library_cursor(&item.name, &png) {
+                    Ok(slug) => format!("l:{slug}"),
+                    Err(e) => {
+                        panel.last_toast = None;
+                        say_parts(panel, &["Not saved: ", e], Tone::Bad);
+                        return;
+                    }
+                }
+            }
+        }
+        other => match cursor_cell_favorite_id(other) {
+            Some(id) => id,
+            None => return,
+        },
+    };
+    let name = tile_label(panel, &cell);
+    let was_fav = favorites.iter().any(|f| f == &id);
+    if was_fav {
+        favorites.retain(|f| f != &id);
+    } else if favorites.len() < 500 {
+        favorites.push(id);
+    }
+    match payload::set_cursor_favorites(&favorites) {
+        Ok(()) => {
+            refresh_cursor_view(panel);
+            // Favorites live at the top: show the top of the grid again.
+            panel.c_scroll = 0;
+            panel.last_toast = None;
+            let msg = if was_fav { format!("{name} · removed from favorites.") } else { format!("{name} · saved as favorite.") };
+            say(panel, &msg, Tone::Good);
+        }
+        Err(e) => {
+            panel.last_toast = None;
+            say_parts(panel, &["Not saved: ", e], Tone::Bad);
+        }
+    }
 }
 
 /// Keep pulling cloud cursor pages while the search text still has matches in
@@ -1507,7 +1760,7 @@ fn cursor_pick(panel: &mut Panel, index: usize) {
             cursor_commit(panel, &name, || payload::select_cursor_variant(i));
         }
         CursorCell::Library(slug) => {
-            let name = payload::pretty_name(&slug);
+            let name = payload::cursor_name(&slug);
             cursor_commit(panel, &name, || payload::select_cursor_library(&slug));
         }
         CursorCell::Cloud(idx) => {
@@ -1539,7 +1792,7 @@ fn cursor_pick(panel: &mut Panel, index: usize) {
 fn cursor_remove(panel: &mut Panel) {
     match payload::cursor_source() {
         CursorSource::Library(slug) => {
-            let name = payload::pretty_name(&slug);
+            let name = payload::cursor_name(&slug);
             if payload::library_cursor_is_cloud(&slug) {
                 // Cloud cursors only hide for this session: the PNG stays saved
                 // and is back in the grid after Miden restarts.
@@ -1571,6 +1824,13 @@ fn cursor_remove(panel: &mut Panel) {
             let backup = exe_backup();
             let result: Result<(), String> = (|| {
                 payload::remove_library_cursor(&slug).map_err(|e| e.to_string())?;
+                // A removed library cursor is no longer a favorite either.
+                let id = format!("l:{slug}");
+                let favs = payload::cursor_favorites();
+                if favs.iter().any(|f| f == &id) {
+                    let kept: Vec<String> = favs.into_iter().filter(|f| f != &id).collect();
+                    let _ = payload::set_cursor_favorites(&kept);
+                }
                 apply_payload_to(&backup).map(|_| ()).map_err(|e| e)
             })();
             match result {
@@ -1598,78 +1858,6 @@ fn cursor_remove(panel: &mut Panel) {
         _ => {
             panel.last_toast = None;
             say(panel, "Bundled cursors cannot be removed · pick a saved or cloud cursor first.", Tone::Neutral);
-        }
-    }
-}
-
-/// Remove one saved library cursor from its grid tile (the small "×"). If it
-/// was the active cursor, Miden Aura comes back; the change is rolled back
-/// when Roblox does not take it.
-fn cursor_remove_at(panel: &mut Panel, index: usize) {
-    let Some((CursorCell::Library(slug), raw)) = panel.cells.get(index).cloned() else { return };
-    let name = payload::pretty_name(&slug);
-    let was_active = matches!(payload::cursor_source(), CursorSource::Library(s) if s == slug);
-    if payload::library_cursor_is_cloud(&slug) {
-        // Cloud cursors only hide for this session: the PNG stays saved and
-        // comes back after Miden restarts.
-        if was_active {
-            let snap = payload::cursor_snapshot();
-            let backup = exe_backup();
-            let result: Result<(), String> = (|| {
-                payload::select_cursor_aura().map_err(|e| e.to_string())?;
-                apply_payload_to(&backup).map(|_| ()).map_err(|e| e)
-            })();
-            match result {
-                Ok(()) => {
-                    payload::hide_cursor_this_session(&slug);
-                    refresh_cursor_view(panel);
-                    panel.last_toast = Some(Toast::temp(&format!("Removed {name} for now · returns on restart."), Tone::Good));
-                    say(panel, &format!("Removed {name} for now · Miden Aura applied · it returns when Miden restarts."), Tone::Good);
-                }
-                Err(e) => {
-                    let _ = payload::restore_cursor_snapshot(&snap);
-                    let _ = apply_payload_to(&backup);
-                    refresh_cursor_view(panel);
-                    panel.last_toast = None;
-                    say_parts(panel, &["Not removed: ", &e], Tone::Bad);
-                }
-            }
-        } else {
-            payload::hide_cursor_this_session(&slug);
-            refresh_cursor_view(panel);
-            panel.last_toast = Some(Toast::temp(&format!("Removed {name} for now · returns on restart."), Tone::Good));
-            say(panel, &format!("Removed {name} for now · it returns when Miden restarts."), Tone::Good);
-        }
-        return;
-    }
-    let snap = payload::cursor_snapshot();
-    let backup = exe_backup();
-    let result: Result<(), String> = (|| {
-        let active = payload::remove_library_cursor(&slug).map_err(|e| e.to_string())?;
-        if active {
-            apply_payload_to(&backup)?;
-        }
-        Ok(())
-    })();
-    match result {
-        Ok(()) => {
-            refresh_cursor_view(panel);
-            panel.last_toast = Some(Toast::temp(&format!("Removed {name}."), Tone::Good));
-            let msg = if was_active { format!("Removed {name} · Miden Aura applied.") } else { format!("Removed {name}.") };
-            say(panel, &msg, Tone::Good);
-        }
-        Err(e) => {
-            let _ = payload::restore_cursor_snapshot(&snap);
-            if !raw.is_empty() {
-                let _ = payload::add_library_cursor(&name, &raw);
-                if was_active {
-                    let _ = payload::select_cursor_library(&slug);
-                }
-                let _ = apply_payload_to(&backup);
-            }
-            refresh_cursor_view(panel);
-            panel.last_toast = None;
-            say_parts(panel, &["Not removed: ", &e], Tone::Bad);
         }
     }
 }
@@ -1747,7 +1935,7 @@ fn cursor_import(panel: &mut Panel) {
     let hint = Path::new(&path).file_stem().and_then(|s| s.to_str()).unwrap_or("Imported").to_string();
     match payload::add_library_cursor(&hint, &data) {
         Ok(slug) => {
-            let name = payload::pretty_name(&slug);
+            let name = payload::cursor_name(&slug);
             cursor_commit(panel, &name, || payload::select_cursor_library(&slug));
             if panel.tone == Tone::Good {
                 say(panel, &format!("{name} · imported, fitted and applied."), Tone::Good);
@@ -2084,18 +2272,29 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
 /// cloud fonts shown so far, each with its own preview face, filtered by the
 /// search text.
 fn rebuild_font_rows(panel: &mut Panel) {
+    cache_font_state(panel);
     panel.font_rows.clear();
     panel.previews.clear();
     let query = panel.search.clone();
     let install = discover::find_latest();
     let backup = ops::exe_backup_dir();
-    let mut ranked: Vec<(i32, FontRow, Option<&'static PrivateFont>)> = Vec::new();
+    // Favorites sort first (0), then every other row, each group by search
+    // rank. Cloud favorites are saved as custom fonts, so the star and the top
+    // place survive a restart.
+    let favorites = payload::font_favorites();
+    panel.fav_fonts = favorites.clone();
+    let fav = |name: &str| favorites.iter().any(|f| f.eq_ignore_ascii_case(name));
+    let mut ranked: Vec<((u8, i32), FontRow, Option<&'static PrivateFont>)> = Vec::new();
     for (i, choice) in payload::FONTS.iter().enumerate() {
         let Some(rank) = search_rank(&query, choice.name) else { continue };
         let face = preview_font(format!("b:{}", choice.name), || payload::font_preview_bytes(choice.name, install.as_ref(), backup.as_deref()));
-        ranked.push((rank, FontRow::Builtin(i), face));
+        ranked.push(((if fav(choice.name) { 0 } else { 1 }, rank), FontRow::Builtin(i), face));
     }
-    for font in payload::custom_fonts() {
+    let customs = payload::custom_fonts();
+    panel.saved_fonts = customs.len();
+    panel.saved_font_names = customs.iter().map(|f| f.name.to_ascii_lowercase()).collect();
+    let saved_names = panel.saved_font_names.clone();
+    for font in customs {
         let Some(rank) = search_rank(&query, &font.name) else { continue };
         let bytes = fs::read(&font.path).ok();
         let key = match &bytes {
@@ -2103,16 +2302,21 @@ fn rebuild_font_rows(panel: &mut Panel) {
             None => format!("c:{}", font.name),
         };
         let face = preview_font(key, || bytes);
-        ranked.push((rank, FontRow::Custom(font.name.clone()), face));
+        ranked.push(((if fav(&font.name) { 0 } else { 1 }, rank), FontRow::Custom(font.name.clone()), face));
     }
     let shown = panel.cloud_fonts_shown.min(panel.cloud_fonts.len());
     for idx in 0..shown {
         let name = panel.cloud_fonts.get(idx).map(|c| c.name.as_str()).unwrap_or("");
         let Some(rank) = search_rank(&query, name) else { continue };
+        // A cloud font already saved as a custom font shows once, as its
+        // custom row, so a starred favorite never appears twice.
+        if saved_names.iter().any(|n| *n == name.to_ascii_lowercase()) {
+            continue;
+        }
         let bytes = panel.cloud_font_bytes.get(&idx).cloned();
         let key = format!("y:{name}");
         let face = preview_font(key, || bytes);
-        ranked.push((rank, FontRow::Cloud(idx), face));
+        ranked.push(((if fav(name) { 0 } else { 1 }, rank), FontRow::Cloud(idx), face));
     }
     ranked.sort_by_key(|item| item.0);
     for (_, row, face) in ranked {
@@ -2122,6 +2326,60 @@ fn rebuild_font_rows(panel: &mut Panel) {
     let max_scroll = font_rows_count(panel).saturating_sub(FONT_ROWS);
     panel.f_scroll = panel.f_scroll.min(max_scroll);
     fonts_search_more(panel);
+}
+
+/// Toggle the star on a font row. Favorites move to the top of the list and
+/// stay saved in miden.json across restarts. A cloud font is first saved as a
+/// custom font so its favorite survives a restart too.
+fn fonts_toggle_favorite(panel: &mut Panel, row: usize) {
+    let Some(kind) = panel.font_rows.get(row).cloned() else { return };
+    let name = match &kind {
+        FontRow::Builtin(i) => payload::FONTS.get(*i).map(|c| c.name.to_string()).unwrap_or_default(),
+        FontRow::Custom(name) => name.clone(),
+        FontRow::Cloud(idx) => {
+            let Some(item) = panel.cloud_fonts.get(*idx).cloned() else { return };
+            // Saved earlier (starred before, or by hand): toggle that saved
+            // font's favorite instead of saving a second copy.
+            if let Some(existing) = payload::custom_fonts().into_iter().find(|f| f.name.eq_ignore_ascii_case(&item.name)) {
+                existing.name
+            } else {
+                let Some(bytes) = panel.cloud_font_bytes.get(idx).cloned() else {
+                    panel.last_toast = None;
+                    say(panel, "That cloud font is still downloading.", Tone::Neutral);
+                    return;
+                };
+                match payload::add_cloud_custom_font(&bytes, &item.name) {
+                    Ok(saved) => saved,
+                    Err(e) => {
+                        panel.last_toast = None;
+                        say_parts(panel, &["Not saved: ", e], Tone::Bad);
+                        return;
+                    }
+                }
+            }
+        }
+    };
+    let mut favorites = payload::font_favorites();
+    let was_fav = favorites.iter().any(|f| f.eq_ignore_ascii_case(&name));
+    if was_fav {
+        favorites.retain(|f| !f.eq_ignore_ascii_case(&name));
+    } else if favorites.len() < 500 {
+        favorites.push(name.clone());
+    }
+    match payload::set_font_favorites(&favorites) {
+        Ok(()) => {
+            rebuild_font_rows(panel);
+            // Favorites live at the top: show the top of the list again.
+            panel.f_scroll = 0;
+            panel.last_toast = None;
+            let msg = if was_fav { format!("{name} · removed from favorites.") } else { format!("{name} · saved as favorite.") };
+            say(panel, &msg, Tone::Good);
+        }
+        Err(e) => {
+            panel.last_toast = None;
+            say_parts(panel, &["Not saved: ", e], Tone::Bad);
+        }
+    }
 }
 
 /// Keep pulling cloud font pages while the search text still has matches in
@@ -2197,8 +2455,13 @@ fn font_row_name(panel: &Panel, row: usize) -> String {
     }
 }
 
-fn fonts_can_remove() -> bool {
-    matches!(payload::font_source(&payload::app_font()), Some(FontSource::Custom(_)))
+/// Refresh the paint-only font state: active font, saved text size and
+/// whether the active font can be removed.
+fn cache_font_state(panel: &mut Panel) {
+    let font = payload::app_font();
+    panel.can_remove_font = matches!(payload::font_source(&font), Some(FontSource::Custom(_)));
+    panel.cur_font = font;
+    panel.saved_text_size = payload::app_text_size();
 }
 
 /// Set the Roblox UI font, apply and lock it; rolls back when Roblox does
@@ -2343,6 +2606,12 @@ fn fonts_remove_at(panel: &mut Panel, row: usize) {
     let backup = exe_backup();
     match payload::remove_custom_font(&name) {
         Ok(_) => {
+            // A removed font is no longer a favorite either.
+            let favs = payload::font_favorites();
+            if favs.iter().any(|f| f.eq_ignore_ascii_case(&name)) {
+                let kept: Vec<String> = favs.into_iter().filter(|f| !f.eq_ignore_ascii_case(&name)).collect();
+                let _ = payload::set_font_favorites(&kept);
+            }
             if was_active {
                 match apply_payload_to(&backup) {
                     Ok(_) => {
@@ -2451,6 +2720,7 @@ fn fonts_reset(panel: &mut Panel) {
             say_parts(panel, &["Not reset: ", &e], Tone::Bad);
         }
     }
+    cache_font_state(panel);
     invalidate(panel.hwnd);
 }
 
@@ -2505,6 +2775,7 @@ fn text_size_apply(panel: &mut Panel, reset: bool) {
         say_parts(panel, &["Not saved: ", e], Tone::Bad);
         return;
     }
+    panel.saved_text_size = v;
     let name = payload::text_size_name(v);
     match textsize::apply() {
         fps::Outcome::Applied | fps::Outcome::Already => {
@@ -2884,7 +3155,7 @@ fn activate(panel: &mut Panel, hot: Hot, x_phys: f32) {
                 }
             }
             Hot::Tile(i) => cursor_pick(panel, i),
-            Hot::RemoveRow(i) => cursor_remove_at(panel, i),
+            Hot::Fav(i) => cursor_toggle_favorite(panel, i),
             _ => {}
         },
         Kind::Fonts => match hot {
@@ -2897,7 +3168,7 @@ fn activate(panel: &mut Panel, hot: Hot, x_phys: f32) {
                 }
             }
             Hot::Row(i) => fonts_select(panel, i),
-            Hot::RemoveRow(i) => fonts_remove_at(panel, i),
+            Hot::Fav(i) => fonts_toggle_favorite(panel, i),
             _ => {}
         },
         Kind::Fps => match hot {
@@ -3007,51 +3278,80 @@ fn draw_field(p: &Painter, b: B) {
     p.stroke_round(b.x + 0.5, b.y + 0.5, (b.w - 1.0).max(0.0), (b.h - 1.0).max(0.0), (b.h - 1.0) / 2.0, C_LINE, 1.0);
 }
 
-/// Slim scrollbar on the right edge of a scrollable list or grid.
-fn draw_scrollbar(p: &Painter, x: f32, top: f32, h: f32, visible: usize, total: usize, scroll: usize) {
+/// Draggable scrollbar on the right edge of the Settings, Cursors and Fonts
+/// lists: a slim track with a thumb that can be held and moved up or down.
+fn draw_scrollbar(p: &Painter, panel: &Panel) {
+    let Some((top, h, visible, total)) = scroll_info(panel) else { return };
     if total <= visible || total == 0 {
         return;
     }
     let s = p.scale;
-    p.fill_round(x * s, top * s, 2.5 * s, h * s, 1.25 * s, 0xFF1A1A1A);
-    let thumb_h = (h * visible as f32 / total as f32).max(20.0);
-    let max_scroll = total.saturating_sub(visible) as f32;
-    let t = if max_scroll > 0.0 { (scroll as f32 / max_scroll).clamp(0.0, 1.0) } else { 0.0 };
-    let y = top + (h - thumb_h) * t;
-    p.fill_round(x * s, y * s, 2.5 * s, thumb_h * s, 1.25 * s, 0xFF3E3E3E);
+    let lw = panel.lw;
+    let dragging = panel.sb_drag != 0;
+    let hover = panel.hot == Hot::Scrollbar;
+    let (thumb_h, y) = scrollbar_thumb(top, h, visible, total, list_scroll(panel));
+    let tx = lw - 10.0;
+    p.fill_round(tx * s, top * s, 3.0 * s, h * s, 1.5 * s, 0xFF1C1C1C);
+    let w = if dragging || hover { 4.0 } else { 3.0 };
+    let color = if dragging { 0xFFB5B5B5 } else if hover { 0xFF8A8A8A } else { 0xFF474747 };
+    p.fill_round((tx - (w - 3.0) / 2.0) * s, y * s, w * s, thumb_h * s, w * s / 2.0, color);
 }
 
-/// Shared panel header: title, subtitle, right-hand info and the close button.
-fn draw_header(p: &Painter, panel: &Panel, title: &str, subtitle: &str, info: &str, info_color: u32) {
+/// Five-point star for the favorite button: filled gold when saved, outline
+/// otherwise; hover brightens it.
+fn draw_star(p: &Painter, cx: f32, cy: f32, r: f32, filled: bool, color: u32) {
+    let s = p.scale;
+    let inner = r * 0.46;
+    let mut pts: Vec<(f32, f32)> = Vec::with_capacity(10);
+    for i in 0..10 {
+        let angle = -std::f64::consts::FRAC_PI_2 + i as f64 * std::f64::consts::PI / 5.0;
+        let rr = if i % 2 == 0 { r } else { inner };
+        pts.push((cx + (angle.cos() as f32) * rr * s, cy + (angle.sin() as f32) * rr * s));
+    }
+    if filled {
+        p.fill_poly(&pts, color);
+    } else {
+        for i in 0..10 {
+            let a = pts[i];
+            let b = pts[(i + 1) % 10];
+            p.line(a.0, a.1, b.0, b.1, color, 1.0 * s + 0.08);
+        }
+    }
+}
+
+/// Shared compact panel header: one title row with the right-hand info and
+/// the close button. `info_right` is the right edge of the info text (logical
+/// px): the panel edge, or the search box edge on Cursors and Fonts.
+fn draw_header(p: &Painter, panel: &Panel, title: &str, info: &str, info_color: u32, info_right: f32) {
     let s = p.scale;
     let lw = panel.lw;
-    p.text(title, Weight::Light, 17.0, C_TEXT, 18.0 * s, 8.0 * s, 260.0 * s, 24.0 * s, Align::Left);
-    let subtitle = fit_text(p, subtitle, Weight::Regular, 9.5, 262.0);
-    p.text(&subtitle, Weight::Regular, 9.5, C_FAINT, 18.0 * s, 32.0 * s, 270.0 * s, 13.0 * s, Align::Left);
-    let info = fit_text(p, info, Weight::Regular, 9.5, 150.0);
-    p.text(&info, Weight::Regular, 9.5, info_color, (lw - 262.0) * s, 32.0 * s, 244.0 * s, 13.0 * s, Align::Right);
+    p.text(title, Weight::Light, 17.0, C_TEXT, 16.0 * s, 5.0 * s, 200.0 * s, 22.0 * s, Align::Left);
+    let info_x = 84.0;
+    let info_w = (info_right - info_x).max(0.0);
+    let info = if info_w > 20.0 { fit_text(p, info, Weight::Regular, 9.5, info_w - 4.0) } else { String::new() };
+    p.text(&info, Weight::Regular, 9.5, info_color, info_x * s, 6.0 * s, info_w * s, 20.0 * s, Align::Right);
     let cb = close_box(s, lw);
     let c_hot = panel.hot == Hot::Close;
     let ccx = cb.x + cb.w / 2.0;
     let ccy = cb.y + cb.h / 2.0;
     if c_hot {
-        p.circle(ccx, ccy, 13.0 * s, 0xFF161616);
+        p.circle(ccx, ccy, 12.0 * s, 0xFF161616);
     }
     let ccol = if c_hot { 0xFFF2F2F2 } else { 0xFF8A8A8A };
-    let d = 4.0 * s;
+    let d = 3.8 * s;
     p.line(ccx - d, ccy - d, ccx + d, ccy + d, ccol, 1.3 * s + 0.1);
     p.line(ccx - d, ccy + d, ccx + d, ccy - d, ccol, 1.3 * s + 0.1);
 }
 
-fn draw_status(p: &Painter, panel: &Panel, y: f32, hint: &str) {
+/// Status line under the buttons. Nothing is drawn while there is no message:
+/// there are no hint lines.
+fn draw_status(p: &Painter, panel: &Panel, y: f32) {
+    if panel.status.is_empty() {
+        return;
+    }
     let s = p.scale;
     let x = 18.0;
     let w = panel.lw - 36.0;
-    if panel.status.is_empty() {
-        let hint = fit_text(p, hint, Weight::Regular, 9.5, w);
-        p.text(&hint, Weight::Regular, 9.5, C_HINT, x * s, y * s, w * s, 12.5 * s, Align::Left);
-        return;
-    }
     let color = tone_color(panel.tone);
     let lines = wrap_two(&panel.status, (w / 4.9) as usize);
     for (i, line) in lines.iter().take(2).enumerate() {
@@ -3072,7 +3372,7 @@ fn draw_settings(p: &Painter, panel: &Panel) {
     };
     let info = format!("{} · {} on · {}", flag_label(panel.flags.len()), flags_on(&panel.flags), profile);
     let info_color = if dirty { 0xFFA8A8A8 } else { C_FAINT };
-    draw_header(p, panel, "ClientSettings", "Click True/False to toggle · click a row to edit", &info, info_color);
+    draw_header(p, panel, "ClientSettings", &info, info_color, lw - 44.0);
 
     // Table frame and column headers.
     p.stroke_round(TABLE_X * s, TABLE_Y * s, TABLE_W * s, TABLE_H * s, 8.0 * s, C_LINE, 1.0);
@@ -3118,22 +3418,28 @@ fn draw_settings(p: &Painter, panel: &Panel) {
         p.text(&value, Weight::Regular, 10.5, value_color(&panel.flags[i].value, selected), VALUE_X * s, y, VALUE_MAX_W * s, ROW_H * s, Align::Left);
     }
 
-    draw_scrollbar(p, 412.0, row_top + 4.0, 238.0, VISIBLE_ROWS, panel.flags.len(), panel.scroll);
+    draw_scrollbar(p, panel);
 
-    draw_button(p, panel, Hot::B0, row_btn(s, lw, 338.0, 0), "Import", false);
-    draw_button(p, panel, Hot::B1, row_btn(s, lw, 338.0, 1), "Export", false);
-    draw_button(p, panel, Hot::B2, row_btn(s, lw, 338.0, 2), "Reset", false);
-    draw_status(p, panel, 382.0, "True/False: click the value to toggle · click the name to edit · saves itself · Esc closes");
+    draw_button(p, panel, Hot::B0, row_btn(s, lw, SETTINGS_BTN_Y, 0), "Import", false);
+    draw_button(p, panel, Hot::B1, row_btn(s, lw, SETTINGS_BTN_Y, 1), "Export", false);
+    draw_button(p, panel, Hot::B2, row_btn(s, lw, SETTINGS_BTN_Y, 2), "Reset", false);
+    draw_status(p, panel, SETTINGS_STATUS_Y);
 }
 
 fn draw_cursors(p: &Painter, panel: &Panel) {
     let s = p.scale;
     let lw = panel.lw;
-    let src = payload::cursor_source();
+    let src = &panel.c_src;
     let name = src.label();
-    let saved = payload::cursor_library().len();
-    let mut info = match &src {
-        CursorSource::Aura | CursorSource::Variant(_) => format!("{}/{} bundled", payload::cursor_variant_index() + 1, payload::CURSOR_VARIANTS.len()),
+    let saved = panel.saved_cursors;
+    let mut info = match src {
+        CursorSource::Aura | CursorSource::Variant(_) => {
+            let index = match src {
+                CursorSource::Variant(i) => *i,
+                _ => 0,
+            };
+            format!("{}/{} bundled", index + 1, payload::CURSOR_VARIANTS.len())
+        }
         _ => "your cursor".to_string(),
     };
     if saved > 0 {
@@ -3142,33 +3448,31 @@ fn draw_cursors(p: &Painter, panel: &Panel) {
     if !panel.search.trim().is_empty() {
         let cloud_total = panel.cloud_cursors.len();
         let known_cloud = if panel.cloud_cursors_state == CloudState::Ready { cloud_total } else { panel.cloud_cursors_shown.min(cloud_total) };
-        let total = payload::CURSOR_VARIANTS.len() + saved + known_cloud;
+        // Cloud cursors already saved in the library show once, as library
+        // tiles, so they are not counted twice in the total.
+        let duplicates = panel.cloud_cursors.iter().take(known_cloud).filter(|c| panel.saved_cursor_names.iter().any(|n| *n == c.name.to_ascii_lowercase())).count();
+        let total = payload::CURSOR_VARIANTS.len() + saved + known_cloud.saturating_sub(duplicates);
         info = format!("{} of {total} match", panel.cells.len());
     }
-    draw_header(p, panel, "Cursors", "Click to apply · search all cursors", &info, C_FAINT);
+    draw_header(p, panel, "Cursors", &info, C_FAINT, SEARCH_X - 8.0);
     draw_field(p, bx(s, SEARCH_X, SEARCH_Y, SEARCH_W, SEARCH_H));
 
     // Active cursor preview.
-    p.fill_round(16.0 * s, 52.0 * s, 78.0 * s, 78.0 * s, 12.0 * s, 0xFF0B0B0B);
-    p.stroke_round(16.0 * s, 52.0 * s, 78.0 * s, 78.0 * s, 12.0 * s, 0xFF1F1F1F, 1.0);
-    draw_fit_png(p, &panel.cursor_png, 21.0, 57.0, 68.0, 68.0);
+    p.fill_round(16.0 * s, CURSOR_PREVIEW_Y * s, CURSOR_PREVIEW * s, CURSOR_PREVIEW * s, 11.0 * s, 0xFF0B0B0B);
+    p.stroke_round(16.0 * s, CURSOR_PREVIEW_Y * s, CURSOR_PREVIEW * s, CURSOR_PREVIEW * s, 11.0 * s, 0xFF1F1F1F, 1.0);
+    draw_fit_png(p, &panel.cursor_png, 20.0, 40.0, 54.0, 54.0);
 
-    // Name, source line and the Remove button for saved cursors.
-    p.text("IN USE", Weight::Light, 8.0, C_HINT, CURSOR_INFO_X * s, 53.0 * s, 90.0 * s, 11.0 * s, Align::Left);
-    let shown_name = fit_text(p, &name, Weight::SemiLight, 17.0, 228.0);
-    p.text(&shown_name, Weight::SemiLight, 17.0, C_TEXT, CURSOR_INFO_X * s, 62.0 * s, 230.0 * s, 22.0 * s, Align::Left);
+    // Name and the Remove button for saved cursors.
+    p.text("IN USE", Weight::Light, 8.0, C_HINT, CURSOR_INFO_X * s, 37.0 * s, 90.0 * s, 10.0 * s, Align::Left);
+    let shown_name = fit_text(p, &name, Weight::SemiLight, 16.5, 236.0);
+    p.text(&shown_name, Weight::SemiLight, 16.5, C_TEXT, CURSOR_INFO_X * s, 46.0 * s, 236.0 * s, 21.0 * s, Align::Left);
     let can_remove = !matches!(src, CursorSource::Aura | CursorSource::Variant(_));
     draw_button_enabled(p, panel, Hot::Remove, cursor_remove_box(s), "Remove", false, can_remove);
-    p.text("One PNG for the arrow, drag, far and I-beam slots", Weight::Regular, 9.0, C_FAINT, CURSOR_INFO_X * s, 83.0 * s, 330.0 * s, 12.0 * s, Align::Left);
 
-    // Cursor size: caption, value, [- ] slider [+] strip.
-    let default_px = payload::default_cursor_size();
-    p.text("CURSOR SIZE", Weight::Light, 8.0, C_HINT, CURSOR_INFO_X * s, 98.0 * s, 84.0 * s, 11.0 * s, Align::Left);
-    let size_text = if panel.c_size == default_px {
-        format!("{} px · Miden Aura size", panel.c_size)
-    } else {
-        format!("{} px", panel.c_size)
-    };
+    // Cursor size: caption, value, [-] slider [+] strip.
+    let default_px = panel.c_default_px;
+    p.text("SIZE", Weight::Light, 8.0, C_HINT, CURSOR_INFO_X * s, 74.0 * s, 60.0 * s, 11.0 * s, Align::Left);
+    let size_text = format!("{} px", panel.c_size);
     let size_color = if panel.dragging || panel.c_dragging {
         0xFFF2F2F2
     } else if panel.c_size == default_px {
@@ -3176,7 +3480,7 @@ fn draw_cursors(p: &Painter, panel: &Panel) {
     } else {
         C_TEXT
     };
-    p.text(&size_text, Weight::Regular, 9.5, size_color, 200.0 * s, 96.0 * s, 224.0 * s, 13.0 * s, Align::Right);
+    p.text(&size_text, Weight::Regular, 9.5, size_color, 200.0 * s, 73.0 * s, 224.0 * s, 13.0 * s, Align::Right);
     draw_step(p, panel, Hot::Minus, cursor_minus_box(s), false, panel.c_size > payload::CURSOR_SIZE_MIN);
     draw_step(p, panel, Hot::Plus, cursor_plus_box(s), true, panel.c_size < payload::CURSOR_SIZE_MAX);
     let t = cursor_ratio(panel.c_size);
@@ -3190,19 +3494,19 @@ fn draw_cursors(p: &Painter, panel: &Panel) {
     p.circle(kx, ky, 7.6 * s, 0xFF000000);
     p.circle(kx, ky, if hot_slider { 6.4 * s } else { 5.4 * s }, if hot_slider { 0xFFFFFFFF } else { 0xFFF2F2F2 });
 
-    p.line(16.0 * s, 142.0 * s, (lw - 16.0) * s, 142.0 * s, 0xFF1D1D1D, 1.0);
+    p.line(16.0 * s, 112.0 * s, (lw - 16.0) * s, 112.0 * s, 0xFF1D1D1D, 1.0);
 
     // Scrollable grid: bundled variants, saved library cursors, cloud cursors.
     if panel.cells.is_empty() && !panel.search.trim().is_empty() {
         let msg = fit_text(p, &format!("No cursors match \"{}\"", panel.search.trim()), Weight::Regular, 11.0, 380.0);
-        p.text(&msg, Weight::Regular, 11.0, C_SOFT, 16.0 * s, 200.0 * s, (lw - 32.0) * s, 18.0 * s, Align::Center);
-        p.text("Try another word or clear the search box", Weight::Regular, 9.5, C_HINT, 16.0 * s, 222.0 * s, (lw - 32.0) * s, 14.0 * s, Align::Center);
+        p.text(&msg, Weight::Regular, 11.0, C_SOFT, 16.0 * s, 170.0 * s, (lw - 32.0) * s, 18.0 * s, Align::Center);
     }
+    let favorites = &panel.fav_cursors;
     for k in 0..GRID_ROWS * TILE_COLS {
         let i = panel.c_scroll * TILE_COLS + k;
         let Some((cell, png)) = panel.cells.get(i) else { break };
         let b = tile_box(s, k);
-        let selected = cursor_cell_active(&src, cell);
+        let selected = cursor_cell_active(src, cell);
         let hover = panel.hot == Hot::Tile(i);
         let down = panel.down && panel.pressed == Hot::Tile(i);
         let (fill, line): (u32, u32) = if down {
@@ -3221,61 +3525,60 @@ fn draw_cursors(p: &Painter, panel: &Panel) {
         } else {
             p.draw_png(png, b.x + 5.0 * s, b.y + 5.0 * s, 32.0 * s, 32.0 * s);
         }
-        // Saved library cursors carry a small "×" that deletes just that one.
-        if matches!(cell, CursorCell::Library(_)) {
-            let rb = tile_remove_box(s, k);
-            let hot_x = panel.hot == Hot::RemoveRow(i);
-            let x_color = if hot_x { 0xFFFF9A9A } else { C_HINT };
-            p.text("×", Weight::Regular, 10.0, x_color, rb.x, rb.y - 1.0 * s, rb.w, rb.h, Align::Center);
-        }
+        // Every tile carries a small star: gold when the cursor is a
+        // favorite, outline otherwise. Favorites sit at the top of the grid.
+        let rb = tile_star_box(s, k);
+        let fav = cursor_cell_favorite_id(cell).map(|id| favorites.contains(&id)).unwrap_or(false);
+        let hot_fav = panel.hot == Hot::Fav(i);
+        let star_color = if fav { if hot_fav { 0xFFFFE08A } else { 0xFFF5C451 } } else if hot_fav { 0xFFF2F2F2 } else { 0xFF7C7C7C };
+        draw_star(p, rb.x + rb.w / 2.0, rb.y + rb.h / 2.0, 5.4, fav, star_color);
     }
-    draw_scrollbar(p, 427.5, GRID_Y + 2.0, GRID_H - 4.0, GRID_ROWS, cursor_rows(panel), panel.c_scroll);
+    draw_scrollbar(p, panel);
 
     draw_button(p, panel, Hot::B0, cursor_btn(s, 0), "Import", false);
     draw_button(p, panel, Hot::B1, cursor_btn(s, 1), "Export", false);
     draw_button(p, panel, Hot::B2, cursor_btn(s, 2), "Reset", false);
-    let cloud_hint = if panel.cursor_loading {
-        "Loading cloud cursors…"
+    if panel.status.is_empty() && panel.cursor_loading {
+        p.text("Loading cloud cursors…", Weight::Regular, 9.5, C_HINT, 18.0 * s, CURSOR_STATUS_Y * s, (lw - 36.0) * s, 13.0 * s, Align::Left);
     } else {
-        match panel.cloud_cursors_state {
-            CloudState::Idle | CloudState::Loading | CloudState::Failed => "Scroll down for cloud cursors · click a tile to apply · Esc closes",
-            _ => "Scroll down for more cloud cursors · cloud × returns after restart · Esc closes",
-        }
-    };
-    draw_status(p, panel, 326.0, cloud_hint);
+        draw_status(p, panel, CURSOR_STATUS_Y);
+    }
 }
 
 fn draw_fonts(p: &Painter, panel: &Panel) {
     let s = p.scale;
     let lw = panel.lw;
-    let current = payload::app_font();
+    let current = &panel.cur_font;
     let info = if panel.search.trim().is_empty() {
         format!("{} fonts", font_rows_count(panel))
     } else {
         let cloud_total = panel.cloud_fonts.len();
         let known_cloud = if panel.cloud_fonts_state == CloudState::Ready { cloud_total } else { panel.cloud_fonts_shown.min(cloud_total) };
-        let total = payload::FONTS.len() + payload::custom_fonts().len() + known_cloud;
+        // Cloud fonts already saved as custom fonts show once, as custom
+        // rows, so they are not counted twice in the total.
+        let duplicates = panel.cloud_fonts.iter().take(known_cloud).filter(|c| panel.saved_font_names.iter().any(|n| *n == c.name.to_ascii_lowercase())).count();
+        let total = payload::FONTS.len() + panel.saved_fonts + known_cloud.saturating_sub(duplicates);
         format!("{} of {total} match", font_rows_count(panel))
     };
-    draw_header(p, panel, "Fonts", "Click a row to apply · search all fonts", &info, C_FAINT);
+    draw_header(p, panel, "Fonts", &info, C_FAINT, SEARCH_X - 8.0);
     draw_field(p, bx(s, SEARCH_X, SEARCH_Y, SEARCH_W, SEARCH_H));
 
     if panel.font_rows.is_empty() && !panel.search.trim().is_empty() {
         let text = if panel.font_loading { "Searching cloud fonts…".to_string() } else { format!("No fonts match \"{}\"", panel.search.trim()) };
         let msg = fit_text(p, &text, Weight::Regular, 11.0, 380.0);
-        p.text(&msg, Weight::Regular, 11.0, C_SOFT, 12.0 * s, 130.0 * s, (lw - 24.0) * s, 18.0 * s, Align::Center);
-        if !panel.font_loading {
-            p.text("Try another word or clear the search box", Weight::Regular, 9.5, C_HINT, 12.0 * s, 152.0 * s, (lw - 24.0) * s, 14.0 * s, Align::Center);
-        }
+        p.text(&msg, Weight::Regular, 11.0, C_SOFT, 12.0 * s, 110.0 * s, (lw - 24.0) * s, 18.0 * s, Align::Center);
     }
+    let favorites = &panel.fav_fonts;
 
     for k in 0..FONT_ROWS {
         let i = panel.f_scroll + k;
-        let Some(row) = panel.font_rows.get(i) else { break };
+        if panel.font_rows.get(i).is_none() {
+            break;
+        }
         let y = FONT_LIST_Y + k as f32 * FONT_ROW_H;
-        let b = bx(s, 12.0, y, lw - 24.0, FONT_ROW_H - 2.0);
+        let b = bx(s, 12.0, y, lw - 28.0, FONT_ROW_H - 2.0);
         let name = font_row_name(panel, i);
-        let is_current = name == current;
+        let is_current = name.as_str() == current.as_str();
         let row_hot = panel.hot == Hot::Row(i);
         if is_current {
             p.fill_round(b.x, b.y, b.w, b.h, 7.0 * s, 0xFF121212);
@@ -3295,34 +3598,23 @@ fn draw_fonts(p: &Painter, panel: &Panel) {
                 p.text(&name, Weight::Regular, 11.0, color, 26.0 * s, y * s, 240.0 * s, row_h, Align::Left);
             }
         }
-        let tag = match row {
-            FontRow::Custom(_) => Some("saved"),
-            FontRow::Cloud(_) => Some("cloud"),
-            FontRow::Builtin(_) => None,
-        };
-        if let Some(tag) = tag {
-            p.text(tag, Weight::Regular, 7.5, C_HINT, (lw - 98.0) * s, y * s, 38.0 * s, row_h, Align::Right);
-        }
-        if is_current {
-            p.circle((lw - 47.0) * s, (y + (FONT_ROW_H - 2.0) / 2.0) * s, 2.4 * s, 0xFFF2F2F2);
-        }
-        // Saved custom fonts carry a small "×" that deletes just that one.
-        if matches!(row, FontRow::Custom(_)) {
-            let rb = font_remove_box(s, lw, k);
-            let x_color = if panel.hot == Hot::RemoveRow(i) { 0xFFFF9A9A } else { C_HINT };
-            p.text("×", Weight::Regular, 11.0, x_color, rb.x, rb.y, rb.w, rb.h, Align::Center);
-        }
+        // The star that replaced the old dot / × control: gold when the font
+        // is a favorite, outline otherwise. Favorites sit at the top.
+        let rb = font_star_box(s, lw, k);
+        let fav = favorites.iter().any(|f| f.eq_ignore_ascii_case(&name));
+        let hot_fav = panel.hot == Hot::Fav(i);
+        let star_color = if fav { if hot_fav { 0xFFFFE08A } else { 0xFFF5C451 } } else if hot_fav { 0xFFF2F2F2 } else { 0xFF7C7C7C };
+        draw_star(p, rb.x + rb.w / 2.0, rb.y + rb.h / 2.0, 5.6, fav, star_color);
     }
-    draw_scrollbar(p, 427.5, FONT_LIST_Y + 2.0, FONT_ROW_H * FONT_ROWS as f32 - 6.0, FONT_ROWS, font_rows_count(panel), panel.f_scroll);
+    draw_scrollbar(p, panel);
 
     // Text size: Roblox's own PreferredTextSize token; Small (1) is the default.
-    p.text("TEXT SIZE", Weight::Light, 8.0, C_HINT, 18.0 * s, 264.0 * s, 90.0 * s, 11.0 * s, Align::Left);
-    let saved_ts = payload::app_text_size();
+    p.text("TEXT SIZE", Weight::Light, 8.0, C_HINT, 18.0 * s, 220.0 * s, 90.0 * s, 11.0 * s, Align::Left);
+    let saved_ts = panel.saved_text_size;
     let ts_name = payload::text_size_name(panel.t_size);
     let ts_text = if saved_ts == payload::TEXT_SIZE_DEFAULT { format!("{ts_name} · default") } else { ts_name.to_string() };
     let ts_color = if panel.t_dragging { 0xFFF2F2F2 } else if saved_ts == payload::TEXT_SIZE_DEFAULT { C_SOFT } else { C_TEXT };
-    p.text(&ts_text, Weight::Regular, 9.5, ts_color, (lw - 242.0) * s, 262.0 * s, 226.0 * s, 13.0 * s, Align::Right);
-    p.line(16.0 * s, 302.5 * s, (lw - 16.0) * s, 302.5 * s, 0xFF1D1D1D, 1.0);
+    p.text(&ts_text, Weight::Regular, 9.5, ts_color, (lw - 242.0) * s, 219.0 * s, 226.0 * s, 13.0 * s, Align::Right);
     draw_step(p, panel, Hot::Minus, text_minus_box(s), false, panel.t_size > payload::TEXT_SIZE_MIN);
     draw_step(p, panel, Hot::Plus, text_plus_box(s), true, panel.t_size < payload::TEXT_SIZE_MAX);
     let tt = text_size_ratio(panel.t_size);
@@ -3338,35 +3630,37 @@ fn draw_fonts(p: &Painter, panel: &Panel) {
 
     draw_button(p, panel, Hot::B0, font_btn(s, 0), "Reset", false);
     draw_button(p, panel, Hot::B1, font_btn(s, 1), "Add font", false);
-    draw_button_enabled(p, panel, Hot::Remove, font_btn(s, 2), "Remove", false, fonts_can_remove());
-    let font_hint = if panel.font_loading { "Loading cloud fonts…" } else { "Scroll down for more cloud fonts · Add .ttf or .otf · cloud × returns after restart" };
-    draw_status(p, panel, 343.0, font_hint);
+    draw_button_enabled(p, panel, Hot::Remove, font_btn(s, 2), "Remove", false, panel.can_remove_font);
+    if panel.status.is_empty() && panel.font_loading {
+        p.text("Loading cloud fonts…", Weight::Regular, 9.5, C_HINT, 18.0 * s, FONT_STATUS_Y * s, (lw - 36.0) * s, 13.0 * s, Align::Left);
+    } else {
+        draw_status(p, panel, FONT_STATUS_Y);
+    }
 }
 
 fn draw_fps(p: &Painter, panel: &Panel) {
     let s = p.scale;
+    let lw = panel.lw;
     let typed = edit_text(panel.edit_a).trim().parse::<u16>().ok().filter(|v| (payload::FPS_MIN..=payload::FPS_MAX).contains(v));
     let (info, info_color) = match typed {
         Some(v) => (fps_state(v), C_FAINT),
         None => ("Enter 1–1004", C_HINT_BAD),
     };
-    draw_header(p, panel, "FPS cap", "Roblox Maximum Frame Rate", info, info_color);
+    draw_header(p, panel, "FPS cap", info, info_color, lw - 44.0);
 
-    // Big number and its caption.
+    // Big number and its unit.
     let number = panel.value.to_string();
-    p.text(&number, Weight::Light, 46.0, C_TEXT, 16.0 * s, 56.0 * s, 200.0 * s, 58.0 * s, Align::Left);
-    let nw = p.measure(&number, Weight::Light, 46.0) / s;
-    p.text("FPS", Weight::Regular, 10.5, C_FAINT, (18.0 + nw + 8.0) * s, 86.0 * s, 40.0 * s, 16.0 * s, Align::Left);
-    let caption = if panel.value == payload::FPS_DEFAULT { "No frame limit".to_string() } else { format!("Frame cap: {} FPS", panel.value) };
-    p.text(&caption, Weight::Regular, 10.0, C_SOFT, 18.0 * s, 114.0 * s, 250.0 * s, 14.0 * s, Align::Left);
+    p.text(&number, Weight::Light, 42.0, C_TEXT, 16.0 * s, 40.0 * s, 200.0 * s, 52.0 * s, Align::Left);
+    let nw = p.measure(&number, Weight::Light, 42.0) / s;
+    p.text("FPS", Weight::Regular, 10.5, C_FAINT, (18.0 + nw + 7.0) * s, 66.0 * s, 40.0 * s, 16.0 * s, Align::Left);
 
     // Typed value in a rounded pill field.
-    p.text("VALUE", Weight::Light, 8.0, C_HINT, FPS_BOX_X * s, 62.0 * s, FPS_BOX_W * s, 12.0 * s, Align::Left);
+    p.text("VALUE", Weight::Light, 8.0, C_HINT, FPS_BOX_X * s, 37.0 * s, FPS_BOX_W * s, 11.0 * s, Align::Left);
     draw_field(p, bx(s, FPS_BOX_X, FPS_BOX_Y, FPS_BOX_W, FPS_BOX_H));
 
     // Slider with - / + step buttons on both ends.
     let t = slider_ratio(panel.value);
-    let ty = 159.0;
+    let ty = 118.0;
     p.fill_round(SLIDER_X0 * s, ty * s, (SLIDER_X1 - SLIDER_X0) * s, 2.6 * s, 1.3 * s, C_LINE);
     if t > 0.0 {
         p.fill_round(SLIDER_X0 * s, ty * s, (SLIDER_X1 - SLIDER_X0) * t * s, 2.6 * s, 1.3 * s, 0xFFF2F2F2);
@@ -3399,39 +3693,34 @@ fn draw_fps(p: &Painter, panel: &Panel) {
         p.text(&label, Weight::Regular, 10.5, color, b.x, b.y, b.w, b.h, Align::Center);
     }
 
-    draw_button(p, panel, Hot::B0, bx(s, 16.0, 234.0, 110.0, 32.0), "Reset", false);
-    let hint = match fps::current_file_cap() {
-        Some(1004) => "Roblox file: 1004 (uncapped) · - / + steps 1 FPS, hold to repeat · Esc closes".to_string(),
-        Some(c) => format!("Roblox file: {c} · - / + steps 1 FPS, hold to repeat · Esc closes"),
-        None => "Roblox file not written yet · - / + steps 1 FPS, hold to repeat · Esc closes".to_string(),
-    };
-    draw_status(p, panel, 276.0, &hint);
+    draw_button(p, panel, Hot::B0, bx(s, 16.0, FPS_RESET_Y, 110.0, PANEL_BTN_H), "Reset", false);
+    draw_status(p, panel, FPS_STATUS_Y);
 }
 
 fn draw_app(p: &Painter, panel: &Panel) {
     let s = p.scale;
     let lw = panel.lw;
-    draw_header(p, panel, "Miden", "App settings · Export saves to Downloads", &format!("v{}", install::VERSION), C_FAINT);
+    draw_header(p, panel, "Miden", &format!("v{}", install::VERSION), C_FAINT, lw - 44.0);
 
     let overlay_value = if panel.sum_overlay { "On" } else { "Off" };
     let rows = [("ClientSettings", panel.sum_flags.as_str()), ("Cursors", panel.sum_cursor.as_str()), ("Font", panel.sum_font.as_str()), ("FPS cap", panel.sum_fps.as_str()), ("Text size", panel.sum_text.as_str()), ("Performance stats", overlay_value)];
     for (i, (label, value)) in rows.iter().enumerate() {
-        let y = 50.0 + i as f32 * 26.0;
+        let y = 36.0 + i as f32 * 24.0;
         let is_overlay = i == 5;
         if is_overlay && panel.hot == Hot::Overlay {
-            p.fill_round(12.0 * s, y * s, (lw - 24.0) * s, 26.0 * s, 7.0 * s, 0xFF101010);
+            p.fill_round(12.0 * s, y * s, (lw - 24.0) * s, 24.0 * s, 7.0 * s, 0xFF101010);
         }
-        p.text(label, Weight::Regular, 11.0, C_SOFT, 18.0 * s, y * s, 200.0 * s, 26.0 * s, Align::Left);
-        let value = fit_text(p, value, Weight::SemiLight, 11.5, 226.0);
+        p.text(label, Weight::Regular, 10.5, C_SOFT, 18.0 * s, y * s, 200.0 * s, 24.0 * s, Align::Left);
+        let value = fit_text(p, value, Weight::SemiLight, 11.0, 226.0);
         let value_color = if is_overlay { if panel.sum_overlay { C_GOOD } else { 0xFF8A8A8A } } else { 0xFFF0F0F0 };
-        p.text(&value, Weight::SemiLight, 11.5, value_color, (lw - 252.0) * s, y * s, 236.0 * s, 26.0 * s, Align::Right);
-        p.line(18.0 * s, (y + 26.0) * s, (lw - 18.0) * s, (y + 26.0) * s, 0xFF1B1B1B, 1.0);
+        p.text(&value, Weight::SemiLight, 11.0, value_color, (lw - 252.0) * s, y * s, 236.0 * s, 24.0 * s, Align::Right);
+        p.line(18.0 * s, (y + 24.0) * s, (lw - 18.0) * s, (y + 24.0) * s, 0xFF1B1B1B, 1.0);
     }
 
-    draw_button(p, panel, Hot::B0, row_btn(s, lw, 238.0, 0), "Export", true);
-    draw_button(p, panel, Hot::B1, row_btn(s, lw, 238.0, 1), "Import", false);
-    draw_button(p, panel, Hot::B2, row_btn(s, lw, 238.0, 2), "Reset", false);
-    draw_status(p, panel, 276.0, "Export writes Downloads\\Miden Settings.json · Import reads it back · Esc closes");
+    draw_button(p, panel, Hot::B0, row_btn(s, lw, APP_BTN_Y, 0), "Export", true);
+    draw_button(p, panel, Hot::B1, row_btn(s, lw, APP_BTN_Y, 1), "Import", false);
+    draw_button(p, panel, Hot::B2, row_btn(s, lw, APP_BTN_Y, 2), "Reset", false);
+    draw_status(p, panel, APP_STATUS_Y);
 }
 
 fn draw_panel(p: &Painter, panel: &Panel) {
@@ -3582,6 +3871,8 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
         repeat_hot: Hot::None,
         repeat_count: 0,
         dragging: false,
+        sb_drag: 0,
+        sb_grab: 0.0,
         tracking: false,
         edit_a: ptr::null_mut(),
         edit_b: ptr::null_mut(),
@@ -3604,6 +3895,17 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
         c_dragging: false,
         c_scroll: 0,
         cells: Vec::new(),
+        fav_cursors: Vec::new(),
+        fav_fonts: Vec::new(),
+        saved_cursors: 0,
+        saved_fonts: 0,
+        saved_cursor_names: Vec::new(),
+        saved_font_names: Vec::new(),
+        c_src: CursorSource::Aura,
+        c_default_px: payload::default_cursor_size(),
+        cur_font: String::new(),
+        saved_text_size: payload::TEXT_SIZE_MIN,
+        can_remove_font: false,
         cloud_rx: Arc::new(Mutex::new(Vec::new())),
         cloud_cursors: Vec::new(),
         cloud_cursors_state: CloudState::Idle,
@@ -3993,6 +4295,10 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         }
         WM_MOUSEMOVE => {
             let (x, y) = lparam_point(lparam);
+            if panel.sb_drag != 0 {
+                scrollbar_to(panel, y);
+                return 0;
+            }
             if panel.dragging && panel.kind == Kind::Fps {
                 fps_slider_to(panel, x);
                 return 0;
@@ -4028,6 +4334,10 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         WM_LBUTTONDOWN => {
             let (x, y) = lparam_point(lparam);
             let hot = hit(panel, x, y);
+            if hot == Hot::Scrollbar {
+                scrollbar_grab(panel, y);
+                return 0;
+            }
             if panel.kind == Kind::Fps && hot == Hot::Slider {
                 panel.dragging = true;
                 panel.fps_pending = false;
@@ -4075,6 +4385,12 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         }
         WM_LBUTTONUP => {
             let (x, y) = lparam_point(lparam);
+            if panel.sb_drag != 0 {
+                panel.sb_drag = 0;
+                ReleaseCapture();
+                invalidate(hwnd);
+                return 0;
+            }
             if panel.t_dragging {
                 panel.t_dragging = false;
                 ReleaseCapture();
@@ -4132,6 +4448,10 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         WM_CAPTURECHANGED => {
             // Capture lost mid-hold (Alt-Tab and the like): stop the repeat and
             // keep the value the user already reached.
+            if panel.sb_drag != 0 {
+                panel.sb_drag = 0;
+                invalidate(hwnd);
+            }
             if panel.repeat_hot != Hot::None {
                 let hot = panel.repeat_hot;
                 panel.repeat_hot = Hot::None;
@@ -4153,7 +4473,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         WM_NCHITTEST => {
             let mut pt = Point { x: (lparam & 0xFFFF) as i16 as i32, y: ((lparam >> 16) & 0xFFFF) as i16 as i32 };
             ScreenToClient(hwnd, &mut pt);
-            if (pt.y as f32) < 44.0 * panel.scale && pt.x < panel.pw - (46.0 * panel.scale) as i32 {
+            if (pt.y as f32) < HEADER_H_PANEL * panel.scale && pt.x < panel.pw - (38.0 * panel.scale) as i32 {
                 return HTCAPTION;
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)

@@ -89,13 +89,16 @@ fn is_rel_path(path: &str) -> bool {
         && path.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.'))
 }
 
-/// Longest catalog item name, in bytes. Cursor names carry the uploader's
-/// full display name from osuskinner ("Cursor by ..."), which can be long;
-/// the UI fits long labels with an ellipsis.
+/// Longest catalog item name, in bytes. Some uploader names on osuskinner
+/// can be long; the UI fits long labels with an ellipsis.
 const MAX_NAME: usize = 96;
 
+/// "Cursor by <uploader>" from older catalogs becomes just "<uploader>".
 fn clean_name(name: &str) -> Option<String> {
-    let name = name.trim();
+    let mut name = name.trim();
+    if name.as_bytes().get(..9).map(|b| b.eq_ignore_ascii_case(b"cursor by")).unwrap_or(false) {
+        name = name[9..].trim();
+    }
     if name.is_empty() || name.len() > MAX_NAME || !name.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
         return None;
     }
@@ -235,6 +238,16 @@ pub fn download_font_checked(item: &CloudItem) -> Downloaded {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cursor_names_drop_the_cursor_by_prefix() {
+        assert_eq!(clean_name("Cursor by Bakugou").as_deref(), Some("Bakugou"));
+        assert_eq!(clean_name("  cursor by  stu00608 ").as_deref(), Some("stu00608"));
+        assert_eq!(clean_name("Bakugou").as_deref(), Some("Bakugou"));
+        assert_eq!(clean_name("Cursor by "), None);
+        assert_eq!(clean_name(""), None);
+        assert_eq!(clean_name("Bad\nName"), None);
+    }
 
     #[test]
     fn parses_cursor_catalog_and_drops_bad_entries() {
@@ -383,6 +396,7 @@ mod tests {
         let mut seen = std::collections::BTreeSet::new();
         for c in &cursors {
             assert!(c.url.starts_with("https://cdn.osuskinner.com/previews/full/interface/cursor/"), "{}", c.url);
+            assert!(!c.name.to_ascii_lowercase().starts_with("cursor by "), "cursor name still carries the old prefix: {}", c.name);
             assert!(seen.insert(c.url.clone()), "duplicate cursor {}", c.url);
         }
         let fonts = parse_font_catalog(&std::fs::read_to_string(dir.join("fonts.json")).unwrap()).unwrap();

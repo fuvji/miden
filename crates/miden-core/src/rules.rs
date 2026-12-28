@@ -81,14 +81,30 @@ pub const STUDIO_TEXTURE_FILES: &[&str] = &[
 /// developer console art, VR status icons and the self-view camera icons.
 pub const TEXTURE_JUNK_DIRS: &[&str] = &["DevConsole", "VRStatus", "SelfView"];
 
-/// `content/avatar` editor-only files.
-pub const AVATAR_EDITOR_FILES: &[&str] = &["morpherEditorR15.rbxmx", "morpherEditorR6.rbxmx"];
+/// `content/avatar` files erased on request: the Studio morph editors, the
+/// dynamic-head duplicates, the deprecated R15 animate-children script and
+/// the T-shirt compositing mesh. The live character models, heads, animations
+/// and the other compositing meshes stay.
+pub const AVATAR_EDITOR_FILES: &[&str] = &[
+    "morpherEditorR15.rbxmx",
+    "morpherEditorR6.rbxmx",
+    "characterR15DynamicHeadV2.rbxm",
+    "defaultDynamicHead.rbxm",
+    "animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm",
+    "compositing/CompositTShirt.mesh",
+];
 
 /// `content/avatar` folders removed on request: Studio validation templates,
 /// the legacy avatar unification/abilities data and the avatar scripts.
 /// Animations, meshes, heads and the character models stay: the engine reads
 /// `heads` for player heads in game.
 pub const AVATAR_EDITOR_DIRS: &[&str] = &["ugcValidation", "unification", "abilities", "scripts"];
+
+/// File-name markers (lower case) of Roblox dynamic head and face assets
+/// anywhere under `content/avatar`: 3D dynamic heads, face mood animations
+/// and the morph editors. New builds that rename these files are still
+/// cleaned. Classic heads in `heads` and the shared meshes stay.
+pub const AVATAR_DYNAMIC_MARKERS: &[&str] = &["dynamichead", "morpher", "moods"];
 
 /// Root folders that only hold an installer for a runtime Windows already has.
 pub const ROOT_JUNK_DIRS: &[&str] = &["WebView2RuntimeInstaller"];
@@ -255,6 +271,18 @@ pub const LOGO_TEXTURES: &[&str] = &[
     "ui/InspectMenu/ico_robux@2x.png",
     "ui/InspectMenu/ico_robux@3x.png",
 ];
+
+/// Bloated particle, default-effect and environment textures in
+/// `content/textures`, replaced by a 1x1 fully transparent PNG: nothing is
+/// drawn, but a valid PNG stays so Roblox's asset loading never breaks.
+pub const TRANSPARENT_TEXTURE_FILES: &[&str] = &["explosion.png", "glow.png", "sparkle.png", "gradient.png", "shadowblurmask.png"];
+
+/// Obsolete or desktop-unused UI texture folders in `content/textures` whose
+/// PNG files become fully transparent: the old lobby, legacy GUI skin, old
+/// performance stats panel, Moments reactions, VR overlays and the video
+/// server screen. Counters, cursors, top bar icons, the loading screen and all
+/// gameplay UI stay.
+pub const TRANSPARENT_TEXTURE_DIRS: &[&str] = &["ui/LegacyRbxGui", "ui/Lobby", "ui/PerformanceStats", "ui/Moments", "ui/VR", "ui/VideoServerScreen"];
 
 /// Shader packs Roblox ships, grouped by renderer.
 pub const METAL_PACKS: &[&str] = &["shaders_metal_osx.pack", "shaders_metal.pack"];

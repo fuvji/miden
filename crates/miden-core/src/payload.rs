@@ -606,13 +606,20 @@ struct AppSettings {
     cursor: String,
     /// Roblox Text Size: 1 Small (default) to 4 Largest.
     text_size: u8,
+    /// Favorite cursor ids in list order: `aura`, `v:<n>` or `l:<slug>`.
+    favorite_cursors: Vec<String>,
+    /// Favorite font names in list order (built-in, saved or cloud-saved).
+    favorite_fonts: Vec<String>,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
-        Self { fps: FPS_DEFAULT, font: FONT_DEFAULT.to_string(), overlay: true, cursor_size: default_cursor_size(), cursor: String::new(), text_size: TEXT_SIZE_DEFAULT }
+        Self { fps: FPS_DEFAULT, font: FONT_DEFAULT.to_string(), overlay: true, cursor_size: default_cursor_size(), cursor: String::new(), text_size: TEXT_SIZE_DEFAULT, favorite_cursors: Vec::new(), favorite_fonts: Vec::new() }
     }
 }
+
+/// Most favorites one list can hold: a guard against a broken file.
+const FAVORITES_MAX: usize = 500;
 
 fn app_settings_in(dir: &Path) -> AppSettings {
     let mut s = AppSettings::default();
@@ -666,6 +673,33 @@ fn app_settings_in(dir: &Path) -> AppSettings {
                     }
                 }
             }
+            "favoriteCursors" => {
+                if let Json::Arr(items) = value {
+                    let mut ids: Vec<String> = Vec::new();
+                    for item in items {
+                        let Json::Str(id) = item else { continue };
+                        let Some(src) = CursorSource::parse(id.trim()) else { continue };
+                        let id = favorite_cursor_id(&src);
+                        if !ids.contains(&id) && ids.len() < FAVORITES_MAX {
+                            ids.push(id);
+                        }
+                    }
+                    s.favorite_cursors = ids;
+                }
+            }
+            "favoriteFonts" => {
+                if let Json::Arr(items) = value {
+                    let mut names: Vec<String> = Vec::new();
+                    for item in items {
+                        let Json::Str(n) = item else { continue };
+                        let n = n.trim();
+                        if !n.is_empty() && n.len() <= 96 && !names.iter().any(|x| x.eq_ignore_ascii_case(n)) && names.len() < FAVORITES_MAX {
+                            names.push(n.to_string());
+                        }
+                    }
+                    s.favorite_fonts = names;
+                }
+            }
             _ => {}
         }
     }
@@ -694,6 +728,12 @@ fn write_app_settings_in(dir: &Path, s: &AppSettings) -> Result<(), &'static str
     }
     if s.text_size != TEXT_SIZE_DEFAULT {
         pairs.push(("textSize".to_string(), Json::Num(s.text_size.to_string())));
+    }
+    if !s.favorite_cursors.is_empty() {
+        pairs.push(("favoriteCursors".to_string(), Json::Arr(s.favorite_cursors.iter().map(|id| Json::Str(id.clone())).collect())));
+    }
+    if !s.favorite_fonts.is_empty() {
+        pairs.push(("favoriteFonts".to_string(), Json::Arr(s.favorite_fonts.iter().map(|name| Json::Str(name.clone())).collect())));
     }
     if pairs.is_empty() {
         return match fs::remove_file(&path) {
@@ -778,6 +818,65 @@ fn set_app_text_size_in(dir: &Path, v: u8) -> Result<(), &'static str> {
 /// Save the Roblox Text Size choice: 1 Small (default) to 4 Largest.
 pub fn set_app_text_size(v: u8) -> Result<(), &'static str> {
     set_app_text_size_in(&data_dir(), v)
+}
+
+/// Stored id of a cursor favorite: Miden Aura is `aura`, bundled variants are
+/// `v:<n>` and saved cursors are `l:<slug>`.
+fn favorite_cursor_id(src: &CursorSource) -> String {
+    match src {
+        CursorSource::Aura | CursorSource::Variant(0) => "aura".to_string(),
+        CursorSource::Variant(i) => format!("v:{i}"),
+        CursorSource::Library(slug) => format!("l:{slug}"),
+        CursorSource::Custom => "custom".to_string(),
+    }
+}
+
+/// Favorite cursor ids (`aura`, `v:<n>`, `l:<slug>`) in display order.
+pub fn cursor_favorites() -> Vec<String> {
+    app_settings_in(&data_dir()).favorite_cursors
+}
+
+fn set_cursor_favorites_in(dir: &Path, ids: &[String]) -> Result<(), &'static str> {
+    let mut clean: Vec<String> = Vec::new();
+    for id in ids {
+        let Some(src) = CursorSource::parse(id.trim()) else { continue };
+        let id = favorite_cursor_id(&src);
+        if !clean.contains(&id) && clean.len() < FAVORITES_MAX {
+            clean.push(id);
+        }
+    }
+    let mut s = app_settings_in(dir);
+    s.favorite_cursors = clean;
+    write_app_settings_in(dir, &s)
+}
+
+/// Save the favorite cursors. An empty list removes the override.
+pub fn set_cursor_favorites(ids: &[String]) -> Result<(), &'static str> {
+    set_cursor_favorites_in(&data_dir(), ids)
+}
+
+/// Favorite font names in display order.
+pub fn font_favorites() -> Vec<String> {
+    app_settings_in(&data_dir()).favorite_fonts
+}
+
+fn set_font_favorites_in(dir: &Path, names: &[String]) -> Result<(), &'static str> {
+    let mut clean: Vec<String> = Vec::new();
+    for name in names {
+        let name = name.trim();
+        if name.is_empty() || name.len() > 96 || clean.iter().any(|n| n.eq_ignore_ascii_case(name)) || clean.len() >= FAVORITES_MAX {
+            continue;
+        }
+        clean.push(name.to_string());
+    }
+    let mut s = app_settings_in(dir);
+    s.favorite_fonts = clean;
+    write_app_settings_in(dir, &s)
+}
+
+/// Save the favorite fonts. An empty list removes the override.
+pub fn set_font_favorites(names: &[String]) -> Result<(), &'static str> {
+    set_font_favorites_in(&data_dir(), names)
 }
 
 // ---------- Fonts: built-in choices, custom fonts, previews ----------
@@ -998,6 +1097,48 @@ pub fn pretty_name(slug: &str) -> String {
     } else {
         out
     }
+}
+
+/// Drop a leading "Cursor by " (case-insensitive) from a cursor name or slug.
+fn strip_cursor_by(name: &str) -> &str {
+    const PREFIXES: [&str; 5] = ["cursor by ", "cursor-by-", "cursor_by_", "cursor-by", "cursor by"];
+    let trimmed = name.trim();
+    for prefix in PREFIXES {
+        if trimmed.len() >= prefix.len() && trimmed.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes()) {
+            return trimmed[prefix.len()..].trim_start_matches([' ', '-', '_']);
+        }
+    }
+    trimmed
+}
+
+/// Display name of a saved cursor slug: "cursor-by-anonymous-45" and
+/// "Cursor by Anonymous 45" both become "Anonymous 45".
+pub fn cursor_name(slug: &str) -> String {
+    let clean = strip_cursor_by(slug);
+    if clean.trim().is_empty() {
+        "Cursor".to_string()
+    } else {
+        pretty_name(clean)
+    }
+}
+
+/// Slug for a new library cursor: never keeps the old uploader prefix.
+fn cursor_slug(name: &str) -> String {
+    let clean = slugify(strip_cursor_by(name));
+    if clean.is_empty() {
+        "cursor".to_string()
+    } else {
+        clean
+    }
+}
+
+/// The clean slug of an old `cursor-by-*` library slug.
+fn legacy_cursor_slug(slug: &str) -> Option<String> {
+    if !is_slug(slug) {
+        return None;
+    }
+    let rest = slug.strip_prefix("cursor-by-")?.trim_matches('-');
+    is_slug(rest).then(|| rest.to_string())
 }
 
 /// "Bebas Neue.ttf" -> "bebas-neue". Keeps ASCII letters, digits and dashes.
@@ -1480,7 +1621,7 @@ impl CursorSource {
         match self {
             CursorSource::Aura => CURSOR_VARIANTS[0].0.to_string(),
             CursorSource::Variant(i) => CURSOR_VARIANTS.get(*i).map(|v| v.0.to_string()).unwrap_or_else(|| "Cursor".to_string()),
-            CursorSource::Library(slug) => pretty_name(slug),
+            CursorSource::Library(slug) => cursor_name(slug),
             CursorSource::Custom => "Custom PNG".to_string(),
         }
     }
@@ -1511,7 +1652,7 @@ fn cursor_library_all_in(dir: &Path) -> Vec<CursorEntry> {
             let mut sig = [0u8; 8];
             let ok = fs::File::open(&path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut sig).map(|_| ())).is_ok();
             if ok && sig == PNG_SIG {
-                out.push(CursorEntry { slug: stem.to_string(), name: pretty_name(stem) });
+                out.push(CursorEntry { slug: stem.to_string(), name: cursor_name(stem) });
             }
         }
     }
@@ -1583,10 +1724,7 @@ fn add_library_cursor_ex(dir: &Path, name: &str, png: &[u8], cloud: bool) -> Res
     if existing.len() >= CURSOR_LIBRARY_MAX {
         return Err("The cursor library is full. Remove a cursor first.");
     }
-    let mut base = slugify(name);
-    if base.is_empty() {
-        base = "cursor".to_string();
-    }
+    let base = cursor_slug(name);
     let mut slug = base.clone();
     let mut n = 2;
     while existing.iter().any(|e| e.slug == slug) {
@@ -1616,6 +1754,102 @@ pub fn add_cloud_library_cursor(name: &str, png: &[u8]) -> Result<String, &'stat
 
 pub fn add_library_cursor(name: &str, png: &[u8]) -> Result<String, &'static str> {
     add_library_cursor_in(&data_dir(), name, png)
+}
+
+fn free_cursor_slug(ldir: &Path, wanted: &str) -> String {
+    let mut slug = wanted.to_string();
+    let mut n = 2;
+    while ldir.join(format!("{slug}.png")).exists() {
+        slug = format!("{wanted}-{n}");
+        n += 1;
+    }
+    slug
+}
+
+/// Rename saved `cursor-by-*` library files to their clean slugs and update
+/// miden.json (active cursor and favorites). Clean files are left alone. Safe
+/// to call at every start; returns how many items changed.
+pub fn migrate_cursor_names_in(dir: &Path) -> usize {
+    let ldir = cursor_library_dir_in(dir);
+    let mut changed = 0usize;
+    let mut renamed: Vec<(String, String)> = Vec::new();
+    let mut old_slugs: Vec<String> = Vec::new();
+    if let Ok(entries) = fs::read_dir(&ldir) {
+        for entry in entries.flatten() {
+            let fname = entry.file_name().to_string_lossy().to_string();
+            let lower = fname.to_ascii_lowercase();
+            let ext = if lower.ends_with(".png") { 4 } else if lower.ends_with(".cloud") { 6 } else { continue };
+            let stem = &fname[..fname.len() - ext];
+            if legacy_cursor_slug(stem).is_some() && !old_slugs.iter().any(|s| s == stem) {
+                old_slugs.push(stem.to_string());
+            }
+        }
+    }
+    for old in &old_slugs {
+        let Some(wanted) = legacy_cursor_slug(old) else { continue };
+        let old_png = ldir.join(format!("{old}.png"));
+        let old_cloud = ldir.join(format!("{old}.cloud"));
+        if !old_png.is_file() {
+            // A cloud marker without its PNG is junk.
+            let _ = fs::remove_file(&old_cloud);
+            continue;
+        }
+        let target_png = ldir.join(format!("{wanted}.png"));
+        let final_slug = if target_png.is_file() {
+            if fs::read(&old_png).ok() == fs::read(&target_png).ok() {
+                let _ = fs::remove_file(&old_png);
+                wanted.clone()
+            } else {
+                let free = free_cursor_slug(&ldir, &wanted);
+                let _ = fs::rename(&old_png, ldir.join(format!("{free}.png")));
+                free
+            }
+        } else {
+            let _ = fs::rename(&old_png, &target_png);
+            wanted.clone()
+        };
+        if old_cloud.is_file() {
+            let target_cloud = ldir.join(format!("{final_slug}.cloud"));
+            if target_cloud.exists() {
+                let _ = fs::remove_file(&old_cloud);
+            } else {
+                let _ = fs::rename(&old_cloud, &target_cloud);
+            }
+        }
+        renamed.push((old.clone(), final_slug));
+        changed += 1;
+    }
+    let map = |id: &str| -> String {
+        if let Some(slug) = id.strip_prefix("l:") {
+            let mapped = renamed.iter().find(|(old, _)| old == slug).map(|(_, new)| new.clone()).or_else(|| legacy_cursor_slug(slug));
+            if let Some(new) = mapped {
+                return format!("l:{new}");
+            }
+        }
+        id.to_string()
+    };
+    let mut s = app_settings_in(dir);
+    let old_cursor = s.cursor.clone();
+    s.cursor = map(&s.cursor);
+    let mut favorites: Vec<String> = Vec::new();
+    for fav in &s.favorite_cursors {
+        let mapped = map(fav);
+        if !favorites.contains(&mapped) {
+            favorites.push(mapped);
+        }
+    }
+    let settings_changed = s.cursor != old_cursor || favorites != s.favorite_cursors;
+    s.favorite_cursors = favorites;
+    if settings_changed {
+        let _ = write_app_settings_in(dir, &s);
+        changed += 1;
+    }
+    changed
+}
+
+/// Clean old `cursor-by-*` names in the real profile folder.
+pub fn migrate_cursor_names() -> usize {
+    migrate_cursor_names_in(&data_dir())
 }
 
 fn active_cursor_path_in(dir: &Path) -> PathBuf {
@@ -2307,8 +2541,8 @@ fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
     // imported pick then points at that copy.
     let mut library_map: Vec<(String, String)> = Vec::new();
     for (name, png, cloud) in &bundle.cursor_library {
-        let slug = slugify(name);
-        if slug.is_empty() || !is_slug(&slug) {
+        let slug = cursor_slug(name);
+        if !is_slug(&slug) {
             continue;
         }
         match library_cursor_bytes_in(dir, &slug) {
@@ -2430,6 +2664,13 @@ pub fn reset_all() -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Session-hidden cloud items live in process-wide sets, so tests that
+    /// clear or depend on them must not run at the same time.
+    fn hidden_guard() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("miden-payload-{name}-{}", std::process::id()));
@@ -2820,6 +3061,7 @@ mod tests {
 
     #[test]
     fn bundle_exports_imports_and_resets_the_whole_profile() {
+        let _hidden = hidden_guard();
         let dir = temp_dir("bundle");
         fs::create_dir_all(&dir).unwrap();
 
@@ -2976,6 +3218,7 @@ mod tests {
 
     #[test]
     fn bundle_import_keeps_imported_font_and_cursor_when_names_collide() {
+        let _hidden = hidden_guard();
         let dir = temp_dir("collide");
         fs::create_dir_all(&dir).unwrap();
         let other_font: &[u8] = include_bytes!("../../../docs/catalog/fonts/bebas-neue/BebasNeue-Regular.ttf");
@@ -3010,12 +3253,14 @@ mod tests {
 
     #[test]
     fn cloud_items_hide_for_the_session_and_export_with_cloud_flag() {
+        let _hidden = hidden_guard();
         clear_session_hidden();
         let dir = temp_dir("clouditems");
         fs::create_dir_all(&dir).unwrap();
         let png = gallery_png(5);
         let slug = add_cloud_library_cursor_in(&dir, "Cursor by Alice", png).unwrap();
-        assert_eq!(slug, "cursor-by-alice");
+        assert_eq!(slug, "alice");
+        assert_eq!(cursor_name(&slug), "Alice");
         assert!(library_cursor_is_cloud_in(&dir, &slug));
         let font_name = add_cloud_custom_font_in(&dir, assets::FONT_MINIMAL, "Bebas Neue").unwrap();
         assert!(custom_font_is_cloud_in(&dir, &font_name));
@@ -3082,7 +3327,47 @@ mod tests {
     }
 
     #[test]
+    fn cursor_names_and_old_library_slugs_lose_cursor_by() {
+        assert_eq!(cursor_name("cursor-by-anonymous-45"), "Anonymous 45");
+        assert_eq!(cursor_name("Cursor by Bakugou"), "Bakugou");
+        assert_eq!(cursor_name("cursor by"), "Cursor");
+        assert_eq!(cursor_name("Bakugou"), "Bakugou");
+        let dir = temp_dir("legacy_names");
+        let ldir = cursor_library_dir_in(&dir);
+        fs::create_dir_all(&ldir).unwrap();
+        let png = gallery_png(5);
+        fs::write(ldir.join("cursor-by-anonymous-45.png"), png).unwrap();
+        fs::write(ldir.join("cursor-by-anonymous-45.cloud"), b"cloud").unwrap();
+        fs::write(ldir.join("cursor-by-gemmakujo-2.png"), gallery_png(6)).unwrap();
+        // A clean cursor already uses the name with other bytes: the old one
+        // gets a free slug instead of overwriting it.
+        fs::write(ldir.join("anonymous-45.png"), gallery_png(8)).unwrap();
+        let mut s = AppSettings::default();
+        s.cursor = "l:cursor-by-gemmakujo-2".to_string();
+        s.favorite_cursors = vec!["l:cursor-by-anonymous-45".to_string(), "aura".to_string()];
+        write_app_settings_in(&dir, &s).unwrap();
+
+        assert!(migrate_cursor_names_in(&dir) > 0);
+        assert!(!ldir.join("cursor-by-anonymous-45.png").exists());
+        assert!(!ldir.join("cursor-by-gemmakujo-2.png").exists());
+        assert!(ldir.join("anonymous-45.png").is_file());
+        assert!(!ldir.join("anonymous-45.cloud").exists());
+        assert!(ldir.join("anonymous-45-2.cloud").is_file());
+        assert_eq!(library_cursor_bytes_in(&dir, "anonymous-45-2").as_deref(), Some(png));
+        assert_eq!(library_cursor_bytes_in(&dir, "gemmakujo-2").as_deref(), Some(gallery_png(6)));
+        let entries = cursor_library_in(&dir);
+        assert!(entries.iter().all(|e| !e.name.to_ascii_lowercase().contains("cursor by")), "{entries:?}");
+        assert!(entries.iter().any(|e| e.name == "Anonymous 45 2"));
+        let s = app_settings_in(&dir);
+        assert_eq!(s.cursor, "l:gemmakujo-2");
+        assert_eq!(s.favorite_cursors, vec!["l:anonymous-45-2", "aura"]);
+        assert_eq!(migrate_cursor_names_in(&dir), 0, "a second pass changes nothing");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn reset_all_returns_text_size_to_small_and_clears_hidden() {
+        let _hidden = hidden_guard();
         clear_session_hidden();
         let dir = temp_dir("reset_small");
         fs::create_dir_all(&dir).unwrap();
@@ -3095,6 +3380,34 @@ mod tests {
         assert!(!dir.join("miden.json").exists(), "Small is the default and needs no override");
         assert!(cursor_library_in(&dir).is_empty());
         assert!(fs::read_dir(dir.join("cursors/library")).map(|mut d| d.next().is_none()).unwrap_or(true));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn favorites_are_saved_in_miden_json_and_reset_clears_them() {
+        let _hidden = hidden_guard();
+        let dir = temp_dir("favorites");
+        fs::create_dir_all(&dir).unwrap();
+        set_cursor_favorites_in(&dir, &["l:aura".to_string(), "v:02".to_string(), "v:2".to_string(), "v:0".to_string(), "bad".to_string(), "v:2".to_string()]).unwrap();
+        set_font_favorites_in(&dir, &["Minimal".to_string(), " Roboto ".to_string(), "roboto".to_string(), "".to_string()]).unwrap();
+        let s = app_settings_in(&dir);
+        assert_eq!(s.favorite_cursors, vec!["l:aura", "v:2"], "invalid ids like v:0, v:02 and bad are dropped and duplicates removed");
+        assert_eq!(s.favorite_fonts, vec!["Minimal", "Roboto"]);
+        let text = fs::read_to_string(dir.join("miden.json")).unwrap();
+        assert!(text.contains("\"favoriteCursors\"") && text.contains("\"favoriteFonts\""), "{text}");
+        // A fresh read keeps both lists (restart-safe persistence).
+        assert_eq!(app_settings_in(&dir).favorite_cursors, s.favorite_cursors);
+        assert_eq!(app_settings_in(&dir).favorite_fonts, s.favorite_fonts);
+        // Clearing both removes the override file.
+        set_cursor_favorites_in(&dir, &[]).unwrap();
+        assert!(dir.join("miden.json").is_file());
+        set_font_favorites_in(&dir, &[]).unwrap();
+        assert!(!dir.join("miden.json").exists());
+        // Reset all clears favorites with the rest of the profile.
+        set_cursor_favorites_in(&dir, &["aura".to_string()]).unwrap();
+        set_font_favorites_in(&dir, &["Minimal".to_string()]).unwrap();
+        reset_all_in(&dir).unwrap();
+        assert!(!dir.join("miden.json").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

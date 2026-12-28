@@ -79,10 +79,10 @@ const C_GOOD: u32 = 0xFF5AD98A;
 const C_BAD: u32 = 0xFFF26B6B;
 const C_INFO: u32 = 0xFF8C8C8C;
 
-const LOGICAL_W: f32 = 336.0;
-const LOGICAL_H: f32 = 238.0;
-const TITLE_H: f32 = 36.0;
-const PAD: f32 = 16.0;
+const LOGICAL_W: f32 = 300.0;
+const LOGICAL_H: f32 = 200.0;
+const TITLE_H: f32 = 28.0;
+const PAD: f32 = 12.0;
 
 #[repr(C)]
 struct WndClassExW {
@@ -682,6 +682,8 @@ impl Box4 {
 
 #[derive(Clone, Copy, Default)]
 struct Layout {
+    /// Center y of the mark, in physical pixels.
+    mark_cy: f32,
     card: Box4,
     min: Box4,
     close: Box4,
@@ -706,32 +708,46 @@ impl Layout {
 
         let site_w = p.measure("Website ↗", Weight::Regular, 10.5) / s + 6.0;
         let gh_w = p.measure("GitHub ↗", Weight::Regular, 10.5) / s + 6.0;
-        let bottom_y = lh - 25.0;
+        let bottom_y = lh - 23.0;
         let github_x = pad;
         let website_x = github_x + gh_w + 4.0;
 
         let row_w = lw - pad * 2.0;
-        let launch_w = row_w - 48.0;
-        let tool_y = lh - 30.0;
-        // Five tool buttons on one 28 px pitch, all 26x26, flush with the
+        let launch_w = row_w - 36.0;
+        // Center the mark, status card and Launch row as one block above the
+        // bottom bar, with a clear gap between the mark and the card.
+        let mark_side = 34.0;
+        let logo_gap = 12.0;
+        let card_h = 56.0;
+        let row_gap = 6.0;
+        let button_h = 32.0;
+        let bar_h = 27.0;
+        let block_h = mark_side + logo_gap + card_h + row_gap + button_h;
+        let top = ((lh - bar_h - block_h) / 2.0).max(8.0).round();
+        let mark_cy = top + mark_side / 2.0;
+        let card_y = top + mark_side + logo_gap;
+        let row_y = card_y + card_h + row_gap;
+        let tool_y = lh - 27.0;
+        // Five tool buttons on one 26 px pitch, all 24x24, flush with the
         // right padding.
-        let app_x = lw - pad - 26.0;
-        let fps_x = app_x - 28.0;
-        let fonts_x = fps_x - 28.0;
-        let cursors_x = fonts_x - 28.0;
-        let settings_x = cursors_x - 28.0;
+        let app_x = lw - pad - 24.0;
+        let fps_x = app_x - 26.0;
+        let fonts_x = fps_x - 26.0;
+        let cursors_x = fonts_x - 26.0;
+        let settings_x = cursors_x - 26.0;
 
         Self {
-            card: bx(pad, 58.0, row_w, 66.0),
-            min: bx(lw - 74.0, 3.0, 32.0, 32.0),
-            close: bx(lw - 40.0, 3.0, 32.0, 32.0),
-            launch: bx(pad, 132.0, launch_w, 40.0),
-            folder: bx(pad + launch_w + 8.0, 132.0, 40.0, 40.0),
-            settings: bx(settings_x, tool_y, 26.0, 26.0),
-            cursors: bx(cursors_x, tool_y, 26.0, 26.0),
-            fonts: bx(fonts_x, tool_y, 26.0, 26.0),
-            fps: bx(fps_x, tool_y, 26.0, 26.0),
-            app: bx(app_x, tool_y, 26.0, 26.0),
+            mark_cy: mark_cy * s,
+            card: bx(pad, card_y, row_w, card_h),
+            min: bx(lw - 60.0, 1.0, 28.0, 28.0),
+            close: bx(lw - 30.0, 1.0, 28.0, 28.0),
+            launch: bx(pad, row_y, launch_w, button_h),
+            folder: bx(pad + launch_w + 4.0, row_y, 32.0, button_h),
+            settings: bx(settings_x, tool_y, 24.0, 24.0),
+            cursors: bx(cursors_x, tool_y, 24.0, 24.0),
+            fonts: bx(fonts_x, tool_y, 24.0, 24.0),
+            fps: bx(fps_x, tool_y, 24.0, 24.0),
+            app: bx(app_x, tool_y, 24.0, 24.0),
             website: bx(website_x - 4.0, bottom_y - 4.0, site_w + 4.0, 24.0),
             github: bx(github_x - 4.0, bottom_y - 4.0, gh_w + 4.0, 24.0),
         }
@@ -1054,20 +1070,22 @@ fn draw_window_buttons(p: &Painter, app: &App) {
         let cy = b.y + b.h / 2.0;
         let active = app.hot == hot;
         if active {
-            p.circle(cx, cy, 15.0 * s, 0xFF161616);
+            p.circle(cx, cy, 12.5 * s, 0xFF161616);
         }
         let color = if active { 0xFFF2F2F2 } else { 0xFF8A8A8A };
         let width = 1.3 * s + 0.12;
         if kind == 0 {
-            p.line(cx - 5.0 * s, cy, cx + 5.0 * s, cy, color, width);
+            p.line(cx - 4.5 * s, cy, cx + 4.5 * s, cy, color, width);
         } else {
-            let d = 4.2 * s;
+            let d = 3.9 * s;
             p.line(cx - d, cy - d, cx + d, cy + d, color, width);
             p.line(cx - d, cy + d, cx + d, cy - d, color, width);
         }
     }
 }
 
+/// Wrap text into at most two lines at a word boundary; the first line stays
+/// within `max_chars`, the rest goes on line two.
 pub(crate) fn wrap_two(text: &str, max_chars: usize) -> Vec<String> {
     if text.chars().count() <= max_chars {
         return vec![text.to_string()];
@@ -1082,8 +1100,6 @@ pub(crate) fn wrap_two(text: &str, max_chars: usize) -> Vec<String> {
             first.push(' ');
             first.push_str(word);
         } else {
-            // Once a word no longer fits, every later word stays on line two:
-            // a short word after a long one must not jump back to line one.
             overflow = true;
             if !rest.is_empty() {
                 rest.push(' ');
@@ -1196,13 +1212,13 @@ fn draw_contents(p: &Painter, app: &App) {
 
     draw_window_buttons(p, app);
 
-    // The mark, centered. No title and no tagline.
-    draw_mark(p, app.width as f32 / 2.0, 30.0 * s, 44.0 * s, C_TEXT);
+    // The mark, centered above the card. No title and no tagline.
+    draw_mark(p, app.width as f32 / 2.0, app.layout.mark_cy, 34.0 * s, C_TEXT);
 
     // Status card.
     let c = app.layout.card;
-    p.fill_round(c.x, c.y, c.w, c.h, 14.0 * s, C_CARD);
-    p.stroke_round(c.x, c.y, c.w, c.h, 14.0 * s, C_CARD_LINE, 1.0);
+    p.fill_round(c.x, c.y, c.w, c.h, 12.0 * s, C_CARD);
+    p.stroke_round(c.x, c.y, c.w, c.h, 12.0 * s, C_CARD_LINE, 1.0);
     let dot_color = if !info.found {
         0xFF5A5A5A
     } else if info.optimized {
@@ -1210,22 +1226,22 @@ fn draw_contents(p: &Painter, app: &App) {
     } else {
         0xFF9A9A9A
     };
-    p.circle(c.x + 14.0 * s, c.y + 17.0 * s, 2.7 * s, dot_color);
-    p.text(info.title(), Weight::SemiLight, 12.5, if info.found { C_TEXT } else { C_TEXT_SOFT }, c.x + 23.0 * s, c.y + 6.0 * s, c.w - 122.0 * s, 22.0 * s, Align::Left);
+    p.circle(c.x + 11.0 * s, c.y + 14.0 * s, 2.4 * s, dot_color);
+    p.text(info.title(), Weight::SemiLight, 12.0, if info.found { C_TEXT } else { C_TEXT_SOFT }, c.x + 20.0 * s, c.y + 4.0 * s, c.w - 104.0 * s, 19.0 * s, Align::Left);
 
     // Badge.
     let badge = info.badge();
-    let badge_w = p.measure(badge, Weight::Light, 8.0) + 14.0 * s;
-    let badge_h = 17.0 * s;
-    let badge_x = c.x + c.w - 11.0 * s - badge_w;
-    let badge_y = c.y + 8.0 * s;
-    p.fill_round(badge_x, badge_y, badge_w, badge_h, 8.5 * s, C_BADGE_BG);
-    p.stroke_round(badge_x, badge_y, badge_w, badge_h, 8.5 * s, C_BADGE_LINE, 1.0);
-    p.text(badge, Weight::Light, 8.0, C_BADGE_TEXT, badge_x, badge_y, badge_w, badge_h, Align::Center);
+    let badge_w = p.measure(badge, Weight::Light, 7.5) + 12.0 * s;
+    let badge_h = 16.0 * s;
+    let badge_x = c.x + c.w - 8.0 * s - badge_w;
+    let badge_y = c.y + 6.0 * s;
+    p.fill_round(badge_x, badge_y, badge_w, badge_h, 8.0 * s, C_BADGE_BG);
+    p.stroke_round(badge_x, badge_y, badge_w, badge_h, 8.0 * s, C_BADGE_LINE, 1.0);
+    p.text(badge, Weight::Light, 7.5, C_BADGE_TEXT, badge_x, badge_y, badge_w, badge_h, Align::Center);
 
     // Stats.
-    let col_x = [c.x + 14.0 * s, c.x + 102.0 * s, c.x + 196.0 * s];
-    let col_w = [84.0 * s, 90.0 * s, 96.0 * s];
+    let col_x = [c.x + 12.0 * s, c.x + 88.0 * s, c.x + 178.0 * s];
+    let col_w = [74.0 * s, 88.0 * s, 90.0 * s];
     let labels = ["BLOAT LEFT", "FOLDERS LOCKED", "PRIORITY"];
     let v1 = if !info.found {
         "—".to_string()
@@ -1237,14 +1253,14 @@ fn draw_contents(p: &Painter, app: &App) {
     let v2 = if !info.found { "—".to_string() } else { format!("{} / {}", info.locked, info.lock_total) };
     let values = [v1, v2, "Above normal".to_string()];
     for i in 0..3 {
-        p.text(labels[i], Weight::Light, 8.0, C_FAINT, col_x[i], c.y + 32.0 * s, col_w[i], 11.0 * s, Align::Left);
-        p.text(&values[i], Weight::SemiLight, 11.5, C_VALUE, col_x[i], c.y + 43.5 * s, col_w[i], 17.0 * s, Align::Left);
+        p.text(labels[i], Weight::Light, 7.5, C_FAINT, col_x[i], c.y + 25.5 * s, col_w[i], 10.0 * s, Align::Left);
+        p.text(&values[i], Weight::SemiLight, 10.5, C_VALUE, col_x[i], c.y + 35.5 * s, col_w[i], 15.0 * s, Align::Left);
     }
 
     // Launch button. While Roblox runs it shows the state and ignores clicks.
     let b = app.layout.launch;
     let running = info.found && info.running;
-    let idle_label = if !info.found { "Install Roblox" } else if running { "Roblox is running" } else { "Launch Roblox" };
+    let idle_label = if !info.found { "Install Roblox" } else if running { "Running" } else { "Launch" };
     let (fill, line, label_color, label): (u32, u32, u32, &str) = if busy {
         (0xFF161616, 0xFF262626, 0xFF9A9A9A, app.busy.unwrap_or("Working…"))
     } else if running {
@@ -1260,7 +1276,7 @@ fn draw_contents(p: &Painter, app: &App) {
     if line != 0 {
         p.stroke_round(b.x, b.y, b.w, b.h, b.h / 2.0, line, 1.0);
     }
-    p.text(label, Weight::SemiLight, 13.5, label_color, b.x, b.y, b.w, b.h, Align::Center);
+    p.text(label, Weight::SemiLight, 13.0, label_color, b.x, b.y, b.w, b.h, Align::Center);
 
     // Roblox folder: compact icon button that opens the newest install folder.
     let f = app.layout.folder;
@@ -1281,23 +1297,38 @@ fn draw_contents(p: &Painter, app: &App) {
     p.stroke_round(f.x, f.y, f.w, f.h, f.h / 2.0, f_line, 1.0);
     icon_folder(p, f.x + f.w / 2.0, f.y + f.h / 2.0, f_ic);
 
-    // Toast: gray info, green success, red failure.
+    // Toast: gray info, green success, red failure. One line between the
+    // Launch row and the bottom bar; long text shrinks, then trims with "…".
     if !app.toast.text.is_empty() {
         let color = match app.toast.tone {
             Tone::Good => C_GOOD,
             Tone::Bad => C_BAD,
             Tone::Neutral => C_INFO,
         };
-        let lines = wrap_two(&app.toast.text, 62);
-        let ty = 177.0 * s;
-        for (i, line) in lines.iter().take(2).enumerate() {
-            p.text(line, Weight::Regular, 10.0, color, 16.0 * s, ty + i as f32 * 13.0 * s, app.width as f32 - 32.0 * s, 13.0 * s, Align::Center);
+        let ty = app.layout.launch.y + app.layout.launch.h + 3.0 * s;
+        let max_w = app.width as f32 - 24.0 * s;
+        let mut size = 10.0f32;
+        while size > 8.0 && p.measure(&app.toast.text, Weight::Regular, size) > max_w {
+            size -= 0.5;
         }
+        let mut text = app.toast.text.clone();
+        if p.measure(&text, Weight::Regular, size) > max_w {
+            let chars: Vec<char> = text.chars().collect();
+            for n in (1..chars.len()).rev() {
+                let mut short: String = chars[..n].iter().collect();
+                short.push('…');
+                if p.measure(&short, Weight::Regular, size) <= max_w {
+                    text = short;
+                    break;
+                }
+            }
+        }
+        p.text(&text, Weight::Regular, size, color, 12.0 * s, ty, app.width as f32 - 24.0 * s, 12.5 * s, Align::Center);
     }
 
     // Bottom bar: links on the left; ClientSettings, Cursors, FPS cap and
     // Miden profile tools on the right.
-    let bottom_y = (lh - 25.0) * s;
+    let bottom_y = (lh - 23.0) * s;
     let bottom_text = |hot: bool| if hot { 0xFFEDEDED } else { 0xFF737373 };
     let gbox = app.layout.github;
     let wbox = app.layout.website;
@@ -1328,7 +1359,7 @@ fn draw_contents(p: &Painter, app: &App) {
         }
         // A small dot marks saved custom data on that tool.
         if custom {
-            p.circle(tb.x + tb.w - 5.5 * s, tb.y + 5.5 * s, 2.0 * s, 0xFFF2F2F2);
+            p.circle(tb.x + tb.w - 5.0 * s, tb.y + 5.0 * s, 1.8 * s, 0xFFF2F2F2);
         }
     };
     draw_tool(Hot::Settings, app.layout.settings, custom_settings, 0);
@@ -1480,7 +1511,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             ScreenToClient(hwnd, &mut pt);
             let px = pt.x as f32;
             let py = pt.y as f32;
-            if py < TITLE_H * app.scale && px < app.width as f32 - 76.0 * app.scale {
+            if py < TITLE_H * app.scale && px < app.width as f32 - 60.0 * app.scale {
                 return HTCAPTION;
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -1832,3 +1863,4 @@ mod tests {
         assert_eq!(wrap_two("short text", 62), vec!["short text".to_string()]);
     }
 }
+

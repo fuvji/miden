@@ -678,35 +678,6 @@ h2 {
   transform: scale(1.25);
 }
 
-/* ---------- Video ---------- */
-
-.video-card {
-  max-width: 900px;
-  margin: 42px auto 0;
-  text-align: center;
-}
-
-.video-card video {
-  display: block;
-  width: 100%;
-  height: auto;
-  border: 1px solid var(--line);
-  border-radius: 24px;
-  background: #06080c;
-  box-shadow: 0 50px 120px -60px rgba(0, 0, 0, 0.95);
-}
-
-.video-cap {
-  margin: 14px 0 0;
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.video-cap strong {
-  color: var(--text);
-  font-weight: 400;
-}
-
 /* ---------- Stats and bars ---------- */
 
 .stats {
