@@ -5,6 +5,7 @@
 
 pub mod assets;
 pub mod cloud;
+pub mod custom;
 pub mod discover;
 pub mod fps;
 pub mod harden;

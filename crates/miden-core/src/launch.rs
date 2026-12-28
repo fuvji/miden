@@ -49,8 +49,8 @@ fn launch_windows(install: &Install, extra_args: &[String]) -> Result<LaunchRepo
     let cwd = install.player.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| install.root.clone());
     let args: Vec<String> = if extra_args.is_empty() { vec!["-app".to_string()] } else { extra_args.to_vec() };
     let child = win::launch_player(&install.player, &cwd, &args)?;
-    // Priority and power throttling are applied at once by the resident
-    // session (session::watch), so launch returns without waiting.
+    // Priority and power throttling are set at once by the resident session
+    // (session::watch), so launch returns without waiting.
     Ok(LaunchReport { pid: Some(child), method: "direct".to_string(), ..Default::default() })
 }
 

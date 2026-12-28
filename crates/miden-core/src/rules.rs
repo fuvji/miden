@@ -2,17 +2,17 @@
 //!
 //! The lists only name assets that the Roblox Player never needs: Studio-only
 //! editors and tools, dead or test files, and desktop-unused UI textures.
-//! Runtime assets stay: UI and ExtraContent textures, the sky and material
-//! textures the 3D Avatar preview draws with, fonts, avatar models and
-//! dynamic heads, sounds, thumbnail scenes, configs and Lua packages. The
-//! translations folder and the extra `ExtraContent` model packs are removed
-//! on request: the English strings live in the binary.
+//! Runtime assets stay lean but complete: the files the app needs to start
+//! (patch configs, place shells, BuilderIcons fonts, the four runtime model
+//! packs), the Avatar preview assets, gameplay UI textures and fonts. Sky,
+//! sounds, thumbnail models, the app texture pack, FoundationImages and the
+//! console-only TenFoot emote art are erased.
 
 use crate::model::Platform;
 
 /// `content/textures` folders the player never needs: Roblox Studio tooling
-/// and default particle sheets. Avatar editor art (`AvatarEditorImages`)
-/// stays: the in-game Avatar page uses it.
+/// only. Avatar editor art (`AvatarEditorImages`) stays: the in-game Avatar
+/// page uses it.
 pub const STUDIO_TEXTURE_DIRS: &[&str] = &[
     "AssetManager",
     "AvatarImporter",
@@ -28,8 +28,6 @@ pub const STUDIO_TEXTURE_DIRS: &[&str] = &[
     "StudioPlayerEmulator",
     "StudioSharedUI",
     "WindControl",
-    // Unused in game: default particle sheets.
-    "particles",
 ];
 
 /// Loose `content/textures` files that belong to Roblox Studio tooling only.
@@ -78,9 +76,29 @@ pub const STUDIO_TEXTURE_FILES: &[&str] = &[
     "triangle.png",
 ];
 
-/// `content/textures` folders the player does not need on a gaming PC: the
-/// developer console art, VR status icons and the self-view camera icons.
-pub const TEXTURE_JUNK_DIRS: &[&str] = &["DevConsole", "VRStatus", "SelfView"];
+/// `content/textures` folders wiped for the lightest build: the developer
+/// console art, VR status icons, the self-view camera icons, the huge
+/// skybox cube maps and water maps that the Avatar preview does not draw.
+pub const TEXTURE_JUNK_DIRS: &[&str] = &["DevConsole", "VRStatus", "SelfView", "sky", "water"];
+
+/// `content` subfolders wiped for the lightest build. The Avatar menu and its
+/// 3D character preview draw from `content/avatar` and `content/textures`
+/// only; the sky, sounds and thumbnail scenes are not needed.
+pub const CONTENT_JUNK_DIRS: &[&str] = &["sky", "sounds", "models"];
+
+/// Controller databases, the profiler and the locale tables inside
+/// `content/configs` are bloat. The tiny patch config folders below are read
+/// at app start: without them Roblox crashes before the home screen appears.
+pub const CONFIG_JUNK_DIRS: &[&str] = &["DateTimeLocaleConfigs", "GameControllerConfigs", "PerformanceConfigs"];
+pub const CONFIG_KEEP: &[&str] = &[
+    "CrossExpVoicePatchConfig",
+    "DataModelPatchConfig",
+    "InExperiencePatchConfig",
+    "OtaPatchConfigs",
+    "PlaybackAppPatchConfig",
+    "ReflectionLoggerConfig",
+    "UniversalAppPatchConfig",
+];
 
 /// Root folders that only hold an installer for a runtime Windows already has.
 pub const ROOT_JUNK_DIRS: &[&str] = &["WebView2RuntimeInstaller"];
@@ -88,15 +106,21 @@ pub const ROOT_JUNK_DIRS: &[&str] = &["WebView2RuntimeInstaller"];
 /// Loose root files that are installer leftovers and never needed to play.
 pub const ROOT_JUNK_FILES: &[&str] = &["RobloxPlayerInstaller.exe"];
 
-/// Other `ExtraContent` folders that are never needed to run the player.
-/// `translations` holds the CoreScript localization tables; the client falls
-/// back to the English strings compiled into the binary.
-pub const EXTRA_JUNK_DIRS: &[&str] = &["translations"];
+/// `ExtraContent` folders wiped for the lightest build: localization tables
+/// and the app texture pack. Places and the BuilderIcons package stay: the
+/// app crashes without its place shells, and without BuilderIcons every icon
+/// in the menu turns into its text name.
+pub const EXTRA_JUNK_DIRS: &[&str] = &["translations", "textures"];
 
-/// `ExtraContent/models` children that stay: the app shells and the two small
-/// packs the Avatar menu uses (the avatar context menu arrow and the
-/// accessory adjustment ring). Everything else inside that folder (licenses,
-/// voice patches, other app payloads) is erased.
+/// Only BuilderIcons stays inside `ExtraContent/LuaPackages/Packages/_Index`.
+/// The FoundationImages sprite sheets are not needed by the app or Avatar
+/// preview and cost 2.6 MB.
+pub const EXTRA_LUAPACKAGE_KEEP: &[&str] = &["BuilderIcons"];
+
+/// `ExtraContent/models` children that stay: the app shells (Roblox crashes
+/// without UniversalApp and InExperience) and the two small packs the Avatar
+/// menu uses. Everything else inside that folder (licenses, voice patches,
+/// other payloads) is erased.
 pub const EXTRA_MODEL_KEEP: &[&str] = &["UniversalApp", "InExperience", "AvatarContextMenu", "AccessoryAdjustment"];
 
 /// Everything Roblox writes into `%LOCALAPPDATA%\Roblox` while a session

@@ -2,6 +2,16 @@
 
 All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag and the GitHub release.
 
+## 1.9.5 — 2026-12-28
+
+- **Lean runtime:** `content` keeps only what the app start and Avatar preview need (`avatar`, editor and material textures, fonts, seven patch configs). Sky, sounds, thumbnail models, `ExtraContent/textures`, `FoundationImages` and console TenFoot emote art are erased; the three place shells, BuilderIcons, the four runtime model packs and the patch configs stay and auto-repair from Roblox's official packages.
+- **Miden emote wheel and spawn bubble:** every desktop emote wheel texture (Large, Small, Editor; 1x, 2x, 3x) is redrawn in Miden style with a dark glass circle, mint-violet ring and the Miden mark in the centre; selection and highlight art keeps Roblox's original alpha. The ForceField spawn bubble uses new generated BC3/DXT5 glow and vortex textures. Originals stay in `backup/Emotes` and `backup/Particles` for Uninstall.
+- **No throttle or idle logic:** the resident session keeps every Roblox process at Above Normal priority, power throttling off and normal memory priority; the old focus/idle/Eco drop, RAM trim and working-set trim are removed.
+- **Website:** `preview.mp4` is re-encoded at CRF 8 (H.264 High, 1920×1080, 60 fps, 12.3 Mbps, fast start), autoplays muted in a loop with no play button, fills its 16:9 slide frame edge to edge, and the slideshow auto-advances every slide including the video forever. Copy and spacing are trimmed, and the page ships an opaque 180×180 `apple-touch-icon.png`, 192/512 icons, `safari-pinned-tab.svg` and `site.webmanifest` so iPhone Safari shows the Miden bookmark icon.
+- **Docs:** README, site and FAQ now describe the lean content set, runtime repair packages, custom art and session priority.
+
+Built size: `Miden.exe` 1,138,176 bytes (1.14 MB).
+
 ## 1.9.4 — 2026-12-28
 
 - **Repair loop hardening:** if a repair pass downloads an official package for the exact Roblox version and an anchor runtime file is still missing afterwards, Miden records that anchor as not shipped for this version. Verify stops counting it, so a renamed or dropped asset in a future Roblox build cannot trigger an endless download and optimize loop. A missing anchor whose package failed to download stays counted and is retried on the next launch or Keep pass.

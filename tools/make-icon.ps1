@@ -10,7 +10,10 @@
 #   assets/miden.ico           multi-size app icon embedded into every exe
 #   docs/favicon.png           browser favicon (dark rounded tile, light mark)
 #   docs/favicon.ico           16/32/48 favicon for bookmarks and tabs
-#   docs/apple-touch-icon.png  touch icon (dark rounded tile, light mark)
+#   docs/apple-touch-icon.png  opaque 180 px touch icon (full-bleed dark square)
+#   docs/icon-192.png, docs/icon-512.png  opaque manifest icons
+#   docs/safari-pinned-tab.svg monochrome pinned-tab mask
+#   docs/site.webmanifest     web app manifest
 #   docs/og.png                1200x630 social preview card
 # The app icon and logo.png stay the bare mark on a transparent background.
 # The browser favicons sit on a dark rounded tile, so the white mark shows on
@@ -106,6 +109,23 @@ function New-TileBitmap([int]$size) {
   return $bmp
 }
 
+# Opaque full-bleed dark square with the light mark centered. iOS adds its own
+# rounded mask to the home-screen / bookmark icon and fills transparent corners
+# white, so these icons must be fully opaque from edge to edge.
+function New-OpaqueTileBitmap([int]$size) {
+  $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+  $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+  $g.Clear([System.Drawing.Color]::FromArgb(255, 11, 11, 11))
+  $d = if ($size -le 24) { [MidenMark]::Bold } else { [MidenMark]::Normal }
+  $u = [single](($size * 0.76) / 64.0)
+  $off = [single](($size - $size * 0.76) / 2.0)
+  [MidenMark]::Draw($g, $d, $u, $off, $off, [System.Drawing.Color]::FromArgb(255, 243, 243, 243))
+  $g.Dispose()
+  return $bmp
+}
+
 function Write-Ico([string]$path, [int[]]$icoSizes) {
   $payloads = @()
   foreach ($s in $icoSizes) {
@@ -141,8 +161,37 @@ $dark.Dispose()
 
 # Browser icons: dark tile with the light mark, plus a multi-size favicon.ico.
 Save-Png (New-TileBitmap 64) (Join-Path $root "docs\favicon.png")
-Save-Png (New-TileBitmap 180) (Join-Path $root "docs\apple-touch-icon.png")
 Write-Ico (Join-Path $root "docs\favicon.ico") @(16, 32, 48)
+# Touch and manifest icons: opaque full-bleed squares so iPhone Safari shows
+# the Miden mark for a bookmark / favorite, never a blank or white tile.
+Save-Png (New-OpaqueTileBitmap 180) (Join-Path $root "docs\apple-touch-icon.png")
+Save-Png (New-OpaqueTileBitmap 192) (Join-Path $root "docs\icon-192.png")
+Save-Png (New-OpaqueTileBitmap 512) (Join-Path $root "docs\icon-512.png")
+
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$pinnedSvg = @'
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <path fill="#000000" d="M 36.5 5 C 20.5 9 8.5 22 8.5 37 C 8.5 50 19.5 59 32.5 59 C 46.5 59 55.5 50 55.5 37 C 55.5 33 53.5 28 50.5 24 C 49.5 35 42.5 43 31.5 43 C 21.5 43 15.5 36 15.5 29 C 15.5 20 25.5 11 36.5 5 Z M 32.5 19 C 33.9 25.6 35.5 27.2 41.5 28.5 C 35.5 29.8 33.9 31.4 32.5 38 C 31.1 31.4 29.5 29.8 23.5 28.5 C 29.5 27.2 31.1 25.6 32.5 19 Z" />
+</svg>
+'@
+[System.IO.File]::WriteAllText((Join-Path $root "docs\safari-pinned-tab.svg"), $pinnedSvg, $utf8NoBom)
+$manifest = @'
+{
+  "name": "Miden",
+  "short_name": "Miden",
+  "description": "Roblox optimized. Nothing else.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
+'@
+[System.IO.File]::WriteAllText((Join-Path $root "docs\site.webmanifest"), $manifest, $utf8NoBom)
 
 # The app draws its mark as vectors from the same geometry in ui.rs. Keep the
 # icon set lean: every extra entry is embedded into every Miden exe.
@@ -198,4 +247,4 @@ $cg.Dispose()
 Save-Png $card (Join-Path $root "docs\og.png")
 $card.Dispose()
 foreach ($o in @($lightFont, $midFont, $smallFont, $ink, $mutedBrush, $faintBrush, $fmt)) { $o.Dispose() }
-Write-Host "wrote assets/logo.png, assets/logo-dark.png, assets/miden.ico ($((Get-Item $ico).Length) bytes), docs favicons and docs/og.png"
+Write-Host "wrote assets/logo.png, assets/logo-dark.png, assets/miden.ico ($((Get-Item $ico).Length) bytes), docs icons, manifest, pinned-tab SVG and docs/og.png"

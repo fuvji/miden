@@ -209,6 +209,25 @@ fn clean_extra_content(install: &Install, report: &mut Report) {
         }
     }
     batch.report(report, "Erased extra ExtraContent/models folders");
+
+    // LuaPackages: keep only Packages/_Index/BuilderIcons.
+    let lua = extra.join("LuaPackages");
+    let mut lua_batch = Batch::default();
+    for (dir, keep) in [
+        (lua.clone(), &["Packages"][..]),
+        (lua.join("Packages"), &["_Index"][..]),
+        (lua.join("Packages").join("_Index"), rules::EXTRA_LUAPACKAGE_KEEP),
+    ] {
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !keep.iter().any(|k| *k == name) {
+                    lua_batch.purge(&entry.path());
+                }
+            }
+        }
+    }
+    lua_batch.report(report, "Erased unused LuaPackages folders");
 }
 
 fn clean_shaders(install: &Install, report: &mut Report) {
@@ -239,13 +258,34 @@ fn clean_content(install: &Install, report: &mut Report) {
     let textures = content.join("textures");
 
     let mut batch = Batch::default();
+    for name in rules::CONTENT_JUNK_DIRS {
+        batch.purge(&content.join(name));
+    }
+    for name in rules::CONFIG_JUNK_DIRS {
+        batch.purge(&content.join("configs").join(name));
+    }
     for name in rules::STUDIO_TEXTURE_DIRS.iter().chain(rules::TEXTURE_JUNK_DIRS) {
         batch.purge(&textures.join(name));
     }
     for name in rules::STUDIO_TEXTURE_FILES {
         batch.purge(&textures.join(name));
     }
-    batch.report(report, "Removed Studio and unused player textures");
+    // Console-only emote wheel art never loads on desktop.
+    let emotes = textures.join("ui").join("Emotes");
+    for rel in crate::custom::EMOTE_JUNK_SUBDIRS {
+        batch.purge(&emotes.join(rel));
+    }
+    // Default particle sheets go; the two Miden ForceField bubble maps stay.
+    let particles = textures.join("particles");
+    if let Ok(entries) = fs::read_dir(&particles) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !crate::custom::FORCEFIELD_FILES.contains(&name.as_str()) {
+                batch.purge(&entry.path());
+            }
+        }
+    }
+    batch.report(report, "Removed Studio, sky, water, particle and unused player files");
 }
 
 /// Erase the font families Roblox ships inside `content/fonts` that the player
@@ -478,22 +518,25 @@ const AVATAR_RUNTIME_FILES: &[&str] = &[
     "content/avatar/unification/AdapterReference.rbxm",
     "content/avatar/compositing/CompositQuad.mesh",
     "content/textures/AvatarEditorImages/AvatarEditor.png",
-    "content/textures/sky/sky512_up.tex",
     "content/textures/plastic/diffuse.dds",
     "content/textures/brdfLUT.dds",
     "content/textures/studs.dds",
     "content/textures/wangIndex.dds",
-    "content/textures/water/normal_01.dds",
-    "content/textures/ui/Shell/Icons/PlatformLogo.png",
-    "content/sky/moon.jpg",
-    "content/sounds/action_jump.mp3",
-    "content/models/Thumbnails/Mannequins/R15.rbxm",
-    "content/configs/DateTimeLocaleConfigs/en-us.json",
-    "content/configs/GameControllerConfigs/gamecontrollerdb.txt",
-    "ExtraContent/textures/ui/AvatarExperience/AvatarExperienceSkyboxDarkTheme.png",
-    "ExtraContent/textures/ui/ImageSet/LuaApp/img_set_1x_1.png",
-    "ExtraContent/textures/sky/white.png",
-    "ExtraContent/LuaPackages/Packages/_Index/FoundationImages/FoundationImages/SpriteSheets/img_set_1x_1.png",
+    "content/configs/CrossExpVoicePatchConfig/CrossExpVoicePatchConfig.json",
+    "content/configs/DataModelPatchConfig/DataModelPatchConfig.json",
+    "content/configs/InExperiencePatchConfig/InExperiencePatchConfig.json",
+    "content/configs/OtaPatchConfigs/DiscoveryOtaPatchConfig.json",
+    "content/configs/PlaybackAppPatchConfig/PlaybackAppPatchConfig.json",
+    "content/configs/ReflectionLoggerConfig/EphemeralCounterWhitelist.json",
+    "content/configs/UniversalAppPatchConfig/UniversalAppPatchConfig.json",
+    "ExtraContent/places/Maquettes.rbxl",
+    "ExtraContent/places/Mobile.rbxl",
+    "ExtraContent/places/MobileChatPlace.rbxl",
+    "ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json",
+    "ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Filled.ttf",
+    "ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf",
+    "ExtraContent/models/UniversalApp/UniversalApp.rbxm",
+    "ExtraContent/models/InExperience/InExperience.rbxm",
     "ExtraContent/models/AvatarContextMenu/AvatarContextArrow.rbxm",
     "ExtraContent/models/AccessoryAdjustment/Ring.rbxm",
 ];
@@ -504,28 +547,17 @@ fn anchor_package(rel: &str) -> Option<&'static str> {
         Some("content-avatar")
     } else if rel.starts_with("content/textures/AvatarEditorImages/") {
         Some("content-textures2")
-    } else if rel.starts_with("content/textures/sky/")
-        || rel.starts_with("content/textures/plastic/")
-        || rel.starts_with("content/textures/water/")
-        || rel.starts_with("content/textures/ui/Shell/")
+    } else if rel.starts_with("content/textures/plastic/")
         || matches!(rel, "content/textures/brdfLUT.dds" | "content/textures/studs.dds" | "content/textures/wangIndex.dds")
     {
         Some("content-textures3")
-    } else if rel.starts_with("content/sky/") {
-        Some("content-sky")
-    } else if rel.starts_with("content/sounds/") {
-        Some("content-sounds")
-    } else if rel.starts_with("content/models/") {
-        Some("content-models")
     } else if rel.starts_with("content/configs/") {
         Some("content-configs")
-    } else if rel.starts_with("ExtraContent/textures/") {
-        Some("extracontent-textures")
-    } else if rel.starts_with("ExtraContent/LuaPackages/Packages/_Index/FoundationImages/") {
+    } else if rel.starts_with("ExtraContent/places/") {
+        Some("extracontent-places")
+    } else if rel.starts_with("ExtraContent/LuaPackages/") {
         Some("extracontent-luapackages")
-    } else if rel.starts_with("ExtraContent/models/AvatarContextMenu/")
-        || rel.starts_with("ExtraContent/models/AccessoryAdjustment/")
-    {
+    } else if rel.starts_with("ExtraContent/models/") {
         Some("extracontent-models")
     } else {
         None
@@ -683,14 +715,14 @@ fn fetch_roblox_package(version: &str, package: &str, work: &Path) -> Option<Pat
     }
 }
 
-/// Restore every runtime piece the Avatar menu, the character and its 3D
-/// preview need: avatar heads, models, scripts, dynamic heads, unification and
-/// compositing data, editor art, sky, plastic, water and material textures,
-/// sky files, default sounds, thumbnail scenes, configs, the extra app UI
-/// textures, FoundationImages sprite sheets and the two Avatar menu model
-/// packs. Downloads only the official packages for this exact Roblox version
-/// from Roblox's CDN; existing files are never overwritten. Only runs on
-/// Windows for a real version folder.
+/// Restore the lean runtime the app and Avatar preview need: avatar heads,
+/// models, scripts, dynamic heads, unification and compositing data, editor
+/// art, plastic and material textures, the seven patch config folders, the
+/// three place shells, the BuilderIcons package and the four runtime model
+/// packs (UniversalApp, InExperience, AvatarContextMenu, AccessoryAdjustment).
+/// Downloads only the official packages for this exact Roblox version from
+/// Roblox's CDN; existing files are never overwritten. Only runs on Windows
+/// for a real version folder.
 fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
     if install.platform != Platform::Windows {
         return;
@@ -745,24 +777,16 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
             }
         }
 
-        // Sky, plastic, water, material maps and the Shell icons from textures3.
-        let more_textures = missing_under(&missing, "content/textures/sky/")
-            || missing_under(&missing, "content/textures/plastic/")
-            || missing_under(&missing, "content/textures/water/")
-            || missing_under(&missing, "content/textures/ui/Shell/")
+        // Plastic material maps used by the avatar preview from textures3.
+        let more_textures = missing_under(&missing, "content/textures/plastic/")
             || ["content/textures/brdfLUT.dds", "content/textures/studs.dds", "content/textures/wangIndex.dds"]
                 .iter()
                 .any(|rel| missing.contains(rel));
         if more_textures {
             match fetch("content-textures3") {
                 Some(out) => {
-                    for dir in ["sky", "plastic", "water"] {
-                        if let Some(src) = find_dir(&out, dir, 3) {
-                            restored += copy_missing_tree(&src, &textures.join(dir));
-                        }
-                    }
-                    if let Some(src) = find_dir(&out, "Shell", 4) {
-                        restored += copy_missing_tree(&src, &textures.join("ui").join("Shell"));
+                    if let Some(src) = find_dir(&out, "plastic", 3) {
+                        restored += copy_missing_tree(&src, &textures.join("plastic"));
                     }
                     restored += copy_missing_files(&out, &textures, &["brdfLUT.dds", "studs.dds", "wangIndex.dds"]);
                 }
@@ -770,44 +794,50 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
             }
         }
 
-        // Sky files, default sounds, thumbnail scenes and configs.
-        for (prefix, package, dir) in [
-            ("content/sky/", "content-sky", "sky"),
-            ("content/sounds/", "content-sounds", "sounds"),
-            ("content/models/", "content-models", "models"),
-            ("content/configs/", "content-configs", "configs"),
-        ] {
-            if !missing_under(&missing, prefix) {
-                continue;
-            }
-            match fetch(package) {
-                Some(out) => restored += copy_missing_tree(&out, &content.join(dir)),
+        // The seven tiny patch config folders the app reads at start.
+        if missing_under(&missing, "content/configs/") {
+            match fetch("content-configs") {
+                Some(out) => {
+                    for dir in rules::CONFIG_KEEP {
+                        let src = find_dir(&out, dir, 3).unwrap_or_else(|| out.join(dir));
+                        if src.is_dir() {
+                            restored += copy_missing_tree(&src, &content.join("configs").join(dir));
+                        }
+                    }
+                }
                 None => failed = true,
             }
         }
 
-        // The app shell textures the Avatar preview backdrop and UI icons use.
-        if missing_under(&missing, "ExtraContent/textures/") {
-            match fetch("extracontent-textures") {
-                Some(out) => restored += copy_missing_tree(&out, &extra.join("textures")),
+        // The three place shells the app opens before the Lua app starts.
+        if missing_under(&missing, "ExtraContent/places/") {
+            match fetch("extracontent-places") {
+                Some(out) => {
+                    let src = find_dir(&out, "places", 2).unwrap_or_else(|| out.clone());
+                    restored += copy_missing_tree(&src, &extra.join("places"));
+                }
                 None => failed = true,
             }
         }
 
-        // FoundationImages sprite sheets inside the Lua package index.
-        if missing_under(&missing, "ExtraContent/LuaPackages/Packages/_Index/FoundationImages/") {
-            match fetch("extracontent-luapackages").and_then(|out| find_dir(&out, "FoundationImages", 5)) {
-                Some(src) => restored += copy_missing_tree(&src, &extra.join("LuaPackages/Packages/_Index/FoundationImages")),
+        // BuilderIcons fonts and map inside the Lua package index.
+        if missing_under(&missing, "ExtraContent/LuaPackages/") {
+            match fetch("extracontent-luapackages") {
+                Some(out) => {
+                    if let Some(src) = find_dir(&out, "BuilderIcons", 5) {
+                        restored += copy_missing_tree(&src, &extra.join("LuaPackages/Packages/_Index/BuilderIcons"));
+                    }
+                }
                 None => failed = true,
             }
         }
 
-        // The Avatar context menu arrow and accessory adjustment ring packs.
+        // The app shells (UniversalApp, InExperience) and the Avatar menu packs.
         let model_missing: Vec<&str> = missing.iter().copied().filter(|rel| rel.starts_with("ExtraContent/models/")).collect();
         if !model_missing.is_empty() {
             match fetch("extracontent-models") {
                 Some(out) => {
-                    for name in ["AvatarContextMenu", "AccessoryAdjustment"] {
+                    for name in ["UniversalApp", "InExperience", "AvatarContextMenu", "AccessoryAdjustment"] {
                         let prefix = format!("ExtraContent/models/{name}/");
                         if !model_missing.iter().any(|rel| rel.starts_with(&prefix)) {
                             continue;
@@ -932,31 +962,41 @@ pub fn settings_match(install: &Install) -> bool {
 
 // ---------- Fonts and BuilderIcons ----------
 
+fn builder_icons_dir(install: &Install) -> PathBuf {
+    install.extra_content().join("LuaPackages").join("Packages").join("_Index").join("BuilderIcons").join("BuilderIcons")
+}
+
 fn builder_icons_path(install: &Install) -> PathBuf {
-    install.extra_content().join("LuaPackages").join("Packages").join("_Index").join("BuilderIcons").join("BuilderIcons").join("BuilderIcons.json")
+    builder_icons_dir(install).join("BuilderIcons.json")
 }
 
 fn builder_icons_match(install: &Install) -> bool {
     match fs::read(builder_icons_path(install)) {
         Ok(data) => data == assets::BUILDER_ICONS.as_bytes(),
-        Err(_) => true,
+        Err(_) => false,
     }
 }
 
-/// Rewrite BuilderIcons.json without whitespace: same faces, same asset IDs,
-/// fewer bytes, no visual change.
+/// Write BuilderIcons.json compacted when it is still shipped with whitespace.
+/// When the file is missing, write Miden's compact copy so the icon font map
+/// is present; `ensure_avatar_runtime` restores the fonts themselves.
 fn install_builder_icons(install: &Install, report: &mut Report) {
     let path = builder_icons_path(install);
-    let Ok(old) = fs::read(&path) else { return };
-    if old == assets::BUILDER_ICONS.as_bytes() {
+    let old = fs::read(&path).ok();
+    if old.as_deref() == Some(assets::BUILDER_ICONS.as_bytes()) {
         return;
+    }
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
     }
     clear_readonly(&path);
     match fs::write(&path, assets::BUILDER_ICONS) {
         Ok(()) => {
-            let saved = (old.len() as u64).saturating_sub(assets::BUILDER_ICONS.len() as u64);
-            report.removed_bytes += saved;
-            report.step(format!("Compacted BuilderIcons.json ({saved} bytes lighter)"));
+            let saved = old.map(|o| (o.len() as u64).saturating_sub(assets::BUILDER_ICONS.len() as u64)).unwrap_or(0);
+            if saved > 0 {
+                report.removed_bytes += saved;
+                report.step(format!("Compacted BuilderIcons.json ({saved} bytes lighter)"));
+            }
         }
         Err(_) => report.note("Could not write BuilderIcons.json; run Miden as administrator"),
     }
@@ -1343,6 +1383,76 @@ fn clear_bloat_textures(install: &Install, backup_dir: Option<&Path>, report: &m
     }
 }
 
+// ---------- Miden emote wheel and spawn bubble textures ----------
+
+fn save_backup_once(path: &Path, data: &[u8]) {
+    if path.exists() {
+        return;
+    }
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(path, data);
+}
+
+/// Draw the Miden emote wheel over Roblox's wheel textures and write the two
+/// ForceField bubble maps. Roblox's originals are backed up once under
+/// `backup/Emotes` and `backup/Particles` so Uninstall can put them back.
+fn install_custom_textures(install: &Install, backup_dir: Option<&Path>, report: &mut Report) {
+    let textures = install.content().join("textures");
+    let emote_root = textures.join("ui").join("Emotes");
+    let mut written = 0u32;
+    let mut bytes_out = 0u64;
+    let mut failed = false;
+    for spec in crate::custom::EMOTE_SPECS {
+        let target = emote_root.join(spec.rel);
+        let current = fs::read(&target).ok();
+        if current.as_deref().map(crate::custom::has_emote_marker).unwrap_or(false) {
+            continue;
+        }
+        let png = crate::custom::render_emote(spec.kind, spec.w, spec.h, current.as_deref());
+        if let (Some(dir), Some(orig)) = (backup_dir, current.as_deref()) {
+            save_backup_once(&dir.join("Emotes").join(spec.rel), orig);
+        }
+        if let Some(parent) = target.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        clear_readonly(&target);
+        match fs::write(&target, &png) {
+            Ok(()) => {
+                written += 1;
+                bytes_out += png.len() as u64;
+            }
+            Err(_) => failed = true,
+        }
+    }
+    let particles = textures.join("particles");
+    for (name, data) in crate::custom::forcefield_files() {
+        let target = particles.join(name);
+        let current = fs::read(&target).ok();
+        if current.as_deref() == Some(data.as_slice()) {
+            continue;
+        }
+        if let (Some(dir), Some(orig)) = (backup_dir, current.as_deref()) {
+            save_backup_once(&dir.join("Particles").join(name), orig);
+        }
+        let _ = fs::create_dir_all(&particles);
+        clear_readonly(&target);
+        match fs::write(&target, &data) {
+            Ok(()) => {
+                written += 1;
+                bytes_out += data.len() as u64;
+            }
+            Err(_) => failed = true,
+        }
+    }
+    if failed {
+        report.note("Could not write some Miden emote or spawn bubble textures; run Miden as administrator");
+    } else if written > 0 {
+        report.step(format!("Styled {written} emote wheel and spawn bubble textures ({})", human_bytes(bytes_out)));
+    }
+}
+
 // ---------- Logs ----------
 
 fn logs_dir(platform: Platform) -> Option<PathBuf> {
@@ -1466,6 +1576,7 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     install_fonts_with(install, &active_font(), opts.backup_dir, &font_cache, &mut report);
     install_logos(install, opts.backup_dir, &mut report);
     clear_bloat_textures(install, opts.backup_dir, &mut report);
+    install_custom_textures(install, opts.backup_dir, &mut report);
     install_builder_icons(install, &mut report);
     if opts.clean_logs {
         // On Windows clean_post_play already purges the logs folder, so the
@@ -1552,6 +1663,20 @@ pub fn verify(install: &Install) -> Status {
             }
         }
     }
+    for (dir, keep) in [
+        (extra.join("LuaPackages"), &["Packages"][..]),
+        (extra.join("LuaPackages").join("Packages"), &["_Index"][..]),
+        (extra.join("LuaPackages").join("Packages").join("_Index"), rules::EXTRA_LUAPACKAGE_KEEP),
+    ] {
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !keep.iter().any(|k| *k == name) {
+                    add(&entry.path(), &mut bytes, &mut items);
+                }
+            }
+        }
+    }
 
     let mut shader = String::from("none");
     let shaders = install.shaders();
@@ -1581,6 +1706,53 @@ pub fn verify(install: &Install) -> Status {
     for name in rules::ROOT_JUNK_FILES {
         add(&install.root.join(name), &mut bytes, &mut items);
     }
+    for name in rules::CONTENT_JUNK_DIRS {
+        add(&content.join(name), &mut bytes, &mut items);
+    }
+    for name in rules::CONFIG_JUNK_DIRS {
+        add(&content.join("configs").join(name), &mut bytes, &mut items);
+    }
+    let emotes = textures.join("ui").join("Emotes");
+    for rel in crate::custom::EMOTE_JUNK_SUBDIRS {
+        add(&emotes.join(rel), &mut bytes, &mut items);
+    }
+    let particles = textures.join("particles");
+    if let Ok(entries) = fs::read_dir(&particles) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !crate::custom::FORCEFIELD_FILES.contains(&name.as_str()) {
+                add(&entry.path(), &mut bytes, &mut items);
+            }
+        }
+    }
+    // Emote wheel and spawn bubble textures that are not Miden's art yet.
+    let mut custom_items = 0u64;
+    let mut custom_bytes = 0u64;
+    for spec in crate::custom::EMOTE_SPECS {
+        let path = emotes.join(spec.rel);
+        match fs::read(&path) {
+            Ok(data) => {
+                if !crate::custom::has_emote_marker(&data) {
+                    custom_items += 1;
+                    custom_bytes += data.len() as u64;
+                }
+            }
+            Err(_) => custom_items += 1,
+        }
+    }
+    for (name, expected) in crate::custom::forcefield_files() {
+        let path = particles.join(name);
+        match fs::read(&path) {
+            Ok(data) if data == expected => {}
+            Ok(data) => {
+                custom_items += 1;
+                custom_bytes += data.len() as u64;
+            }
+            Err(_) => custom_items += 1,
+        }
+    }
+    items += custom_items;
+    bytes += custom_bytes;
     if install.platform == Platform::Windows && !install.root.join("RobloxCrashHandler.exe").is_file() {
         items += 1;
     }
@@ -1686,6 +1858,8 @@ pub fn apply_payload(install: &Install, backup_dir: Option<&Path>) -> Report {
     install_fonts_with(install, &active_font(), backup_dir, &payload::roblox_fonts_dir(), &mut report);
     ensure_font_families(install, &mut report);
     install_logos(install, backup_dir, &mut report);
+    install_builder_icons(install, &mut report);
+    install_custom_textures(install, backup_dir, &mut report);
     #[cfg(windows)]
     if install.platform == Platform::Windows {
         match crate::fps::apply() {
@@ -1798,6 +1972,41 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
                 report.step("Restored Roblox's original bloated textures");
             }
         }
+        lock::prepare_modify(&install.content());
+        let emote_root = install.content().join("textures/ui/Emotes");
+        let mut restored = 0u32;
+        for spec in crate::custom::EMOTE_SPECS {
+            let target = emote_root.join(spec.rel);
+            if let Ok(orig) = fs::read(dir.join("Emotes").join(spec.rel)) {
+                clear_readonly(&target);
+                if fs::write(&target, orig).is_ok() {
+                    restored += 1;
+                }
+            } else if let Ok(cur) = fs::read(&target) {
+                if crate::custom::has_emote_marker(&cur) && remove_path(&target).is_some() {
+                    restored += 1;
+                }
+            }
+        }
+        if restored > 0 {
+            report.step("Restored Roblox's original emote wheel textures");
+        }
+        let particles = install.content().join("textures/particles");
+        let mut restored = 0u32;
+        for (name, current) in crate::custom::forcefield_files() {
+            let target = particles.join(name);
+            if let Ok(orig) = fs::read(dir.join("Particles").join(name)) {
+                clear_readonly(&target);
+                if fs::write(&target, orig).is_ok() {
+                    restored += 1;
+                }
+            } else if fs::read(&target).ok().as_deref() == Some(current.as_slice()) && remove_path(&target).is_some() {
+                restored += 1;
+            }
+        }
+        if restored > 0 {
+            report.step("Restored Roblox's original spawn bubble textures");
+        }
     }
     report
 }
@@ -1833,6 +2042,9 @@ mod tests {
             "content/textures/VRStatus",
             "content/textures/SelfView",
             "content/textures/AvatarEditorImages",
+            "content/textures/ui/Emotes/TenFoot",
+            "content/textures/ui/Emotes/Editor/TenFoot",
+            "content/textures/particles",
             "content/textures/ui",
             "content/textures/Cursors",
             "content/models/AssetImporter",
@@ -1850,6 +2062,13 @@ mod tests {
             "content/configs/DateTimeLocaleConfigs",
             "content/configs/PerformanceConfigs",
             "content/configs/GameControllerConfigs",
+            "content/configs/CrossExpVoicePatchConfig",
+            "content/configs/DataModelPatchConfig",
+            "content/configs/InExperiencePatchConfig",
+            "content/configs/OtaPatchConfigs",
+            "content/configs/PlaybackAppPatchConfig",
+            "content/configs/ReflectionLoggerConfig",
+            "content/configs/UniversalAppPatchConfig",
             "ClientSettings",
             "WebView2RuntimeInstaller",
         ] {
@@ -1866,11 +2085,16 @@ mod tests {
         fs::write(version.join("ExtraContent/places/AbuseReportingTest.rbxl"), b"t").unwrap();
         fs::write(version.join("ExtraContent/places/VRFTUX.rbxl"), b"v").unwrap();
         fs::write(version.join("ExtraContent/places/Maquettes.rbxl"), b"m").unwrap();
+        fs::write(version.join("ExtraContent/places/Mobile.rbxl"), b"mb").unwrap();
+        fs::write(version.join("ExtraContent/places/MobileChatPlace.rbxl"), b"mc").unwrap();
         fs::write(version.join("ExtraContent/LuaPackages/keep.lua"), b"k").unwrap();
         fs::write(version.join("ExtraContent/LuaPackages/Packages/_Index/FoundationImages/img.png"), b"img").unwrap();
         fs::create_dir_all(version.join("ExtraContent/LuaPackages/Packages/_Index/FoundationImages/FoundationImages/SpriteSheets")).unwrap();
         fs::write(version.join("ExtraContent/LuaPackages/Packages/_Index/FoundationImages/FoundationImages/SpriteSheets/img_set_1x_1.png"), b"sprite").unwrap();
-        fs::write(version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/icon.png"), b"icon").unwrap();
+        let icon_fonts = version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font");
+        fs::create_dir_all(&icon_fonts).unwrap();
+        fs::write(icon_fonts.join("BuilderIcons-Regular.ttf"), b"regular").unwrap();
+        fs::write(icon_fonts.join("BuilderIcons-Filled.ttf"), b"filled").unwrap();
         for rel in [
             "ExtraContent/textures/ui/AvatarExperience/AvatarExperienceSkyboxDarkTheme.png",
             "ExtraContent/textures/ui/ImageSet/LuaApp/img_set_1x_1.png",
@@ -1881,7 +2105,9 @@ mod tests {
             fs::write(path, b"app-texture").unwrap();
         }
         fs::write(version.join("ExtraContent/models/UniversalApp/boot.json"), b"u").unwrap();
+        fs::write(version.join("ExtraContent/models/UniversalApp/UniversalApp.rbxm"), b"ua").unwrap();
         fs::write(version.join("ExtraContent/models/InExperience/ui.bin"), b"i").unwrap();
+        fs::write(version.join("ExtraContent/models/InExperience/InExperience.rbxm"), b"ie").unwrap();
         fs::write(version.join("ExtraContent/models/Licenses/license.txt"), b"l").unwrap();
         fs::write(version.join("ExtraContent/models/AvatarContextMenu/AvatarContextArrow.rbxm"), b"a").unwrap();
         fs::write(version.join("ExtraContent/models/AccessoryAdjustment/Ring.rbxm"), b"r").unwrap();
@@ -1916,7 +2142,25 @@ mod tests {
         fs::create_dir_all(version.join("content/models/Thumbnails/Mannequins")).unwrap();
         fs::write(version.join("content/models/Thumbnails/Mannequins/R15.rbxm"), b"mannequin").unwrap();
         fs::create_dir_all(version.join("content/configs/ReflectionLoggerConfig")).unwrap();
-        fs::write(version.join("content/configs/ReflectionLoggerConfig/logger.json"), b"l").unwrap();
+        for rel in [
+            "content/configs/CrossExpVoicePatchConfig/CrossExpVoicePatchConfig.json",
+            "content/configs/DataModelPatchConfig/DataModelPatchConfig.json",
+            "content/configs/InExperiencePatchConfig/InExperiencePatchConfig.json",
+            "content/configs/OtaPatchConfigs/DiscoveryOtaPatchConfig.json",
+            "content/configs/PlaybackAppPatchConfig/PlaybackAppPatchConfig.json",
+            "content/configs/ReflectionLoggerConfig/EphemeralCounterWhitelist.json",
+            "content/configs/UniversalAppPatchConfig/UniversalAppPatchConfig.json",
+        ] {
+            fs::write(version.join(rel), b"patch").unwrap();
+        }
+        fs::write(version.join("content/textures/particles/old_particle.dds"), b"particle").unwrap();
+        fs::write(version.join("content/textures/ui/Emotes/TenFoot/CircleBackground.png"), b"tenfoot").unwrap();
+        fs::write(version.join("content/textures/ui/Emotes/Editor/TenFoot/Wheel.png"), b"tenfoot").unwrap();
+        for spec in crate::custom::EMOTE_SPECS {
+            let path = version.join("content/textures/ui/Emotes").join(spec.rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"orig-emote").unwrap();
+        }
         fs::write(version.join("content/avatar/scripts/humanoid.lua"), b"run").unwrap();
         fs::write(version.join("content/avatar/scripts/humanoidAnimateR15.lua"), b"run-r15").unwrap();
         fs::write(version.join("content/avatar/scripts/humanoid_DEPRECATED_20260101.lua"), b"dead").unwrap();
@@ -2069,9 +2313,9 @@ mod tests {
         fs::write(install.content().join("avatar/scripts/humanoidAnimateR15.lua"), b"x").unwrap();
         fs::write(install.content().join("textures/AvatarEditorImages/AvatarEditor.png"), b"x").unwrap();
         fs::write(install.extra_content().join("models/AccessoryAdjustment/Ring.rbxm"), b"x").unwrap();
-        fs::remove_file(install.content().join("textures/sky/sky512_up.tex")).unwrap();
-        assert_eq!(avatar_runtime_missing(&install), vec!["content/textures/sky/sky512_up.tex"]);
-        let absent = vec!["content/textures/sky/sky512_up.tex".to_string()];
+        fs::remove_file(install.extra_content().join("places/Mobile.rbxl")).unwrap();
+        assert_eq!(avatar_runtime_missing(&install), vec!["ExtraContent/places/Mobile.rbxl"]);
+        let absent = vec!["ExtraContent/places/Mobile.rbxl".to_string()];
         assert!(runtime_missing_except(&install, &absent).is_empty());
         let _ = fs::remove_dir_all(&base);
     }
@@ -2114,10 +2358,11 @@ mod tests {
         // Removed.
         assert!(!install.ssl().exists(), "the whole ssl folder must be erased");
         assert!(fs::read_dir(install.platform_content().join("pc")).unwrap().next().is_none());
-        assert!(install.extra_content().join("textures/big.tex").exists(), "ExtraContent textures stay for the Avatar preview and UI");
-        assert!(install.extra_content().join("LuaPackages/Packages/_Index/FoundationImages/img.png").exists(), "FoundationImages stay");
+        assert!(!install.extra_content().join("textures").exists(), "ExtraContent textures are erased");
+        assert!(!install.extra_content().join("LuaPackages/Packages/_Index/FoundationImages").exists(), "FoundationImages are erased");
         assert!(!install.extra_content().join("translations").exists());
-        assert!(install.extra_content().join("LuaPackages/Packages/_Index/BuilderIcons/icon.png").exists());
+        assert!(install.extra_content().join("LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf").is_file());
+        assert!(!install.extra_content().join("LuaPackages/keep.lua").exists(), "loose LuaPackages files go");
         assert!(!install.extra_content().join("models/Licenses").exists());
         assert!(install.extra_content().join("models/AvatarContextMenu/AvatarContextArrow.rbxm").exists());
         assert!(install.extra_content().join("models/AccessoryAdjustment/Ring.rbxm").exists());
@@ -2126,8 +2371,10 @@ mod tests {
         assert!(!install.extra_content().join("places/AbuseReportingTest.rbxl").exists());
         assert!(!install.extra_content().join("places/VRFTUX.rbxl").exists());
         assert!(install.extra_content().join("places/Maquettes.rbxl").exists());
-        assert!(install.content().join("models/Thumbnails/scene.rbxl").exists());
-        assert!(install.content().join("configs/ReflectionLoggerConfig/logger.json").exists());
+        assert!(install.extra_content().join("places/Mobile.rbxl").exists());
+        assert!(install.extra_content().join("places/MobileChatPlace.rbxl").exists());
+        assert!(!install.content().join("models").exists(), "thumbnail scenes go");
+        assert!(install.content().join("configs/ReflectionLoggerConfig/EphemeralCounterWhitelist.json").exists());
         assert!(!install.root.join("WebView2RuntimeInstaller").exists());
         assert!(!install.root.join("RobloxPlayerInstaller.exe").exists());
         assert!(!install.content().join("textures/StudioSharedUI").exists());
@@ -2135,9 +2382,20 @@ mod tests {
         assert!(!install.content().join("textures/VRStatus").exists());
         assert!(!install.content().join("textures/SelfView").exists());
         assert!(!install.content().join("textures/ClassImages.PNG").exists());
-        assert!(install.content().join("models/AssetImporter/preview.mesh").exists(), "thumbnail and preview models stay");
-        assert!(install.content().join("sky/clouds.dds").exists(), "sky files stay for the 3D Avatar preview");
-        assert!(install.content().join("sounds/jump.mp3").exists(), "default sounds stay");
+        assert!(!install.content().join("sky").exists(), "sky files go");
+        assert!(!install.content().join("sounds").exists(), "default sounds go");
+        assert!(!install.content().join("textures/particles/old_particle.dds").exists(), "default particle sheets go");
+        let forcefield = install.content().join("textures/particles");
+        for (name, data) in crate::custom::forcefield_files() {
+            assert_eq!(fs::read(forcefield.join(name)).unwrap(), data, "{name}");
+        }
+        assert!(!install.content().join("textures/ui/Emotes/TenFoot").exists());
+        assert!(!install.content().join("textures/ui/Emotes/Editor/TenFoot").exists());
+        for spec in crate::custom::EMOTE_SPECS {
+            let data = fs::read(install.content().join("textures/ui/Emotes").join(spec.rel)).unwrap();
+            assert!(crate::custom::has_emote_marker(&data), "{} carries the Miden marker", spec.rel);
+            assert_eq!(fs::read(backup.join("Emotes").join(spec.rel)).unwrap(), b"orig-emote", "{} original backed up", spec.rel);
+        }
         for dir in ["ugcValidation", "unification", "abilities", "scripts"] {
             assert!(install.content().join("avatar").join(dir).is_dir(), "avatar/{dir} stays for the Avatar menu");
         }
@@ -2148,7 +2406,10 @@ mod tests {
         assert!(install.content().join("avatar/scripts/humanoid_DEPRECATED_20260101.lua").exists());
         assert!(install.content().join("avatar/ugcValidation/rig.rbxm").exists());
         for dir in ["DateTimeLocaleConfigs", "PerformanceConfigs", "GameControllerConfigs"] {
-            assert!(install.content().join("configs").join(dir).exists(), "configs/{dir} stays for locale and controller data");
+            assert!(!install.content().join("configs").join(dir).exists(), "configs/{dir} is bloat");
+        }
+        for dir in rules::CONFIG_KEEP {
+            assert!(install.content().join("configs").join(dir).is_dir(), "configs/{dir} stays for app start");
         }
         for rel in ["morpherEditorR15.rbxmx", "characterR15DynamicHeadV2.rbxm", "defaultDynamicHead.rbxm", "scripts/R15MoodsV2.rbxm"] {
             assert!(install.content().join("avatar").join(rel).exists(), "avatar/{rel} stays so the Avatar preview builds the character");
@@ -2166,7 +2427,6 @@ mod tests {
 
         // Kept: the crash handler is required for the player to start.
         assert!(install.root.join("RobloxCrashHandler.exe").is_file());
-        assert!(install.extra_content().join("LuaPackages/keep.lua").exists());
         assert!(install.content().join("textures/ui/health.png").exists());
         assert!(install.content().join("textures/ArrowCursor.png").exists());
         // Bloated textures are now 1x1 transparent PNGs; originals are backed up.
@@ -2473,6 +2733,10 @@ mod tests {
         assert!(!install.content().join("textures/ui/ScreenshotHud/RobloxLogo.png").exists(), "revert must not create textures Roblox does not ship");
         assert_eq!(fs::read(install.content().join("textures/explosion.png")).unwrap(), b"bloated-texture-bytes");
         assert_eq!(fs::read(install.content().join("textures/ui/Moments/big_heart.png")).unwrap(), b"bloated-texture-bytes");
+        assert_eq!(fs::read(install.content().join("textures/ui/Emotes/Large/CircleBackground.png")).unwrap(), b"orig-emote");
+        assert_eq!(fs::read(install.content().join("textures/ui/Emotes/Editor/Large/OrangeHighlight.png")).unwrap(), b"orig-emote");
+        assert_eq!(fs::read(backup.join("Emotes/Large/CircleBackground.png")).unwrap(), b"orig-emote");
+        assert!(!install.content().join("textures/particles/forcefield_glow_main.dds").exists(), "generated bubble map is removed when no original exists");
         let status = verify(&install);
         assert_eq!(status.locked, 0);
         let _ = fs::remove_dir_all(&base);

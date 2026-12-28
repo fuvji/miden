@@ -1,85 +1,44 @@
 //! Resident game session: Miden stays hidden in the background while Roblox
-//! runs. Roblox in a fullscreen game window gets Above Normal priority with
-//! power throttling off. In the Roblox menu (a focused but small window),
-//! unfocused or minimized, it drops to Idle priority, Efficiency Mode (power
-//! throttling on), the lowest memory priority and a trimmed working set at
-//! once. That keeps its network threads connected while CPU, GPU and RAM go
-//! quiet. Mouse acceleration is turned off for the session (in memory only)
-//! and restored on exit. When the last Roblox player process exits, Miden
-//! erases Roblox's logs, caches and traces and ends itself.
+//! runs. Every Roblox player process gets Above Normal priority, power
+//! throttling off and normal memory priority for the whole session. Mouse
+//! acceleration is turned off for the session (in memory only) and restored on
+//! exit. When the last Roblox player process exits, Miden erases Roblox's logs,
+//! caches and traces and ends itself.
 
 #![cfg(windows)]
 
 use crate::win;
+use std::collections::HashSet;
 use std::ffi::c_void;
 use std::path::Path;
 use std::ptr;
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-type Hwnd = *mut c_void;
 type Handle = *mut c_void;
-type Hook = *mut c_void;
 
-const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
-const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
-const WINEVENT_SKIPOWNPROCESS: u32 = 0x0002;
-const QS_ALLINPUT: u32 = 0x24FF; // QS_ALLINPUT | QS_EVENT
 const PROCESS_MEMORY_PRIORITY: u32 = 0;
 const MEMORY_PRIORITY_NORMAL: u32 = 5;
-const MEMORY_PRIORITY_VERY_LOW: u32 = 1;
-const NORMAL_PRIORITY_CLASS: u32 = 0x0000_0020;
-const PM_REMOVE: u32 = 0x0001;
 const SYNCHRONIZE: u32 = 0x0010_0000;
-const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
 const PROCESS_POWER_THROTTLING: u32 = 4;
-const WAIT_OBJECT_0: u32 = 0;
 const WAIT_TIMEOUT: u32 = 0x0000_0102;
-const MONITOR_DEFAULTTONEAREST: u32 = 2;
-/// Safety-net wakeup: focus changes and process exits wake the loop at once.
-const SAFETY_WAKE_MS: u32 = 4_000;
-/// A focused Roblox window counts as in game when it is maximized or covers
-/// at least this share of its monitor. The small Roblox menu window idles.
-const FULLSCREEN_PERCENT: i64 = 60;
+/// Safety wakeup: process exits wake the loop at once, and this picks up any
+/// newly started player process or missed exit.
+const POLL_MS: u32 = 2_000;
 const SPI_GETMOUSE: u32 = 0x0003;
 const SPI_SETMOUSE: u32 = 0x0004;
-
-#[repr(C)]
-struct Msg {
-    hwnd: Hwnd,
-    message: u32,
-    w_param: usize,
-    l_param: isize,
-    time: u32,
-    pt: [i32; 2],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct Rect {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-}
-
-#[repr(C)]
-struct MonitorInfo {
-    cb_size: u32,
-    monitor: Rect,
-    work: Rect,
-    flags: u32,
-}
-
-type WinEventProc = unsafe extern "system" fn(Hook, u32, Hwnd, i32, i32, u32, u32);
 
 #[link(name = "kernel32")]
 extern "system" {
     fn CreateJobObjectW(lpJobAttributes: *mut c_void, lpName: *const u16) -> Handle;
     fn SetInformationJobObject(hJob: Handle, infoClass: u32, info: *const c_void, length: u32) -> i32;
     fn AssignProcessToJobObject(hJob: Handle, hProcess: Handle) -> i32;
+    fn WaitForMultipleObjects(nCount: u32, lpHandles: *const Handle, bWaitAll: i32, dwMilliseconds: u32) -> u32;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn SystemParametersInfoW(uiAction: u32, uiParam: u32, pvParam: *mut c_void, fWinIni: u32) -> i32;
 }
 
 const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
@@ -195,28 +154,6 @@ fn assign_job(job: &mut Option<KillJob>, pids: &[u32]) {
     }
 }
 
-#[link(name = "user32")]
-extern "system" {
-    fn SetWinEventHook(eventMin: u32, eventMax: u32, hmodWinEventProc: *mut c_void, pfnWinEventProc: Option<WinEventProc>, idProcess: u32, idThread: u32, dwFlags: u32) -> Hook;
-    fn UnhookWinEvent(hWinEventHook: Hook) -> i32;
-    fn MsgWaitForMultipleObjectsEx(nCount: u32, pHandles: *const Handle, dwMilliseconds: u32, dwWakeMask: u32, dwFlags: u32) -> u32;
-    fn PeekMessageW(lpMsg: *mut Msg, hWnd: Hwnd, wMsgFilterMin: u32, wMsgFilterMax: u32, wRemoveMsg: u32) -> i32;
-    fn GetForegroundWindow() -> Hwnd;
-    fn GetWindowRect(hWnd: Hwnd, lpRect: *mut Rect) -> i32;
-    fn IsWindowVisible(hWnd: Hwnd) -> i32;
-    fn IsIconic(hWnd: Hwnd) -> i32;
-    fn IsZoomed(hWnd: Hwnd) -> i32;
-    fn MonitorFromWindow(hWnd: Hwnd, dwFlags: u32) -> Hwnd;
-    fn GetMonitorInfoW(hMonitor: Hwnd, lpmi: *mut MonitorInfo) -> i32;
-    fn SystemParametersInfoW(uiAction: u32, uiParam: u32, pvParam: *mut c_void, fWinIni: u32) -> i32;
-}
-
-static FOREGROUND_CHANGED: AtomicBool = AtomicBool::new(false);
-
-unsafe extern "system" fn on_foreground(_hook: Hook, _event: u32, _hwnd: Hwnd, _object: i32, _child: i32, _thread: u32, _time: u32) {
-    FOREGROUND_CHANGED.store(true, Ordering::Relaxed);
-}
-
 /// Result of one resident session.
 #[derive(Debug, Default)]
 pub struct SessionReport {
@@ -259,20 +196,6 @@ impl Drop for RawPointer {
     }
 }
 
-/// Miden itself stays at the bottom of the scheduler while it watches: Idle
-/// priority, Efficiency Mode on and the lowest memory priority, so it never
-/// takes CPU time, cache or pages from the game. Restored before cleanup.
-fn self_low_footprint(on: bool) {
-    unsafe {
-        let me = win::GetCurrentProcess();
-        win::SetPriorityClass(me, if on { IDLE_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS });
-        let mut state = win::PowerThrottlingState { version: 1, control_mask: 1, state_mask: if on { 1 } else { 0 } };
-        win::SetProcessInformation(me, PROCESS_POWER_THROTTLING, &mut state as *mut win::PowerThrottlingState as *mut c_void, std::mem::size_of::<win::PowerThrottlingState>() as u32);
-        let memory: u32 = if on { 1 } else { 5 };
-        win::SetProcessInformation(me, PROCESS_MEMORY_PRIORITY, &memory as *const u32 as *mut c_void, 4);
-    }
-}
-
 fn roblox_pids() -> Vec<u32> {
     win::processes_named("RobloxPlayerBeta.exe")
 }
@@ -283,63 +206,6 @@ fn publish_pids(shared: &Arc<Mutex<Vec<u32>>>, pids: &[u32]) {
         if guard.as_slice() != pids {
             *guard = pids.to_vec();
         }
-    }
-}
-
-fn foreground_pid() -> u32 {
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.is_null() {
-            return 0;
-        }
-        let mut pid = 0u32;
-        win::GetWindowThreadProcessId(hwnd, &mut pid);
-        pid
-    }
-}
-
-/// True only when Roblox owns the foreground and its window covers almost the
-/// whole monitor (it is in a game). The Roblox home menu is a smaller window,
-/// so it idles like a background process and gives the PC back its resources.
-fn in_fullscreen_game(pids: &[u32]) -> bool {
-    if !pids.contains(&foreground_pid()) {
-        return false;
-    }
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.is_null() || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
-            return false;
-        }
-        if IsZoomed(hwnd) != 0 {
-            return true;
-        }
-        let mut wr = Rect::default();
-        if GetWindowRect(hwnd, &mut wr) == 0 {
-            return false;
-        }
-        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        if monitor.is_null() {
-            return false;
-        }
-        let mut info: MonitorInfo = std::mem::zeroed();
-        info.cb_size = std::mem::size_of::<MonitorInfo>() as u32;
-        if GetMonitorInfoW(monitor, &mut info) == 0 {
-            return false;
-        }
-        let mw = (info.monitor.right - info.monitor.left) as i64;
-        let mh = (info.monitor.bottom - info.monitor.top) as i64;
-        let ww = (wr.right - wr.left) as i64;
-        let wh = (wr.bottom - wr.top) as i64;
-        ww > 0 && wh > 0 && mw > 0 && mh > 0 && ww * wh * 100 >= mw * mh * FULLSCREEN_PERCENT
-    }
-}
-
-/// Let the system deliver pending WinEvent callbacks. The hook procedure runs
-/// inside PeekMessage, so one call drains every queued foreground event.
-fn drain_messages() {
-    unsafe {
-        let mut msg: Msg = std::mem::zeroed();
-        while PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {}
     }
 }
 
@@ -358,34 +224,24 @@ impl Tracked {
         }
     }
 
-    /// Active: Above Normal, no power throttling, normal memory priority.
-    /// Idle (menu, unfocused or minimized): Idle priority, Efficiency Mode,
-    /// the lowest memory priority and a trimmed working set. Both keep every
-    /// thread able to run for network I/O.
-    fn set_profile(&self, active: bool) {
+    /// Above Normal priority, power throttling off, normal memory priority.
+    fn boost(&self) {
         unsafe {
-            let class = if active { win::ABOVE_NORMAL_PRIORITY_CLASS } else { IDLE_PRIORITY_CLASS };
-            win::SetPriorityClass(self.handle, class);
-            let mut state = win::PowerThrottlingState { version: 1, control_mask: 1, state_mask: if active { 0 } else { 1 } };
-            win::SetProcessInformation(self.handle, PROCESS_POWER_THROTTLING, &mut state as *mut win::PowerThrottlingState as *mut c_void, std::mem::size_of::<win::PowerThrottlingState>() as u32);
-            let memory = if active { MEMORY_PRIORITY_NORMAL } else { MEMORY_PRIORITY_VERY_LOW };
+            win::SetPriorityClass(self.handle, win::ABOVE_NORMAL_PRIORITY_CLASS);
+            let mut state = win::PowerThrottlingState { version: 1, control_mask: 1, state_mask: 0 };
+            win::SetProcessInformation(
+                self.handle,
+                PROCESS_POWER_THROTTLING,
+                &mut state as *mut win::PowerThrottlingState as *mut c_void,
+                std::mem::size_of::<win::PowerThrottlingState>() as u32,
+            );
+            let memory = MEMORY_PRIORITY_NORMAL;
             win::SetProcessInformation(self.handle, PROCESS_MEMORY_PRIORITY, &memory as *const u32 as *mut c_void, 4);
-            if !active {
-                trim(&self.handle);
-            }
         }
     }
 }
 
-/// Trim a process working set: the OS keeps only the pages in use and loads
-/// the rest back from disk when the game comes to the front again.
-fn trim(handle: &Handle) {
-    unsafe {
-        win::SetProcessWorkingSetSize(*handle, usize::MAX, usize::MAX);
-    }
-}
-
-fn sync_tracked(tracked: &mut Vec<Tracked>, pids: &[u32], active: bool) {
+fn sync_tracked(tracked: &mut Vec<Tracked>, pids: &[u32]) {
     let mut index = 0;
     while index < tracked.len() {
         if pids.contains(&tracked[index].pid) {
@@ -402,7 +258,7 @@ fn sync_tracked(tracked: &mut Vec<Tracked>, pids: &[u32], active: bool) {
             continue;
         }
         if let Some(t) = Tracked::open(pid) {
-            t.set_profile(active);
+            t.boost();
             tracked.push(t);
         }
     }
@@ -414,28 +270,11 @@ fn sync_tracked(tracked: &mut Vec<Tracked>, pids: &[u32], active: bool) {
 /// `win::is_elevated()` when the caller may run unelevated). With `overlay`
 /// the Performance stats overlay shows over the Roblox window for the whole session.
 pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> SessionReport {
-    FOREGROUND_CHANGED.store(false, Ordering::Relaxed);
-    let hook = unsafe {
-        SetWinEventHook(
-            EVENT_SYSTEM_FOREGROUND,
-            EVENT_SYSTEM_FOREGROUND,
-            ptr::null_mut(),
-            Some(on_foreground),
-            0,
-            0,
-            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
-        )
-    };
-
     let pointer = RawPointer::off();
-    self_low_footprint(true);
     let shared_pids: Arc<Mutex<Vec<u32>>> = Arc::new(Mutex::new(Vec::new()));
     let overlay = if overlay { crate::overlay::spawn(Arc::clone(&shared_pids)) } else { None };
     let mut job = KillJob::new();
     let mut tracked: Vec<Tracked> = Vec::new();
-    let mut active = true;
-    let mut seen_foreground = false;
-    let mut idle_wakes = 0u32;
 
     // Wait for the first Roblox process (up to 20 s) and boost it at once.
     let appear_deadline = Instant::now() + Duration::from_secs(20);
@@ -444,44 +283,17 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
         if !pids.is_empty() {
             publish_pids(&shared_pids, &pids);
             assign_job(&mut job, &pids);
-            sync_tracked(&mut tracked, &pids, active);
+            sync_tracked(&mut tracked, &pids);
             break;
         }
         if Instant::now() >= appear_deadline {
             break;
         }
-        unsafe {
-            MsgWaitForMultipleObjectsEx(0, ptr::null(), 15, QS_ALLINPUT, 0);
-        }
-        drain_messages();
+        std::thread::sleep(Duration::from_millis(15));
     }
 
     if !tracked.is_empty() || !roblox_pids().is_empty() {
         loop {
-            if FOREGROUND_CHANGED.swap(false, Ordering::Relaxed) {
-                let pids = roblox_pids();
-                if pids.is_empty() {
-                    break;
-                }
-                publish_pids(&shared_pids, &pids);
-                assign_job(&mut job, &pids);
-                let focused = pids.contains(&foreground_pid());
-                if focused {
-                    seen_foreground = true;
-                }
-                // In game (fullscreen and focused) gets the full budget. The
-                // menu, background and minimized windows idle at once.
-                let want = if seen_foreground { in_fullscreen_game(&pids) } else { true };
-                if want != active {
-                    active = want;
-                    idle_wakes = 0;
-                    for t in &tracked {
-                        t.set_profile(active);
-                    }
-                }
-                sync_tracked(&mut tracked, &pids, active);
-            }
-
             if tracked.is_empty() {
                 let pids = roblox_pids();
                 if pids.is_empty() {
@@ -489,51 +301,33 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
                 }
                 publish_pids(&shared_pids, &pids);
                 assign_job(&mut job, &pids);
-                sync_tracked(&mut tracked, &pids, active);
+                sync_tracked(&mut tracked, &pids);
                 if tracked.is_empty() {
                     // Processes exist but cannot be opened; poll softly.
-                    unsafe {
-                        MsgWaitForMultipleObjectsEx(0, ptr::null(), 250, QS_ALLINPUT, 0);
-                    }
+                    std::thread::sleep(Duration::from_millis(250));
                     continue;
                 }
             }
 
             let handles: Vec<Handle> = tracked.iter().map(|t| t.handle).collect();
-            let result = unsafe { MsgWaitForMultipleObjectsEx(handles.len() as u32, handles.as_ptr(), SAFETY_WAKE_MS, QS_ALLINPUT, 0) };
+            let result = unsafe { WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, POLL_MS) };
             if result == WAIT_TIMEOUT {
-                // Safety check only: pick up newly started player processes
-                // and stop when none remain. Profiles already set are left
-                // alone, so focus changes stay event-driven. While idle, keep
-                // the working sets trimmed and Miden's own pages at a minimum.
+                                // Pick up newly started player processes and stop when none remain.
                 let pids = roblox_pids();
                 if pids.is_empty() {
                     break;
                 }
+
                 publish_pids(&shared_pids, &pids);
                 assign_job(&mut job, &pids);
-                if seen_foreground {
-                    let want = in_fullscreen_game(&pids);
-                    if want != active {
-                        active = want;
-                        idle_wakes = 0;
-                        for t in &tracked {
-                            t.set_profile(active);
-                        }
-                    }
+                sync_tracked(&mut tracked, &pids);
+                // Roblox can reset its own priority while it initializes, so
+                // keep every tracked process on the session profile.
+                for t in &tracked {
+                    t.boost();
                 }
-                sync_tracked(&mut tracked, &pids, active);
-                if !active {
-                    idle_wakes += 1;
-                    if idle_wakes % 5 == 0 {
-                        for t in &tracked {
-                            trim(&t.handle);
-                        }
-                        win::trim_working_set();
-                    }
-                }
-            } else if result >= WAIT_OBJECT_0 && ((result - WAIT_OBJECT_0) as usize) < handles.len() {
-                let index = (result - WAIT_OBJECT_0) as usize;
+            } else if (result as usize) < handles.len() {
+                let index = result as usize;
                 unsafe {
                     win::CloseHandle(tracked[index].handle);
                 }
@@ -544,19 +338,11 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
                 }
                 publish_pids(&shared_pids, &pids);
                 assign_job(&mut job, &pids);
-                sync_tracked(&mut tracked, &pids, active);
+                sync_tracked(&mut tracked, &pids);
             }
-            // Messages (including WinEvent callbacks) are delivered here; a
-            // wakeup without handles means the queue has messages to pump.
-            drain_messages();
         }
     }
 
-    if !hook.is_null() {
-        unsafe {
-            UnhookWinEvent(hook);
-        }
-    }
     // The overlay closes before cleanup, so it never lingers over the desktop.
     if let Some(handle) = overlay {
         handle.stop();
@@ -572,7 +358,6 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
     // the caller can exit.
     let pointer_off = pointer.is_some();
     drop(pointer);
-    self_low_footprint(false);
     let report = crate::ops::after_play(backup, full_cleanup);
     SessionReport { cleanup_steps: report.steps, cleanup_bytes: report.removed_bytes, cleanup_items: report.removed_items, pointer_off }
 }

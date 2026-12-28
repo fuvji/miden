@@ -178,7 +178,6 @@ extern "system" {
     pub fn WaitForSingleObject(hHandle: Handle, dwMilliseconds: u32) -> u32;
     pub fn GetExitCodeProcess(hProcess: Handle, lpExitCode: *mut u32) -> Bool;
     pub fn TerminateProcess(hProcess: Handle, uExitCode: u32) -> Bool;
-    pub fn SetProcessWorkingSetSize(hProcess: Handle, dwMinimumWorkingSetSize: usize, dwMaximumWorkingSetSize: usize) -> Bool;
 }
 
 #[link(name = "advapi32")]
@@ -524,15 +523,6 @@ pub fn process_exe_paths(name: &str) -> Vec<std::path::PathBuf> {
         }
     }
     out
-}
-
-/// Release as much of this process's working set as Windows allows. Called
-/// after the window hides and after the final cleanup, so the resident Miden
-/// process keeps only a tiny footprint.
-pub fn trim_working_set() {
-    unsafe {
-        SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
-    }
 }
 
 /// Start a hidden console process (used for delayed self-deletion).

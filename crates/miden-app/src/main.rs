@@ -275,7 +275,7 @@ fn cmd_uri(uri: &str) {
 /// the install is verified once more, and Miden ends.
 #[cfg(windows)]
 fn run_session(backup: Option<&std::path::Path>) {
-    console::line("Miden is staying in the background: boost on focus, idle in the background, clean up when Roblox exits.");
+    console::line("Miden is staying in the background: Above Normal priority for Roblox, clean up when Roblox exits.");
     let session = miden_core::session::watch(backup, true, miden_core::payload::app_overlay());
     if session.pointer_off {
         console::line("Mouse acceleration was off while Roblox ran · restored");

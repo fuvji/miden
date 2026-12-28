@@ -1571,13 +1571,12 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             app.pressed = Hot::None;
             app.mouse_down = false;
             if outcome.hide {
-                // Roblox is running: hide the window and release its working
-                // set. The window does no idle work while it stays resident.
+                // Roblox is running: hide the window. It stays resident and
+                // does no idle work until the game exits.
                 unsafe {
                     KillTimer(hwnd, STATE_TIMER);
                     ShowWindow(hwnd, SW_HIDE);
                 }
-                miden_core::win::trim_working_set();
                 return 0;
             }
             invalidate(hwnd);
