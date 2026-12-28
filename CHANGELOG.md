@@ -8,7 +8,7 @@ All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag an
 - **Automatic repair:** the optimize pass detects and restores any missing runtime piece from Roblox's official packages for the installed version (`content-textures3`, `content-sky`, `content-sounds`, `content-models`, `content-configs`, `extracontent-textures` and `extracontent-luapackages` in addition to the existing avatar, editor art and model packs). Existing files are never overwritten.
 - **Kept from 1.9.2:** instant Fonts highlight, 2,028 cloud fonts with endless loading, launch retries for failed or pending auto-updates, the preview video, new link preview image and synced docs.
 
-Built size: `Miden.exe` 1,089,024 bytes (1.09 MB).
+Built size: `Miden.exe` 1,083,392 bytes (1.08 MB).
 
 ## 1.9.2 — 2026-12-28
 

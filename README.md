@@ -9,14 +9,14 @@
 
 <p align="center">
   <strong>Roblox optimized. Nothing else.</strong><br />
-  Miden, Roblox client. Cleaner. Faster. Lighter. 1.09 MB. Proprietary software by @epufk.
+  Miden, Roblox client. Cleaner. Faster. Lighter. 1.08 MB. Proprietary software by @epufk.
 </p>
 
 <p align="center">
   <a href="https://fuvji.github.io/miden"><img src="https://img.shields.io/badge/website-fuvji.github.io%2Fmiden-1f1f1f?style=flat-square&labelColor=000000" alt="Website" /></a>
   <a href="https://github.com/fuvji/Miden/releases/latest"><img src="https://img.shields.io/github/v/release/fuvji/Miden?style=flat-square&labelColor=000000&color=1f1f1f" alt="Latest release" /></a>
   <a href="https://discord.gg/fvrdYzrQjq"><img src="https://img.shields.io/badge/discord-join-5865F2?style=flat-square&labelColor=000000&logo=discord&logoColor=white" alt="Discord community" /></a>
-  <img src="https://img.shields.io/badge/size-1.09%20MB-5ad98a?style=flat-square&labelColor=000000" alt="1.09 MB" />
+  <img src="https://img.shields.io/badge/size-1.08%20MB-5ad98a?style=flat-square&labelColor=000000" alt="1.08 MB" />
   <img src="https://img.shields.io/badge/telemetry-zero-f26b6b?style=flat-square&labelColor=000000" alt="Zero telemetry" />
 </p>
 
@@ -36,7 +36,7 @@
 
 ## Highlights
 
-- **1.09 MB**, one native `.exe`. No .NET. No installer runtime. No telemetry.
+- **1.08 MB**, one native `.exe`. No .NET. No installer runtime. No telemetry.
 - **Junk gone.** ssl, translations, Studio-only tool textures and desktop-unused texture folders (`DevConsole`, `VRStatus`, `SelfView`), extra shader packs beyond the active renderer, extra `ExtraContent\models` folders (licenses, voice patches), `ExtraContent\places\VRFTUX.rbxl` and other test places, the 14 MB `RobloxPlayerInstaller.exe` leftover and old builds are erased. Bloated particle, glow, sparkle, gradient and shadow textures, plus the old lobby, legacy GUI, old PerformanceStats, Moments, VR and video-server UI textures, are rewritten as 1x1 fully transparent PNGs (originals kept in `backup\ClearTextures`); cursors, the top bar, the loading screen and gameplay UI stay. The Avatar menu and its 3D preview stay whole: `content\avatar` (character models, dynamic heads, scripts, unification, abilities and validation data), `content\textures\AvatarEditorImages` plus the sky, plastic, water and material textures, `ExtraContent\textures` (preview backdrop and app UI icons), `FoundationImages`, `content\sky`, `content\sounds`, `content\models`, `content\configs` and `ExtraContent\models\AvatarContextMenu` and `AccessoryAdjustment` stay, and any missing piece is restored automatically from Roblox's official packages for that exact version. After every play session Miden erases Roblox logs, crash dumps, telemetry and trace folders, caches, `frm.cfg` and `LocalStorage\memProfStorage*.json` memory dumps. `content\fonts` is emptied into Miden's own font cache and 42 tiny family maps point every Roblox font family at Miden's active font, so in-game text never loses its font. Roblox's logo icons are replaced by the transparent Miden mark. New default face: Green Galaxy Gaze. `BuilderIcons.json` compacted.
 - **Locked for good.** Six folders per build get a protected ACL and read-only files. Miden Keep re-tunes every new build at logon and every 5 minutes. If Roblox is missing when Miden opens, Miden installs it at once. Your in-game Roblox settings (sensitivity, volume and the rest) stay unlocked.
 - **Updates itself silently.** Miden checks GitHub for a newer release at most every six hours after a successful check (GUI start and the Keep task), downloads the official Windows zip, replaces itself and updates shortcuts and the Keep task without a prompt or a visible step. The check stamp moves only after a successful up-to-date check or install: a failed check is retried every time Miden launches (the Keep task retries after 15 minutes), and a newer release that did not finish installing is retried on every launch and Keep run until it succeeds. The next start is already the new version. `Miden.exe --update` does the same on demand.
@@ -77,7 +77,7 @@ Ping and packet loss measure the path from your PC to Roblox's edge servers. The
 | | **Miden** | Official Roblox app | Voidstrap | Fishstrap / Corestrap |
 | --- | --- | --- | --- | --- |
 | Type | **Roblox client** | Official bootstrapper | Bootstrapper fork | Bootstrapper forks |
-| Size | **1.09 MB, one .exe** | ships with Roblox | needs .NET runtime | needs .NET runtime |
+| Size | **1.08 MB, one .exe** | ships with Roblox | needs .NET runtime | needs .NET runtime |
 | Setup: Start Menu + Desktop shortcuts, Miden link handler | ✅ | ❌ | ❌ | ❌ |
 | Wipes Roblox junk, font pack and old builds | ✅ | ❌ | ❌ | ❌ |
 | Replaces Roblox logo icons with Miden's mark | ✅ | ❌ | ❌ | ❌ |
@@ -104,8 +104,8 @@ Measured on this PC, December 2026, during a live Roblox session or in a clean s
 
 | Metric | Value |
 | --- | --- |
-| `Miden.exe` size | 1,089,024 bytes (1.09 MB) |
-| `MidenLaunch.exe` size | 646,656 bytes (0.65 MB) |
+| `Miden.exe` size | 1,083,392 bytes (1.08 MB) |
+| `MidenLaunch.exe` size | 641,536 bytes (0.64 MB) |
 | Miden RAM while Roblox runs | 14 MB |
 | Roblox RAM while playing | 1,049 MB |
 | Miden CPU time while watching | 0.00 s |
