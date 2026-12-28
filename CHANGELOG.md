@@ -2,10 +2,19 @@
 
 All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag and the GitHub release.
 
+## 1.9.6 — 2026-12-28
+
+- **Place repair stays clean:** restoring `ExtraContent/places` from Roblox's official package now skips the test places and VR tutorial (`*Test.rbxl`, `*UnitTest*`, `VRFTUX`) that cleanup and verify treat as junk. One shared filter owns the rule for clean, verify and repair, so a repair pass can no longer leave the install unoptimized.
+- **Session loop hardening:** the resident wait loop caps the wait handle list at 63, recovers from unexpected wait results with a short pause instead of spinning, and keeps every tracked Roblox process boosted between polls.
+- **Smaller cleanup:** the ForceField maps are encoded once per process instead of on every status check; unused code and stale comments are removed, and the social meta description punctuation is fixed.
+- **Docs:** README, site and FAQ match the lean runtime, custom art, session priority and the missing-original ForceField backup case.
+
+Built size: `Miden.exe` 1,126,400 bytes (1.13 MB).
+
 ## 1.9.5 — 2026-12-28
 
 - **Lean runtime:** `content` keeps only what the app start and Avatar preview need (`avatar`, editor and material textures, fonts, seven patch configs). Sky, sounds, thumbnail models, `ExtraContent/textures`, `FoundationImages` and console TenFoot emote art are erased; the three place shells, BuilderIcons, the four runtime model packs and the patch configs stay and auto-repair from Roblox's official packages.
-- **Miden emote wheel and spawn bubble:** every desktop emote wheel texture (Large, Small, Editor; 1x, 2x, 3x) is redrawn in Miden style with a dark glass circle, mint-violet ring and the Miden mark in the centre; selection and highlight art keeps Roblox's original alpha. The ForceField spawn bubble uses new generated BC3/DXT5 glow and vortex textures. Originals stay in `backup/Emotes` and `backup/Particles` for Uninstall.
+- **Miden emote wheel and spawn bubble:** every desktop emote wheel texture (Large, Small, Editor; 1x, 2x, 3x) is redrawn in Miden style with a dark glass circle, mint-violet ring and the Miden mark in the centre; selection and highlight art keeps Roblox's original alpha. The ForceField spawn bubble uses new generated BC3/DXT5 glow and vortex textures. Emote originals stay in `backup/Emotes`; ForceField originals, when a build ships them, stay in `backup/Particles` for Uninstall.
 - **No throttle or idle logic:** the resident session keeps every Roblox process at Above Normal priority, power throttling off and normal memory priority; the old focus/idle/Eco drop, RAM trim and working-set trim are removed.
 - **Website:** `preview.mp4` is re-encoded at CRF 8 (H.264 High, 1920×1080, 60 fps, 12.3 Mbps, fast start), autoplays muted in a loop with no play button, fills its 16:9 slide frame edge to edge, and the slideshow auto-advances every slide including the video forever. Copy and spacing are trimmed, and the page ships an opaque 180×180 `apple-touch-icon.png`, 192/512 icons, `safari-pinned-tab.svg` and `site.webmanifest` so iPhone Safari shows the Miden bookmark icon.
 - **Docs:** README, site and FAQ now describe the lean content set, runtime repair packages, custom art and session priority.

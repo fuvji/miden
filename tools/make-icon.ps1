@@ -14,7 +14,6 @@
 #   docs/icon-192.png, docs/icon-512.png  opaque manifest icons
 #   docs/safari-pinned-tab.svg monochrome pinned-tab mask
 #   docs/site.webmanifest     web app manifest
-#   docs/og.png                1200x630 social preview card
 # The app icon and logo.png stay the bare mark on a transparent background.
 # The browser favicons sit on a dark rounded tile, so the white mark shows on
 # light and dark toolbars alike.
@@ -221,30 +220,4 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 foreach ($p in $payloads) { $bw.Write($p) }
 $bw.Close(); $fs.Close()
 
-# Social preview card (1200x630, pure black, thin type).
-$card = New-Object System.Drawing.Bitmap(1200, 630, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-$cg = [System.Drawing.Graphics]::FromImage($card)
-$cg.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-$cg.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
-$cg.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-$cg.Clear([System.Drawing.Color]::Black)
-$mark = New-MarkBitmap 184
-$cg.DrawImage($mark, 96, 223, 184, 184)
-$mark.Dispose()
-$fmt = New-Object System.Drawing.StringFormat
-$fmt.Alignment = [System.Drawing.StringAlignment]::Near
-$fmt.LineAlignment = [System.Drawing.StringAlignment]::Center
-$lightFont = New-Object System.Drawing.Font("Segoe UI Light", [single]88, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-$midFont = New-Object System.Drawing.Font("Segoe UI Light", [single]32, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-$smallFont = New-Object System.Drawing.Font("Consolas", [single]20, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-$ink = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 245, 245, 245))
-$mutedBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 170, 170, 170))
-$faintBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 110, 110, 110))
-$cg.DrawString("Miden", $lightFont, $ink, (New-Object System.Drawing.RectangleF(316, 214, 800, 100)), $fmt)
-$cg.DrawString("Optimized Roblox client. Zero bloat.", $midFont, $mutedBrush, (New-Object System.Drawing.RectangleF(320, 314, 840, 46)), $fmt)
-$cg.DrawString("fuvji.github.io/miden  /  by @epufk", $smallFont, $faintBrush, (New-Object System.Drawing.RectangleF(322, 378, 760, 34)), $fmt)
-$cg.Dispose()
-Save-Png $card (Join-Path $root "docs\og.png")
-$card.Dispose()
-foreach ($o in @($lightFont, $midFont, $smallFont, $ink, $mutedBrush, $faintBrush, $fmt)) { $o.Dispose() }
-Write-Host "wrote assets/logo.png, assets/logo-dark.png, assets/miden.ico ($((Get-Item $ico).Length) bytes), docs icons, manifest, pinned-tab SVG and docs/og.png"
+Write-Host "wrote assets/logo.png, assets/logo-dark.png, assets/miden.ico ($((Get-Item $ico).Length) bytes), docs icons, manifest and pinned-tab SVG"

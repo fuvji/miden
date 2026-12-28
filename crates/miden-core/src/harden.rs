@@ -637,17 +637,30 @@ fn version_hash(version: &str) -> Option<&str> {
     }
 }
 
+/// Test places and the VR first-run tutorial that Miden erases.
+fn is_junk_place(name: &str) -> bool {
+    rules::JUNK_PLACE_MARKERS.iter().any(|m| name.contains(m))
+}
+
 /// Copy files from `src` into `dst` that are missing in `dst`. Existing files
 /// are never overwritten. Returns how many files were copied.
 fn copy_missing_tree(src: &Path, dst: &Path) -> usize {
+    copy_missing_tree_filtered(src, dst, &|_| false)
+}
+
+/// Same as `copy_missing_tree`, skipping entries whose name matches `skip`.
+fn copy_missing_tree_filtered(src: &Path, dst: &Path, skip: &dyn Fn(&str) -> bool) -> usize {
     let Ok(entries) = fs::read_dir(src) else { return 0 };
     let mut copied = 0usize;
     for entry in entries.flatten() {
         let from = entry.path();
         let name = entry.file_name();
+        if skip(&name.to_string_lossy()) {
+            continue;
+        }
         let to = dst.join(&name);
         if from.is_dir() {
-            copied += copy_missing_tree(&from, &to);
+            copied += copy_missing_tree_filtered(&from, &to, skip);
         } else if !to.exists() {
             if let Some(parent) = to.parent() {
                 let _ = fs::create_dir_all(parent);
@@ -810,11 +823,12 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
         }
 
         // The three place shells the app opens before the Lua app starts.
+        // The official package also ships test places; those stay out.
         if missing_under(&missing, "ExtraContent/places/") {
             match fetch("extracontent-places") {
                 Some(out) => {
                     let src = find_dir(&out, "places", 2).unwrap_or_else(|| out.clone());
-                    restored += copy_missing_tree(&src, &extra.join("places"));
+                    restored += copy_missing_tree_filtered(&src, &extra.join("places"), &is_junk_place);
                 }
                 None => failed = true,
             }
@@ -942,7 +956,7 @@ fn clean_dead_files(install: &Install, report: &mut Report) {
     if let Ok(entries) = fs::read_dir(&places) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if rules::JUNK_PLACE_MARKERS.iter().any(|m| name.contains(m)) {
+            if is_junk_place(&name) {
                 batch.purge(&entry.path());
             }
         }
@@ -1766,7 +1780,7 @@ pub fn verify(install: &Install) -> Status {
     if let Ok(entries) = fs::read_dir(&places) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if rules::JUNK_PLACE_MARKERS.iter().any(|m| name.contains(m)) {
+            if is_junk_place(&name) {
                 add(&entry.path(), &mut dead.0, &mut dead.1);
             }
         }
@@ -2739,6 +2753,34 @@ mod tests {
         assert!(!install.content().join("textures/particles/forcefield_glow_main.dds").exists(), "generated bubble map is removed when no original exists");
         let status = verify(&install);
         assert_eq!(status.locked, 0);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn places_repair_skips_test_places() {
+        let base = std::env::temp_dir().join(format!("miden-places-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let src = base.join("pkg");
+        let dst = base.join("places");
+        fs::create_dir_all(&src).unwrap();
+        for name in [
+            "Maquettes.rbxl",
+            "Mobile.rbxl",
+            "MobileChatPlace.rbxl",
+            "AbuseReportingTest.rbxl",
+            "RhodiumUnitTest.rbxl",
+            "VRFTUX.rbxl",
+        ] {
+            fs::write(src.join(name), b"place").unwrap();
+        }
+        let copied = copy_missing_tree_filtered(&src, &dst, &is_junk_place);
+        assert_eq!(copied, 3, "only the three place shells are copied");
+        assert!(dst.join("Maquettes.rbxl").is_file());
+        assert!(dst.join("Mobile.rbxl").is_file());
+        assert!(dst.join("MobileChatPlace.rbxl").is_file());
+        for junk in ["AbuseReportingTest.rbxl", "RhodiumUnitTest.rbxl", "VRFTUX.rbxl"] {
+            assert!(!dst.join(junk).exists(), "{junk} must stay out of the install");
+        }
         let _ = fs::remove_dir_all(&base);
     }
 }

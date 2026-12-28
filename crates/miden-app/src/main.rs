@@ -270,9 +270,9 @@ fn cmd_uri(uri: &str) {
 }
 
 /// Stay resident while Roblox runs. The window (or console) process waits
-/// with no idle CPU, boosts the game when it has focus and idles it when it
-/// does not. When Roblox exits, Roblox's logs, caches and traces are erased,
-/// the install is verified once more, and Miden ends.
+/// with no idle CPU and keeps every Roblox process at Above Normal priority
+/// for the whole session. When Roblox exits, Roblox's logs, caches and traces
+/// are erased, the install is verified once more, and Miden ends.
 #[cfg(windows)]
 fn run_session(backup: Option<&std::path::Path>) {
     console::line("Miden is staying in the background: Above Normal priority for Roblox, clean up when Roblox exits.");

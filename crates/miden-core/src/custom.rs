@@ -73,7 +73,6 @@ pub const EMOTE_SPECS: &[EmoteSpec] = &[
 
 /// Console-only emote wheel folder (TenFoot) is not used by the desktop
 /// player and is erased together with the matching editor folder.
-pub const EMOTE_KEEP_DIRS: &[&str] = &["Large", "Small", "Editor"];
 pub const EMOTE_JUNK_SUBDIRS: &[&str] = &["TenFoot", "Editor/TenFoot"];
 
 /// Names of the spawn ForceField bubble textures.
@@ -1016,16 +1015,23 @@ pub fn encode_dds_dxt5(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
 }
 
 /// The two ForceField bubble textures, rendered at 256 px and BC3 packed.
+/// Rendered once per process: `verify` compares the installed files with the
+/// same bytes on every status check.
 pub fn forcefield_files() -> Vec<(&'static str, Vec<u8>)> {
-    let size = 256u32;
-    FORCEFIELD_FILES
-        .iter()
-        .enumerate()
-        .map(|(i, name)| {
-            let rgba = forcefield_pixels(i, size);
-            (*name, encode_dds_dxt5(&rgba, size, size))
+    static CACHE: std::sync::OnceLock<Vec<(&'static str, Vec<u8>)>> = std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let size = 256u32;
+            FORCEFIELD_FILES
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let rgba = forcefield_pixels(i, size);
+                    (*name, encode_dds_dxt5(&rgba, size, size))
+                })
+                .collect()
         })
-        .collect()
+        .clone()
 }
 
 #[cfg(test)]

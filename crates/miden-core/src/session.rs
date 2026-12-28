@@ -309,10 +309,12 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
                 }
             }
 
-            let handles: Vec<Handle> = tracked.iter().map(|t| t.handle).collect();
+            // WaitForMultipleObjects takes at most 64 handles; extra tracked
+            // processes are still checked on every poll.
+            let handles: Vec<Handle> = tracked.iter().take(63).map(|t| t.handle).collect();
             let result = unsafe { WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, POLL_MS) };
             if result == WAIT_TIMEOUT {
-                                // Pick up newly started player processes and stop when none remain.
+                // Pick up newly started player processes and stop when none remain.
                 let pids = roblox_pids();
                 if pids.is_empty() {
                     break;
@@ -339,6 +341,20 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
                 publish_pids(&shared_pids, &pids);
                 assign_job(&mut job, &pids);
                 sync_tracked(&mut tracked, &pids);
+            } else {
+                // WAIT_FAILED or an unexpected return: refresh the list and
+                // pause briefly so the loop can never spin at full CPU.
+                let pids = roblox_pids();
+                if pids.is_empty() {
+                    break;
+                }
+                publish_pids(&shared_pids, &pids);
+                assign_job(&mut job, &pids);
+                sync_tracked(&mut tracked, &pids);
+                for t in &tracked {
+                    t.boost();
+                }
+                std::thread::sleep(Duration::from_millis(250));
             }
         }
     }
