@@ -1451,6 +1451,8 @@ impl Overlay {
         let dwm_ok = extended_frame_bounds(fg, &mut rect);
         if !dwm_ok && (unsafe { GetWindowRect(fg, &mut rect) } == 0 || rect.right - rect.left <= 0 || rect.bottom - rect.top <= 0) {
             self.hide();
+            self.reset_metrics();
+            self.sync_procs(&pids);
             return;
         }
         let monitor = unsafe { MonitorFromWindow(fg, 2 /* MONITOR_DEFAULTTONEAREST */) };

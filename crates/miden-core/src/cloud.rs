@@ -95,10 +95,7 @@ const MAX_NAME: usize = 96;
 
 /// "Cursor by <uploader>" from older catalogs becomes just "<uploader>".
 fn clean_name(name: &str) -> Option<String> {
-    let mut name = name.trim();
-    if name.as_bytes().get(..9).map(|b| b.eq_ignore_ascii_case(b"cursor by")).unwrap_or(false) {
-        name = name[9..].trim();
-    }
+    let name = crate::payload::strip_cursor_by(name);
     if name.is_empty() || name.len() > MAX_NAME || !name.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
         return None;
     }

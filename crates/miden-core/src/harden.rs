@@ -1714,7 +1714,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn dynamic_head_and_mood_assets_are_found_but_classic_heads_stay() {
         let (_base, install) = sandbox("dynamic_avatar");
         let avatar = install.content().join("avatar");

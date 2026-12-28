@@ -1100,7 +1100,7 @@ pub fn pretty_name(slug: &str) -> String {
 }
 
 /// Drop a leading "Cursor by " (case-insensitive) from a cursor name or slug.
-fn strip_cursor_by(name: &str) -> &str {
+pub(crate) fn strip_cursor_by(name: &str) -> &str {
     const PREFIXES: [&str; 5] = ["cursor by ", "cursor-by-", "cursor_by_", "cursor-by", "cursor by"];
     let trimmed = name.trim();
     for prefix in PREFIXES {
@@ -1795,22 +1795,35 @@ pub fn migrate_cursor_names_in(dir: &Path) -> usize {
             continue;
         }
         let target_png = ldir.join(format!("{wanted}.png"));
+        // A failed rename (locked or read-only file) keeps the old pair and
+        // its old id in miden.json, so the next start can try again instead of
+        // pointing the settings at a file that does not exist yet.
+        let mut same_bytes = false;
         let final_slug = if target_png.is_file() {
             if fs::read(&old_png).ok() == fs::read(&target_png).ok() {
-                let _ = fs::remove_file(&old_png);
+                if fs::remove_file(&old_png).is_err() {
+                    continue;
+                }
+                same_bytes = true;
                 wanted.clone()
             } else {
                 let free = free_cursor_slug(&ldir, &wanted);
-                let _ = fs::rename(&old_png, ldir.join(format!("{free}.png")));
+                if fs::rename(&old_png, ldir.join(format!("{free}.png"))).is_err() {
+                    continue;
+                }
                 free
             }
         } else {
-            let _ = fs::rename(&old_png, &target_png);
+            if fs::rename(&old_png, &target_png).is_err() {
+                continue;
+            }
             wanted.clone()
         };
         if old_cloud.is_file() {
             let target_cloud = ldir.join(format!("{final_slug}.cloud"));
-            if target_cloud.exists() {
+            // When an identical clean cursor already existed, keep its origin:
+            // a hand-imported cursor stays custom, a cloud one stays cloud.
+            if same_bytes || target_cloud.exists() {
                 let _ = fs::remove_file(&old_cloud);
             } else {
                 let _ = fs::rename(&old_cloud, &target_cloud);
@@ -1821,8 +1834,7 @@ pub fn migrate_cursor_names_in(dir: &Path) -> usize {
     }
     let map = |id: &str| -> String {
         if let Some(slug) = id.strip_prefix("l:") {
-            let mapped = renamed.iter().find(|(old, _)| old == slug).map(|(_, new)| new.clone()).or_else(|| legacy_cursor_slug(slug));
-            if let Some(new) = mapped {
+            if let Some((_, new)) = renamed.iter().find(|(old, _)| old == slug) {
                 return format!("l:{new}");
             }
         }
