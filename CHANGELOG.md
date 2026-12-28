@@ -10,7 +10,7 @@ All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag an
 - **Website:** `preview.mp4` is re-encoded at CRF 8 (H.264 High, 1920×1080, 60 fps, 12.3 Mbps, fast start), autoplays muted in a loop with no play button, fills its 16:9 slide frame edge to edge, and the slideshow auto-advances every slide including the video forever. Copy and spacing are trimmed, and the page ships an opaque 180×180 `apple-touch-icon.png`, 192/512 icons, `safari-pinned-tab.svg` and `site.webmanifest` so iPhone Safari shows the Miden bookmark icon.
 - **Docs:** README, site and FAQ now describe the lean content set, runtime repair packages, custom art and session priority.
 
-Built size: `Miden.exe` 1,138,176 bytes (1.14 MB).
+Built size: `Miden.exe` 1,126,400 bytes (1.13 MB).
 
 ## 1.9.4 — 2026-12-28
 
