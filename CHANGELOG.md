@@ -9,6 +9,8 @@ All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag an
 - **Honest reporting and cleanup:** the UI pass reports its net size change (saved or larger for sharper icons) instead of counting only shrinking files; the ETW flush timer matches the documented 100 ms; unused frame helper functions and stale four-slot comments are removed.
 - **Docs and backup repair:** README, CHANGELOG and site describe the full UI coverage and restore whitelist. The installed `backup/UI` originals, original `face.png` and ForceField maps are restored from Roblox's official `content-textures2` package, and stale erased fonts are pruned from the installed backup.
 
+Built size: `Miden.exe` 1,076,736 bytes (1.08 MB).
+
 ## 1.10.0 — 2026-12-28
 
 - **Deep strip to launch anchors:** every `content/avatar` folder and loose file is erased except `content/avatar/compositing`; inside compositing only `CompositFullAtlasBaseTexture.mesh`, `CompositFullAtlasOverlayTexture.mesh` and `CompositTShirt.mesh` are erased and every other compositing mesh stays. `AvatarEditorImages`, `plastic`, the Bold/ExtraBold/Medium Builder Sans slots, `AvatarContextMenu`, `AccessoryAdjustment`, `Maquettes`, extra model packs, test places and the rest of the old runtime junk are gone. `content/fonts` keeps one slot (`BuilderSans-Regular.otf`) and 42 family maps point every face at it.
