@@ -4,7 +4,8 @@
 // the built exes and docs/catalog/*.json, so no figure is typed by hand.
 //
 // Usage: node tools/sync-docs.mjs [--exe path/to/Miden.exe]
-// (bun tools/sync-docs.mjs works too). Run it after `cargo build --release`.
+// (bun tools/sync-docs.mjs works too). Without --exe it reads the installed
+// Miden.exe (the published release build) when present, else target/release.
 
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -39,7 +40,9 @@ const totalFonts = builtinFonts + cloudFonts;
 const totalCursors = builtinCursors + cloudCursors;
 
 const exeArg = process.argv.indexOf("--exe");
-const exePath = exeArg > 0 ? resolve(process.argv[exeArg + 1]) : join(root, "target", "release", "Miden.exe");
+const installedExe = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "Programs", "Miden", "Miden.exe") : null;
+const defaultExe = installedExe && existsSync(installedExe) ? installedExe : join(root, "target", "release", "Miden.exe");
+const exePath = exeArg > 0 ? resolve(process.argv[exeArg + 1]) : defaultExe;
 const launchPath = join(dirname(exePath), "MidenLaunch.exe");
 const htmlBefore = read("docs/index.html");
 const readmeBefore = read("README.md");

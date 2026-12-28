@@ -498,9 +498,100 @@ const AVATAR_RUNTIME_FILES: &[&str] = &[
     "ExtraContent/models/AccessoryAdjustment/Ring.rbxm",
 ];
 
+/// Official package that ships each runtime anchor.
+fn anchor_package(rel: &str) -> Option<&'static str> {
+    if rel.starts_with("content/avatar/") {
+        Some("content-avatar")
+    } else if rel.starts_with("content/textures/AvatarEditorImages/") {
+        Some("content-textures2")
+    } else if rel.starts_with("content/textures/sky/")
+        || rel.starts_with("content/textures/plastic/")
+        || rel.starts_with("content/textures/water/")
+        || rel.starts_with("content/textures/ui/Shell/")
+        || matches!(rel, "content/textures/brdfLUT.dds" | "content/textures/studs.dds" | "content/textures/wangIndex.dds")
+    {
+        Some("content-textures3")
+    } else if rel.starts_with("content/sky/") {
+        Some("content-sky")
+    } else if rel.starts_with("content/sounds/") {
+        Some("content-sounds")
+    } else if rel.starts_with("content/models/") {
+        Some("content-models")
+    } else if rel.starts_with("content/configs/") {
+        Some("content-configs")
+    } else if rel.starts_with("ExtraContent/textures/") {
+        Some("extracontent-textures")
+    } else if rel.starts_with("ExtraContent/LuaPackages/Packages/_Index/FoundationImages/") {
+        Some("extracontent-luapackages")
+    } else if rel.starts_with("ExtraContent/models/AvatarContextMenu/")
+        || rel.starts_with("ExtraContent/models/AccessoryAdjustment/")
+    {
+        Some("extracontent-models")
+    } else {
+        None
+    }
+}
+
+const RUNTIME_ABSENT_KEY: &str = "Software\\Miden\\State";
+const RUNTIME_ABSENT_VALUE: &str = "runtime_absent";
+
+/// Runtime anchors that a successfully fetched official package did not ship
+/// for this exact Roblox version, stored as `version` then one path per line
+/// under HKCU. Test installs and other platforms have no absent list.
+fn load_runtime_absent(install: &Install) -> Vec<String> {
+    #[cfg(windows)]
+    {
+        if version_hash(&install.version).is_none() {
+            return Vec::new();
+        }
+        if let Some(saved) = crate::win::reg_get_sz(crate::win::RegRoot::CurrentUser, RUNTIME_ABSENT_KEY, RUNTIME_ABSENT_VALUE) {
+            let mut lines = saved.lines();
+            if lines.next() == Some(install.version.as_str()) {
+                return lines.filter(|line| !line.is_empty()).map(str::to_string).collect();
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = install;
+    Vec::new()
+}
+
+fn save_runtime_absent(install: &Install, absent: &[String]) {
+    #[cfg(windows)]
+    {
+        if version_hash(&install.version).is_none() {
+            return;
+        }
+        if absent.is_empty() {
+            let _ = crate::win::reg_delete_value(crate::win::RegRoot::CurrentUser, RUNTIME_ABSENT_KEY, RUNTIME_ABSENT_VALUE);
+        } else {
+            let mut data = install.version.clone();
+            for rel in absent {
+                data.push('\n');
+                data.push_str(rel);
+            }
+            let _ = crate::win::reg_set_sz(crate::win::RegRoot::CurrentUser, RUNTIME_ABSENT_KEY, RUNTIME_ABSENT_VALUE, &data);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (install, absent);
+    }
+}
+
+/// Missing runtime anchors, ignoring the ones already known to be absent from
+/// the official packages for this version.
+fn runtime_missing_except(install: &Install, absent: &[String]) -> Vec<&'static str> {
+    AVATAR_RUNTIME_FILES
+        .iter()
+        .copied()
+        .filter(|rel| !install.root.join(rel).is_file() && !absent.iter().any(|old| old.as_str() == *rel))
+        .collect()
+}
+
 /// Required avatar runtime files that are missing from this install.
 pub(crate) fn avatar_runtime_missing(install: &Install) -> Vec<&'static str> {
-    AVATAR_RUNTIME_FILES.iter().copied().filter(|rel| !install.root.join(rel).is_file()).collect()
+    runtime_missing_except(install, &load_runtime_absent(install))
 }
 
 /// A real `version-<hex>` hash. Test installs (`version-test0001`) skip the
@@ -617,7 +708,14 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
         let _ = fs::create_dir_all(&work);
         let mut restored = 0usize;
         let mut failed = false;
-        let fetch = |package: &str| fetch_roblox_package(&install.version, package, &work);
+        let mut fetched: Vec<&'static str> = Vec::new();
+        let mut fetch = |package: &'static str| {
+            let out = fetch_roblox_package(&install.version, package, &work);
+            if out.is_some() {
+                fetched.push(package);
+            }
+            out
+        };
 
         // Heads, character models, dynamic heads, scripts, unification, compositing, abilities.
         if missing_under(&missing, "content/avatar/") {
@@ -723,6 +821,23 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
                 None => failed = true,
             }
         }
+
+        // An anchor that is still missing after its official package unpacked
+        // is not shipped for this version (for example a renamed asset). Mark
+        // it so verify stops counting it and Miden does not retry forever.
+        let raw_missing = runtime_missing_except(install, &[]);
+        let mut absent: Vec<String> = load_runtime_absent(install)
+            .into_iter()
+            .filter(|old| raw_missing.iter().any(|rel| old.as_str() == *rel))
+            .collect();
+        for rel in &raw_missing {
+            if let Some(package) = anchor_package(rel) {
+                if fetched.contains(&package) && !absent.iter().any(|old| old.as_str() == *rel) {
+                    absent.push((*rel).to_string());
+                }
+            }
+        }
+        save_runtime_absent(install, &absent);
 
         let _ = remove_path(&work);
         if restored > 0 {
@@ -1942,6 +2057,22 @@ mod tests {
         assert_eq!(fs::read(dst.join("characterR15.rbxm")).unwrap(), b"would-overwrite", "existing file stays untouched");
         assert!(version_hash("version-52ce6b53b208434f").is_some());
         assert!(version_hash("version-test0001").is_none(), "test folders skip the CDN repair");
+        for rel in AVATAR_RUNTIME_FILES {
+            assert!(anchor_package(rel).is_some(), "anchor {rel} must map to an official package");
+        }
+        assert_eq!(anchor_package("content/avatar/heads/head.mesh"), Some("content-avatar"));
+        assert_eq!(anchor_package("ExtraContent/models/AccessoryAdjustment/Ring.rbxm"), Some("extracontent-models"));
+        assert_eq!(anchor_package("unmapped/file.bin"), None);
+        // Put the three earlier test removals back, then check that an anchor
+        // the official package does not ship for this version stops counting
+        // once it is marked absent.
+        fs::write(install.content().join("avatar/scripts/humanoidAnimateR15.lua"), b"x").unwrap();
+        fs::write(install.content().join("textures/AvatarEditorImages/AvatarEditor.png"), b"x").unwrap();
+        fs::write(install.extra_content().join("models/AccessoryAdjustment/Ring.rbxm"), b"x").unwrap();
+        fs::remove_file(install.content().join("textures/sky/sky512_up.tex")).unwrap();
+        assert_eq!(avatar_runtime_missing(&install), vec!["content/textures/sky/sky512_up.tex"]);
+        let absent = vec!["content/textures/sky/sky512_up.tex".to_string()];
+        assert!(runtime_missing_except(&install, &absent).is_empty());
         let _ = fs::remove_dir_all(&base);
     }
 

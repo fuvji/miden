@@ -2,6 +2,14 @@
 
 All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag and the GitHub release.
 
+## 1.9.4 — 2026-12-28
+
+- **Repair loop hardening:** if a repair pass downloads an official package for the exact Roblox version and an anchor runtime file is still missing afterwards, Miden records that anchor as not shipped for this version. Verify stops counting it, so a renamed or dropped asset in a future Roblox build cannot trigger an endless download and optimize loop. A missing anchor whose package failed to download stays counted and is retried on the next launch or Keep pass.
+- **Docs accuracy:** re-measured the font pack from the official package (76 font files, 12.2 MB; 17 faces kept in Miden's 2.8 MB cache); README and site no longer say `verify` checks every file, that the whole font pack is cached, or quote an unmeasured installer size. `tools/sync-docs.mjs` defaults to the installed release binary when present.
+- **Kept from 1.9.3:** the Avatar menu and its 3D character preview stay whole, and missing runtime files are restored from Roblox's official packages for the exact version.
+
+Built size: `Miden.exe` 1,092,096 bytes (1.09 MB).
+
 ## 1.9.3 — 2026-12-28
 
 - **Avatar menu character preview fixed:** Miden no longer erases the files the Avatar page draws the character with. `ExtraContent/textures` (the Avatar preview backdrop and app UI icons), `ExtraContent/LuaPackages/Packages/_Index/FoundationImages`, the sky, plastic, water and material textures, `content/avatar` dynamic-head and mood models, `content/sky`, `content/sounds`, `content/models` thumbnail scenes and `content/configs` controller and locale tables stay. Cleanup still removes Studio-only and desktop-unused textures, unused fonts, extra shader packs, translations, extra `ExtraContent/models` folders, test places, installers and post-play logs and caches.
