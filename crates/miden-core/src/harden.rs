@@ -1714,6 +1714,38 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn dynamic_head_and_mood_assets_are_found_but_classic_heads_stay() {
+        let (_base, install) = sandbox("dynamic_avatar");
+        let avatar = install.content().join("avatar");
+        fs::create_dir_all(avatar.join("extra/deep")).unwrap();
+        fs::create_dir_all(avatar.join("characters")).unwrap();
+        for rel in ["extra/deep/NewDynamicHeadV4.rbxm", "characters/R15MoodsV3.rbxm", "extra/morpherTable.bin"] {
+            fs::write(avatar.join(rel), b"dynamic").unwrap();
+        }
+        // A classic head whose name happens to hold a marker is kept: the
+        // `heads` folder is never scanned.
+        fs::write(avatar.join("heads/HeadDynamicHead.mesh"), b"head").unwrap();
+        let mut names: Vec<String> = avatar_dynamic_files(&install)
+            .iter()
+            .map(|p| p.strip_prefix(&avatar).unwrap().to_string_lossy().replace('\\', "/"))
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec![
+                "characterR15DynamicHeadV2.rbxm",
+                "characters/R15MoodsV3.rbxm",
+                "defaultDynamicHead.rbxm",
+                "extra/deep/NewDynamicHeadV4.rbxm",
+                "extra/morpherTable.bin",
+                "morpherEditorR15.rbxmx",
+            ]
+        );
+        let _ = fs::remove_dir_all(&_base);
+    }
+
+    #[test]
     fn optimize_removes_bloat_and_keeps_runtime_assets() {
         let (base, install) = sandbox("optimize");
         let backup = base.join("backup");
