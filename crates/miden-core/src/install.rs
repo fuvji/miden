@@ -110,12 +110,13 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
     }
 
     let mut report = Report::default();
+    cleanup_stale(&dir, &mut report);
     copy_exe(source_exe, &target, "Miden.exe", &mut report)?;
     copy_exe(&src_uninstall, &target_uninstall, UNINSTALL_EXE, &mut report)?;
     copy_exe(&src_launch, &target_launch, LAUNCH_EXE, &mut report)?;
     let copyright = src_dir.join("COPYRIGHT.txt");
     if copyright.is_file() && fs::copy(&copyright, dir.join("COPYRIGHT.txt")).is_ok() {
-        report.step("Installed COPYRIGHT.txt (Miden by @fuvji)");
+        report.step("Installed COPYRIGHT.txt (Miden by @epufk)");
     }
 
     let mut made = 0u32;
@@ -287,9 +288,66 @@ fn copy_exe(src: &Path, dst: &Path, label: &str, report: &mut Report) -> Result<
         return Ok(());
     }
     win::clear_readonly_tree(dst);
-    fs::copy(src, dst).map_err(|e| format!("cannot copy {label}: {e}"))?;
-    report.step(format!("Installed {label} to your account folder (LocalAppData)"));
+    match fs::copy(src, dst) {
+        Ok(_) => {
+            report.step(format!("Installed {label} to your account folder (LocalAppData)"));
+            Ok(())
+        }
+        // The old build is still running (for example the overlay host during
+        // a Roblox session). Windows lets us rename a running exe, so put the
+        // new file in its place and delete the parked copy at reboot.
+        Err(e) if is_in_use(&e) && dst.is_file() => replace_running(src, dst, label, report).map_err(|err| format!("cannot copy {label}: {err}")),
+        Err(e) => Err(format!("cannot copy {label}: {e}")),
+    }
+}
+
+/// ERROR_SHARING_VIOLATION or ERROR_ACCESS_DENIED: the file is in use.
+fn is_in_use(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(32) | Some(5))
+}
+
+fn replace_running(src: &Path, dst: &Path, label: &str, report: &mut Report) -> std::io::Result<()> {
+    let name = dst.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Miden.exe".to_string());
+    let dir = dst.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let mut free = None;
+    for n in 1..=99u32 {
+        let candidate = dir.join(format!("{name}.old-{n}"));
+        if !candidate.exists() {
+            free = Some(candidate);
+            break;
+        }
+    }
+    let parked = free.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::Other, "no free name for the running copy"))?;
+    fs::rename(dst, &parked)?;
+    if let Err(e) = fs::copy(src, dst) {
+        // Put the old file back so the app keeps working.
+        let _ = fs::rename(&parked, dst);
+        return Err(e);
+    }
+    if !win::delete_on_reboot(&parked) {
+        report.note(format!("{} stays until it can be removed", parked.display()));
+    }
+    report.step(format!("Updated {label} in place (the old running copy is deleted at reboot)"));
     Ok(())
+}
+
+/// Remove files that older Miden versions left in the program folder and
+/// parked copies of a replaced exe once they are no longer locked.
+fn cleanup_stale(dir: &Path, report: &mut Report) {
+    let mut removed = 0u32;
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let lower = name.to_ascii_lowercase();
+            let stale = lower == "uninstall-miden.exe" || lower == "miden-cli.exe" || lower.contains(".old-");
+            if stale && fs::remove_file(entry.path()).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    if removed > 0 {
+        report.step(format!("Removed {removed} leftover files from an older Miden version"));
+    }
 }
 
 /// Make MidenLaunch.exe the handler for Roblox URL schemes under
@@ -368,8 +426,9 @@ pub fn uninstall() -> Report {
     // Release the browser link handler before the saved state is deleted.
     unregister_uri_handlers(&mut report);
 
-    // Put the original FPS cap back before the saved state is deleted.
+    // Put the original FPS cap and text size back before the saved state is deleted.
     crate::fps::restore(&mut report);
+    crate::textsize::restore(&mut report);
 
     // Put the Windows tweaks back and delete the saved state.
     let sub = tweaks::restore(&mut Report::default());
@@ -404,7 +463,8 @@ pub fn uninstall() -> Report {
     win::reg_delete_tree(RegRoot::LocalMachine, "SOFTWARE\\Miden");
     win::reg_delete_tree(RegRoot::CurrentUser, "Software\\Miden");
 
-    // Program files.
+    // Program files. Parked copies of a running older exe go too.
+    cleanup_stale(&dir, &mut report);
     if dir.is_dir() {
         let running_inside = current
             .as_ref()
@@ -546,7 +606,7 @@ fn schedule_self_delete(dir: &Path, exe_name: &str) {
     let miden = dir.join("Miden.exe");
     // ping gives the uninstaller time to exit before cmd deletes the folder.
     let command = format!(
-        "\"{comspec}\" /d /c ping -n 3 127.0.0.1 >nul & del /f /q \"{self_path}\" & del /f /q \"{miden}\" & rmdir /s /q \"{dir}\"",
+        "\"{comspec}\" /d /c ping -n 3 127.0.0.1 >nul & del /f /q \"{self_path}\" & del /f /q \"{miden}\" & del /f /q \"{dir}\\*.old-*\" & rmdir /s /q \"{dir}\"",
         self_path = self_path.display(),
         miden = miden.display(),
         dir = dir.display(),
@@ -560,7 +620,7 @@ fn register_uninstall(dir: &Path, exe: &Path) -> bool {
     let mut ok = true;
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayName", APP_NAME);
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayVersion", VERSION);
-    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "Publisher", "@fuvji");
+    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "Publisher", "@epufk");
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayIcon", &format!("{},0", exe.display()));
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "InstallLocation", &dir.to_string_lossy());
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "UninstallString", &format!("\"{}\"", uninstall.display()));

@@ -6,29 +6,30 @@
     <title>Miden — Roblox optimized. Nothing else.</title>
     <meta
       name="description"
-      content="Miden is the optimized Roblox client: wipes junk, locks every build, 12 fonts, 17 cursors, FPS cap and a live FPS overlay. 0.76 MB, zero telemetry. Made by @fuvji."
+      content="Miden is the optimized Roblox client: wipes junk, locks every build, 362 cloud cursors, 29 cloud fonts, a font size slider, FPS cap 1–1004 and a Valorant-style Performance stats strip with ping and packet loss. 0.95 MB, zero telemetry. Setup adds Start Menu and Desktop shortcuts. Made by @epufk."
     />
     <meta name="theme-color" content="#000000" />
     <link rel="canonical" href="https://fuvji.github.io/miden/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Miden" />
     <meta property="og:title" content="Miden — Roblox optimized. Nothing else." />
-    <meta property="og:description" content="The Roblox client: cleaner, faster, 0.76 MB. Live FPS overlay, 17 cursors, 12 fonts, every build locked." />
+    <meta property="og:description" content="The Roblox client: cleaner, faster, 0.95 MB. Performance stats with ping, 362 cloud cursors, 29 cloud fonts, every build locked." />
     <meta property="og:url" content="https://fuvji.github.io/miden/" />
     <meta property="og:image" content="https://fuvji.github.io/miden/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Miden — Roblox optimized. Nothing else." />
-    <meta name="twitter:description" content="The Roblox client: cleaner, faster, 0.76 MB. Live FPS overlay, 17 cursors, 12 fonts, every build locked." />
+    <meta name="twitter:description" content="The Roblox client: cleaner, faster, 0.95 MB. Performance stats with ping, 362 cloud cursors, 29 cloud fonts, every build locked." />
     <meta name="twitter:image" content="https://fuvji.github.io/miden/og.png" />
+    <link rel="icon" href="./favicon.ico" sizes="any" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="./favicon.png" type="image/png" sizes="64x64" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600&family=JetBrains+Mono:wght@300;400;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500&family=JetBrains+Mono:wght@300;400;500&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./styles.css" />
@@ -51,7 +52,7 @@
         <a href="#faq">FAQ</a>
         <a class="nav-external" href="https://github.com/fuvji/Miden">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
-      <a class="topbar-cta" href="#install">Download</a>
+      <a class="topbar-cta" href="#install">Setup</a>
     </header>
 
     <main id="main">
@@ -61,7 +62,7 @@
         <p class="brandline">Miden <span>Roblox Client</span></p>
         <p class="lede">
           Cleaner. Faster. Lighter. Miden tunes Roblox, deletes the junk and locks it in.
-          <strong>0.76 MB.</strong> No setup.
+          <strong>0.95 MB.</strong> Setup in one command.
         </p>
 
         <div class="installer" id="installer">
@@ -76,7 +77,7 @@
             <div class="installer-head">
               <div>
                 <p class="installer-title" data-os-title>Windows</p>
-                <p class="installer-meta" data-os-meta>Windows 10/11 · x64 · app</p>
+                <p class="installer-meta" data-os-meta>Windows 10/11 · x64 · Setup</p>
               </div>
               <span class="free-pill">Free · MIT</span>
             </div>
@@ -85,7 +86,7 @@
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M8 2v8m0 0 3.2-3.2M8 10 4.8 6.8M2.5 13h11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
-              <span data-download-label>Download for Windows</span>
+              <span data-download-label>Download Setup</span>
             </a>
 
             <div class="or"><span>or install from the terminal</span></div>
@@ -96,17 +97,17 @@
             </div>
 
             <p class="installer-note" data-os-note>
-              One file. Installs Roblox for you if it is missing, then wipes, tunes and locks it.
+              Setup adds Miden and Uninstall Miden to Start Menu and Desktop, makes Miden your Roblox link handler, and installs Roblox only if it is missing.
             </p>
           </div>
         </div>
 
         <ul class="chips" aria-label="Highlights">
-          <li><strong class="c-green">0.76 MB</strong> app</li>
+          <li><strong class="c-green">0.95 MB</strong> app</li>
           <li><strong class="c-green">0%</strong> idle CPU</li>
           <li><strong class="c-blue">29</strong> flags</li>
-          <li><strong class="c-violet">17</strong> cursors</li>
-          <li><strong class="c-teal">12</strong> fonts</li>
+          <li><strong class="c-violet">379</strong> cursors</li>
+          <li><strong class="c-teal">41</strong> fonts</li>
           <li><strong class="c-amber">0</strong> telemetry</li>
         </ul>
       </section>
@@ -132,27 +133,27 @@
                 <div class="slide-media overlay-demo">
                   <div class="overlay-mock">
                     <span class="mock-title">Top-right of Roblox</span>
-                    <img src="./shots/overlay.png" width="196" height="68" alt="Miden metric overlay: 55 FPS, 16.2 ms, 1% low 14, CPU 0%, GPU 4%, RAM 1.0G, with green, amber, red, blue, violet and teal values on a dark translucent rounded panel" />
-                    <span class="mock-note">Real overlay capture. Click-through. Only over Roblox.</span>
+                    <img src="./shots/overlay.png" width="1232" height="48" alt="Miden Performance stats: one slim translucent horizontal strip with FPS 118, frame time 8.5 ms, 1% low 96, CPU 24%, GPU 63%, RAM 1.5G, PING 23 ms and PACKET LOSS 0.0%" />
+                    <span class="mock-note">Real Performance stats capture. Click-through. Only over Roblox.</span>
                   </div>
                 </div>
-                <figcaption><strong>Live overlay.</strong> FPS, frame time, 1% low, CPU, GPU, RAM.</figcaption>
+                <figcaption><strong>Performance stats.</strong> FPS, frame time, 1% low, CPU, GPU, RAM, ping, packet loss.</figcaption>
               </figure>
               <figure class="slide">
-                <div class="slide-media"><img src="./shots/fps.png" width="880" height="600" loading="lazy" alt="FPS cap panel: 9999 uncapped, slider, presets 60, 120, 144, 240, Uncapped, value box and Reset" /></div>
-                <figcaption><strong>FPS cap.</strong> 9999 by default. Slide it. Type it.</figcaption>
+                <div class="slide-media"><img src="./shots/fps.png" width="880" height="600" loading="lazy" alt="FPS cap panel: 1004 uncapped, minus and plus step buttons, slider, presets 60, 120, 144, 240, Uncapped, value box and Reset" /></div>
+                <figcaption><strong>FPS cap.</strong> 1004 by default. Slide it. Step it. Type it.</figcaption>
               </figure>
               <figure class="slide">
-                <div class="slide-media"><img src="./shots/cursors.png" width="880" height="648" loading="lazy" alt="Cursors panel: one preview of Miden Aura and a grid of 17 cursor variants" /></div>
-                <figcaption><strong>17 cursors.</strong> One click. Instant apply.</figcaption>
+                <div class="slide-media"><img src="./shots/cursors.png" width="880" height="712" loading="lazy" alt="Cursors panel: Miden Aura preview, cursor size slider with minus and plus buttons, a scrollable grid of bundled and cloud cursor previews, Import, Export and Reset" /></div>
+                <figcaption><strong>17 built-in, 362 cloud cursors.</strong> Every cursor fits the Miden Aura size. Scroll to the bottom and more load themselves.</figcaption>
               </figure>
               <figure class="slide">
-                <div class="slide-media"><img src="./shots/fonts.png" width="880" height="984" loading="lazy" alt="Fonts panel: 12 fonts, each row drawn in its own font with a Roblox 0123 sample" /></div>
-                <figcaption><strong>12 fonts.</strong> Every row shows its own font.</figcaption>
+                <div class="slide-media"><img src="./shots/fonts.png" width="880" height="732" loading="lazy" alt="Fonts panel: built-in and cloud fonts, each row drawn in its own font with a Roblox 0123 sample, cloud tags, a Text size slider with minus and plus buttons, Reset, Add font and Remove" /></div>
+                <figcaption><strong>12 built-in, 29 cloud fonts.</strong> Every row shows its own font. Slide the text size. Add your own. Remove one.</figcaption>
               </figure>
               <figure class="slide">
-                <div class="slide-media"><img src="./shots/app.png" width="880" height="592" loading="lazy" alt="Miden settings panel: ClientSettings, Cursors, Font, FPS cap and Metric overlay rows, Export all, Import all, Reset all" /></div>
-                <figcaption><strong>One profile.</strong> Export all. Import all. Reset all.</figcaption>
+                <div class="slide-media"><img src="./shots/app.png" width="880" height="592" loading="lazy" alt="Miden settings panel: six rows for ClientSettings, Cursors, Font, FPS cap, Text size and Performance stats, then Export all, Import all and Reset all" /></div>
+                <figcaption><strong>One profile.</strong> Export all to Downloads. Import all. Reset all.</figcaption>
               </figure>
             </div>
           </div>
@@ -178,12 +179,14 @@
         </div>
 
         <div class="stats">
-          <div class="stat"><span class="stat-num c-green">0.76<small>MB</small></span><span class="stat-label">App size · one .exe</span></div>
+          <div class="stat"><span class="stat-num c-green">0.95<small>MB</small></span><span class="stat-label">App size · one .exe</span></div>
           <div class="stat"><span class="stat-num c-green">14<small>MB</small></span><span class="stat-label">Miden RAM while Roblox runs</span></div>
           <div class="stat"><span class="stat-num c-blue">0<small>%</small></span><span class="stat-label">Miden CPU while you play</span></div>
-          <div class="stat"><span class="stat-num c-amber">1.4<small>MB</small></span><span class="stat-label">Junk erased on the first pass</span></div>
+          <div class="stat"><span class="stat-num c-amber">12<small>MB</small></span><span class="stat-label">Junk erased on the first pass</span></div>
+          <div class="stat"><span class="stat-num c-teal">12</span><span class="stat-label">Roblox logo icons replaced by Miden's mark</span></div>
           <div class="stat"><span class="stat-num c-violet">29</span><span class="stat-label">Tuned flags · kept exact</span></div>
-          <div class="stat"><span class="stat-num c-teal">0</span><span class="stat-label">Telemetry. No pings. No logs.</span></div>
+          <div class="stat"><span class="stat-num c-blue">379</span><span class="stat-label">Cursors from the cloud · 0 B in the .exe</span></div>
+          <div class="stat"><span class="stat-num c-teal">0</span><span class="stat-label">Telemetry. No trackers. No logs.</span></div>
         </div>
 
         <div class="bars" aria-label="Memory comparison">
@@ -202,8 +205,18 @@
             <div class="bar-track"><span class="bar bar-green" style="--w: 0.6%"></span></div>
             <span class="bar-val c-green">none</span>
           </div>
+          <div class="bar-row">
+            <span class="bar-name">Miden <small>background helpers</small></span>
+            <div class="bar-track"><span class="bar bar-green" style="--w: 0%"></span></div>
+            <span class="bar-val c-green">none</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-name">Roblox <small>font pack erased</small></span>
+            <div class="bar-track"><span class="bar bar-green" style="--w: 100%"></span></div>
+            <span class="bar-val c-green">11.3 MB</span>
+          </div>
         </div>
-        <p class="fine-note">Measured on this PC, December 27, 2026: Roblox 1,049 MB and Miden 14 MB working set during a live session, Miden CPU time 0.00 s. Your numbers depend on your PC.</p>
+        <p class="fine-note">Measured on this PC, December 2026: Miden.exe 992,768 bytes; Roblox font pack 114 files and 11.3 MB erased; Roblox 1,049 MB and Miden 14 MB working set during a live session; Miden CPU time 0.00 s. Your numbers depend on your PC.</p>
       </section>
 
       <section class="section" id="features" aria-labelledby="features-title">
@@ -216,12 +229,12 @@
           <article class="card">
             <span class="icon icon-green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M6.5 7l.8 11.6A1.6 1.6 0 0 0 8.9 20h6.2a1.6 1.6 0 0 0 1.6-1.4L17.5 7M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
             <h3>Junk gone</h3>
-            <p>ssl, translations, extra textures, Studio tools, particle sheets, editor art, test places, old builds. Erased.</p>
+            <p>ssl, translations, extra textures, texture junk folders, sky, sounds, models, Studio tools, particle sheets, avatar editor art, test places, old builds. The 11.3 MB font pack moves to Miden's cache. 29 Roblox logo, Robux and Tix icons become Miden's mark. New default face: Green Galaxy Gaze.</p>
           </article>
           <article class="card">
             <span class="icon icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14.5v1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></span>
             <h3>Locked for good</h3>
-            <p>Six folders locked. Miden Keep re-tunes and re-locks after every Roblox update.</p>
+            <p>Six folders locked. Miden Keep re-tunes and re-locks after every Roblox update. Your in-game Roblox settings stay unlocked.</p>
           </article>
           <article class="card">
             <span class="icon icon-amber" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2.5 4.8 13.4H11l-1 8.1 8.2-10.9H12l1-8.1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg></span>
@@ -230,28 +243,28 @@
           </article>
           <article class="card">
             <span class="icon icon-teal" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 14h4l2.5-7 4 11 2.5-4h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
-            <h3>Live overlay</h3>
-            <p>FPS, frame time, 1% low, CPU, GPU, RAM. Top-right of Roblox only. See-through and click-through.</p>
+            <h3>Performance stats</h3>
+            <p>FPS, frame time, 1% low, CPU, GPU, RAM, ping, packet loss. One slim horizontal strip, Valorant style, top-right of Roblox only. See-through and click-through.</p>
           </article>
           <article class="card">
             <span class="icon icon-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 3.5c-1 6.4-3.6 9-10 10 6.4 1 9 3.6 10 10 1-6.4 3.6-9 10-10-6.4-1-9-3.6-10-10Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg></span>
             <h3>Your look</h3>
-            <p>17 cursors. 12 fonts with live previews. One click and it is on.</p>
+            <p>17 built-in and 362 cloud cursors. 12 built-in and 29 cloud fonts. Scroll to the bottom and the next page loads itself. Add your own cursor or font. Every cursor fits the Miden Aura size; resize from 8 to 64 px. A slider sets Roblox's text size. The × on a saved item deletes just that one.</p>
           </article>
           <article class="card">
             <span class="icon icon-green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6" /><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6" /></svg></span>
             <h3>29 tuned flags</h3>
-            <p>Clean table. Click a row, edit inline, auto-saves. Import, export, reset.</p>
+            <p>Clean table. True values green, False values red, one-click toggle. Click a row, edit inline, auto-saves. Import, export, reset.</p>
           </article>
           <article class="card">
             <span class="icon icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><path d="M12 17l4-6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></span>
-            <h3>FPS cap 9999</h3>
-            <p>Uncapped by default. Slider, presets, or type any cap. Writes Roblox's own file.</p>
+            <h3>FPS cap 1–1004</h3>
+            <p>1004 uncapped by default. Slider with − / + steps, presets, or type any cap from 1 to 1004. Writes Roblox's own file.</p>
           </article>
           <article class="card">
             <span class="icon icon-amber" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5v10m0 0 3.6-3.6M12 13.5 8.4 9.9M4 16.5v2A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
             <h3>Roblox, installed</h3>
-            <p>No Roblox? Miden grabs the official installer and sets it up. Play links from your browser open through Miden.</p>
+            <p>Setup adds Miden and Uninstall Miden to Start Menu and Desktop, makes Miden your Roblox link handler, and installs Roblox only if it is missing. A running Miden is upgraded in place; a live Roblox session is never touched. While Roblox runs, the Launch button shows <strong>Roblox is running</strong>; Miden cleans and locks the build as soon as Roblox closes.</p>
           </article>
           <article class="card">
             <span class="icon icon-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><path d="M18 15.5 21 17l-3 1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
@@ -281,13 +294,17 @@
             </thead>
             <tbody>
               <tr><th scope="row">Type</th><td class="col-miden">Roblox client</td><td>Official bootstrapper</td><td>Bootstrapper fork</td><td>Bootstrapper forks</td></tr>
-              <tr><th scope="row">Size</th><td class="col-miden"><span class="yes">✓</span> 0.76 MB, one .exe</td><td>Ships with Roblox</td><td><span class="no">✗</span> needs .NET runtime</td><td><span class="no">✗</span> needs .NET runtime</td></tr>
-              <tr><th scope="row">Wipes Roblox junk and old builds</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td></tr>
+              <tr><th scope="row">Size</th><td class="col-miden"><span class="yes">✓</span> 0.95 MB, one .exe</td><td>Ships with Roblox</td><td><span class="no">✗</span> needs .NET runtime</td><td><span class="no">✗</span> needs .NET runtime</td></tr>
+              <tr><th scope="row">Setup: Start Menu + Desktop shortcuts, Miden link handler</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td></tr>
+              <tr><th scope="row">Wipes Roblox junk, font pack and old builds</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td></tr>
+              <tr><th scope="row">Replaces 29 Roblox logo, Robux and Tix icons with Miden's mark</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td></tr>
               <tr><th scope="row">Locks every build, re-tunes after updates</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td></tr>
-              <tr><th scope="row">Tuned 29-flag ClientSettings</th><td class="col-miden"><span class="yes">✓</span> default, allowlisted</td><td><span class="no">✗</span></td><td><span class="mid">~</span> FastFlag editor</td><td><span class="mid">~</span> FastFlag editor</td></tr>
-              <tr><th scope="row">FPS cap 9999 with slider</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="mid">~</span> in-game menu</td><td><span class="mid">~</span> cap overlay</td><td><span class="mid">~</span> cap setting</td></tr>
-              <tr><th scope="row">Live metric overlay: FPS, ms, 1% low, CPU, GPU, RAM</th><td class="col-miden"><span class="yes">✓</span> built in</td><td><span class="mid">~</span> in-game stats</td><td><span class="mid">~</span> crosshair, cap</td><td><span class="no">✗</span></td></tr>
-              <tr><th scope="row">12 fonts and 17 cursors, live previews</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="no">✗</span></td><td><span class="mid">~</span> mods</td><td><span class="mid">~</span> mods</td></tr>
+              <tr><th scope="row">Tuned 29-flag ClientSettings, True green / False red</th><td class="col-miden"><span class="yes">✓</span> default, allowlisted</td><td><span class="no">✗</span></td><td><span class="mid">~</span> FastFlag editor</td><td><span class="mid">~</span> FastFlag editor</td></tr>
+              <tr><th scope="row">FPS cap 1–1004 with slider and − / + steps</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="mid">~</span> in-game menu</td><td><span class="mid">~</span> cap overlay</td><td><span class="mid">~</span> cap setting</td></tr>
+              <tr><th scope="row">Performance stats: FPS, ms, 1% low, CPU, GPU, RAM, ping, packet loss</th><td class="col-miden"><span class="yes">✓</span> built in</td><td><span class="mid">~</span> in-game stats</td><td><span class="mid">~</span> crosshair, cap</td><td><span class="no">✗</span></td></tr>
+              <tr><th scope="row">Font size slider for Roblox Text Size</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="mid">~</span> settings file only</td><td><span class="no">✗</span></td><td><span class="no">✗</span></td></tr>
+              <tr><th scope="row">362 cloud cursors, 29 cloud fonts, endless scroll, custom files, exact cursor size</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="no">✗</span></td><td><span class="mid">~</span> mods</td><td><span class="mid">~</span> mods</td></tr>
+              <tr><th scope="row">Several panels open at once, main window stays usable</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td></tr>
               <tr><th scope="row">Smart idle: Eco Mode, low memory, RAM trim</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td></tr>
               <tr><th scope="row">Windows tuning: GPU pref, Game Mode, no hibernate, DPI layer</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td><td><span class="no">✗</span></td></tr>
               <tr><th scope="row">Never writes into the running game</th><td class="col-miden"><span class="yes">✓</span></td><td><span class="yes">✓</span></td><td><span class="no">✗</span> Roblox warning, Dec 2025</td><td><span class="yes">✓</span></td></tr>
@@ -307,7 +324,7 @@
         <div class="split-copy">
           <p class="kicker">Install</p>
           <h2 id="install-title">Three steps.<br /><span class="dim">Then it is yours.</span></h2>
-          <p class="section-copy">Run the installer. Press Launch. Play. While you play, Miden watches and boosts. Close Roblox and Miden cleans up and leaves.</p>
+          <p class="section-copy">Run Setup. Press Launch. Play. While you play, Miden watches and boosts. Close Roblox and Miden cleans up and leaves.</p>
           <a class="quiet" href="https://github.com/fuvji/Miden">Read the source <span aria-hidden="true">↗</span></a>
         </div>
 
@@ -315,22 +332,22 @@
           <li>
             <span class="step-no">01</span>
             <div>
-              <h3>Install</h3>
-              <p>One command or one download. Installs for your user only. Grabs Roblox if it is missing.</p>
+              <h3>Run Setup</h3>
+              <p>One command or one download. Adds Miden and Uninstall Miden to Start Menu and Desktop, sets Miden as your Roblox link handler, and installs Roblox only if it is missing.</p>
             </div>
           </li>
           <li>
             <span class="step-no">02</span>
             <div>
               <h3>Tune &amp; lock</h3>
-              <p>Wipes junk, sets 29 flags, Minimal font, Miden Aura cursor, FPS 9999. Locks six folders.</p>
+              <p>Wipes junk, font pack and logo icons, sets 29 flags, Minimal font, Miden Aura cursor, FPS 1004. Locks six folders.</p>
             </div>
           </li>
           <li>
             <span class="step-no">03</span>
             <div>
               <h3>Launch &amp; play</h3>
-              <p>Miden hides in the background. Full speed in game. Overlay in the corner. Clean exit after.</p>
+              <p>Miden hides in the background. Full speed in game. Performance stats in the corner. Clean exit after.</p>
             </div>
           </li>
         </ol>
@@ -351,16 +368,17 @@
             <p>No. Miden already did it. Adding more boosters or flags only adds bloat.</p>
           </details>
           <details>
-            <summary>What is the metric overlay?</summary>
-            <p>A small see-through panel in the top-right corner, only over Roblox. It shows FPS, frame time, 1% low, CPU, GPU and RAM. Turn it off in the spark icon → Metric overlay.</p>
+            <summary>What is Performance stats?</summary>
+            <p>One slim see-through horizontal strip in the top-right corner, only over Roblox. It shows FPS, frame time, 1% low, CPU, GPU, RAM, ping and packet loss in one row, Valorant style. Turn it off in the spark icon → Performance stats.</p>
+            <p>Ping and packet loss measure the path from your PC to Roblox's edge servers with echo probes. They are not the game server's own UDP ping, which Roblox does not show. If your network blocks echo requests, both values show "—".</p>
           </details>
           <details>
             <summary>Does the overlay slow my game or get me banned?</summary>
-            <p>No. It reads Windows' own frame events (the same data Intel PresentMon uses). Nothing is injected, hooked or written into Roblox.</p>
+            <p>No. Frame data comes from Windows' own present events (the same source Intel PresentMon uses) and ping is a standard Windows echo request. Nothing is injected, hooked or written into Roblox.</p>
           </details>
           <details>
             <summary>Does the overlay show in fullscreen?</summary>
-            <p>Yes. Miden sets Roblox to borderless fullscreen, so the overlay stays on top without v-sync or input delay. Windows exclusive mode blocks every overlay, so Miden does not use it.</p>
+            <p>Yes. Miden sets Roblox to borderless fullscreen, so Performance stats stays on top without v-sync or input delay. Windows exclusive mode blocks every overlay, so Miden does not use it.</p>
           </details>
           <details>
             <summary>Will my settings break after a Roblox update?</summary>
@@ -368,7 +386,7 @@
           </details>
           <details>
             <summary>Does Miden phone home?</summary>
-            <p>No telemetry. No analytics. No update checks. No logs. The only network call downloads Roblox if it is missing.</p>
+            <p>No telemetry. No analytics. No update checks. No logs. Network calls: Roblox's installer when Roblox is missing (Setup only), the cloud cursor and font catalog when you open Cursors or Fonts and scroll to the bottom (the next page loads by itself), and Performance stats' echo probes (two a second to Roblox's edge server) only while the panel is on screen over Roblox.</p>
           </details>
           <details>
             <summary>Is it signed?</summary>
@@ -376,7 +394,7 @@
           </details>
           <details>
             <summary>How do I keep my settings on a new PC?</summary>
-            <p>Spark icon → Export all. On the new PC → Import all. ClientSettings, cursor, font, FPS cap and overlay in one file.</p>
+            <p>Spark icon → Export all (saved to Downloads). On the new PC → Import all. ClientSettings, cursors and saved library, fonts, FPS cap, cursor size, text size and Performance stats in one file.</p>
           </details>
           <details>
             <summary>How do I remove everything?</summary>
@@ -393,10 +411,10 @@
         <img class="dev-avatar" src="./dev.jpg" width="76" height="76" loading="lazy" alt="Developer avatar" />
         <div class="dev-info">
           <p class="kicker">Developer</p>
-          <h2 id="dev-title">fuvji</h2>
+          <h2 id="dev-title">epufk</h2>
           <p>One developer. Pure Rust. One tiny .exe. No company, no ads, no tracking. MIT licensed.</p>
         </div>
-        <a class="dev-link" href="https://github.com/fuvji">github.com/fuvji <span aria-hidden="true">↗</span></a>
+        <a class="dev-link" href="https://github.com/epufk">github.com/epufk <span aria-hidden="true">↗</span></a>
       </section>
     </main>
 
@@ -407,7 +425,7 @@
           <span class="brand-name">Miden</span>
           <span class="brand-tag">Roblox Client</span>
         </a>
-        <p>Roblox, stripped to the metal. Zero bloat. Made by <a href="https://github.com/fuvji">@fuvji</a>.</p>
+        <p>Roblox, stripped to the metal. Zero bloat. Made by <a href="https://github.com/epufk">@epufk</a>.</p>
       </div>
       <nav class="footer-links" aria-label="Footer">
         <a href="https://github.com/fuvji/Miden">GitHub</a>

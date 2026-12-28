@@ -29,6 +29,9 @@ pub enum Action {
 /// Posted by a worker thread when an action finishes; lParam is a boxed Outcome.
 #[cfg(windows)]
 pub const WM_APP_DONE: u32 = 0x8000 + 1;
+/// Posted by a tool panel when it closes so the main window can refresh.
+#[cfg(windows)]
+pub const WM_APP_PANELS_CHANGED: u32 = 0x8000 + 3;
 
 /// Everything the window shows about the current Roblox install.
 #[cfg(windows)]
@@ -40,13 +43,23 @@ pub struct Info {
     pub locked: u32,
     pub lock_total: u32,
     pub optimized: bool,
+    pub running: bool,
 }
 
 #[cfg(windows)]
 impl Info {
     pub fn gather() -> Info {
+        let running = miden_core::ops::roblox_running();
         match miden_core::ops::status_latest() {
-            Some((_install, status)) => Info::from_status(&status),
+            Some((_install, status)) => Info {
+                found: true,
+                bloat_bytes: status.bloat_bytes,
+                bloat_items: status.bloat_items,
+                locked: status.locked,
+                lock_total: status.lock_total,
+                optimized: status.optimized,
+                running,
+            },
             None => Info::missing(),
         }
     }
@@ -59,6 +72,7 @@ impl Info {
             locked: 0,
             lock_total: 6,
             optimized: false,
+            running: false,
         }
     }
 
@@ -70,6 +84,7 @@ impl Info {
             locked: status.locked,
             lock_total: status.lock_total,
             optimized: status.optimized,
+            running: miden_core::ops::roblox_running(),
         }
     }
 
@@ -150,13 +165,13 @@ Usage:
   Miden --optimize      Strip bloat, install settings, cursors, font and FPS cap, lock folders
   Miden --status        Show the newest Roblox install and its state
   Miden --restore       Unlock the folders so Roblox can update again
-  Miden --fps [value]   Show or set the Roblox FPS cap (10-9999, 9999 = uncapped)
+  Miden --fps [value]   Show or set the Roblox FPS cap (1-1004, 1004 = uncapped)
   Miden --font [name]   List the Roblox UI fonts, or set one (default: Minimal)
   Miden --cursors [id]  List the cursor variants, or set one by name or index
   Miden --export <file> Write the whole Miden profile to one settings file
   Miden --import <file> Load a Miden settings file and apply it
-  Miden --reset-all     Reset ClientSettings, cursors, font, FPS cap and overlay to defaults
-  Miden --overlay [on|off]  Show or set the metric overlay over Roblox
+  Miden --reset-all     Reset ClientSettings, cursors, font, FPS cap, text size and stats to defaults
+  Miden --overlay [on|off]  Show or set the Performance stats overlay over Roblox
   Miden --versions      List every detected Roblox install
   Miden --install       Install Miden; install Roblox Player too when it is missing
   Miden --uninstall     Remove every change Miden made
@@ -314,21 +329,28 @@ fn cmd_install(args: &[String]) {
 
     let dir = install::install_dir();
     let backup = dir.join("backup");
-    if miden_core::discover::find_latest().is_none() && !quiet {
-        console::line("Roblox Player is missing. Downloading the official Roblox installer...");
-    }
-    match ops::ensure_roblox_latest(Some(&backup)) {
-        Ok((install, report, status, installed)) => {
-            if !quiet {
-                if installed {
-                    console::line(&format!("Installed Roblox {} with the official installer.", install.version));
-                }
-                console::line(&format!("Roblox {}: {}", install.version, ops::outcome_line(&report, &status)));
-            }
+    if ops::roblox_running() && miden_core::discover::find_latest().is_some() {
+        // Never rewrite or lock the files of a live game session.
+        if !quiet {
+            console::line("Roblox is running.");
         }
-        Err(error) => {
-            if !quiet {
-                console::line(&format!("Note: {error}"));
+    } else {
+        if miden_core::discover::find_latest().is_none() && !quiet {
+            console::line("Roblox Player is missing. Downloading the official Roblox installer...");
+        }
+        match ops::ensure_roblox_latest(Some(&backup)) {
+            Ok((install, report, status, installed)) => {
+                if !quiet {
+                    if installed {
+                        console::line(&format!("Installed Roblox {} with the official installer.", install.version));
+                    }
+                    console::line(&format!("Roblox {}: {}", install.version, ops::outcome_line(&report, &status)));
+                }
+            }
+            Err(error) => {
+                if !quiet {
+                    console::line(&format!("Note: {error}"));
+                }
             }
         }
     }
@@ -345,7 +367,7 @@ fn cmd_install(args: &[String]) {
 /// exit code.
 #[cfg(windows)]
 fn cmd_profile(args: &[String]) -> bool {
-    use miden_core::{fps, ops, payload};
+    use miden_core::{fps, ops, payload, textsize};
 
     let value_after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
     let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(ops::backup_dir));
@@ -355,7 +377,7 @@ fn cmd_profile(args: &[String]) -> bool {
         match value_after("--fps") {
             Some(text) => {
                 let Ok(v) = text.parse::<u16>() else {
-                    console::line("miden: the FPS cap must be a number from 10 to 9999.");
+                    console::line("miden: the FPS cap must be a number from 1 to 1004.");
                     return false;
                 };
                 if let Err(e) = payload::set_app_fps(v) {
@@ -382,16 +404,17 @@ fn cmd_profile(args: &[String]) -> bool {
     if args.iter().any(|a| a == "--font") {
         match value_after("--font") {
             Some(name) => {
-                let Some(choice) = payload::font_choice(&name) else {
+                let Some(source) = payload::font_source(&name) else {
                     console::line("miden: unknown font. Run Miden --font to list the fonts.");
                     return false;
                 };
-                if let Err(e) = payload::set_app_font(choice.name) {
+                let font_name = source.name().to_string();
+                if let Err(e) = payload::set_app_font(&font_name) {
                     console::line(&format!("miden: {e}"));
                     return false;
                 }
                 match ops::apply_payload(backup.as_deref()) {
-                    Ok(_) => console::line(&format!("Roblox UI font set to {}", choice.name)),
+                    Ok(_) => console::line(&format!("Roblox UI font set to {font_name}")),
                     Err(e) => {
                         console::line(&format!("Font saved; not applied: {e}"));
                         return false;
@@ -400,9 +423,15 @@ fn cmd_profile(args: &[String]) -> bool {
             }
             None => {
                 let current = payload::app_font();
-                for f in payload::FONTS {
-                    let tag = if f.name == current { "  (current)" } else { "" };
-                    console::line(&format!("{}{tag}", f.name));
+                for name in payload::font_names() {
+                    let tag = if name == current {
+                        "  (current)"
+                    } else if payload::font_choice(&name).is_none() {
+                        "  (custom)"
+                    } else {
+                        ""
+                    };
+                    console::line(&format!("{name}{tag}"));
                 }
             }
         }
@@ -412,24 +441,32 @@ fn cmd_profile(args: &[String]) -> bool {
         let list = payload::CURSOR_VARIANTS;
         match value_after("--cursors") {
             Some(text) => {
-                let index = match text.parse::<usize>() {
-                    Ok(i) => Some(i),
-                    Err(_) => list.iter().position(|(name, _)| name.eq_ignore_ascii_case(text.trim())),
+                let trimmed = text.trim();
+                // "l:<slug>" picks a saved library cursor (imported or cloud).
+                let picked: Result<(bool, String), &'static str> = if let Some(slug) = trimmed.strip_prefix("l:") {
+                    payload::select_cursor_library(slug).map(|_| (true, payload::pretty_name(slug)))
+                } else {
+                    let index = match trimmed.parse::<usize>() {
+                        Ok(i) => Some(i),
+                        Err(_) => list.iter().position(|(name, _)| name.eq_ignore_ascii_case(trimmed)),
+                    };
+                    match index.filter(|&i| i < list.len()) {
+                        Some(i) => payload::select_cursor_variant(i).map(|_| (true, list[i].0.to_string())),
+                        None => Err("unknown cursor."),
+                    }
                 };
-                let Some(index) = index.filter(|&i| i < list.len()) else {
-                    console::line("miden: unknown cursor. Run Miden --cursors to list the cursors.");
-                    return false;
-                };
-                if let Err(e) = payload::select_cursor_variant(index) {
-                    console::line(&format!("miden: {e}"));
-                    return false;
-                }
-                match ops::apply_payload(backup.as_deref()) {
-                    Ok(_) => console::line(&format!("Roblox cursor set to {}", list[index].0)),
+                match picked {
                     Err(e) => {
-                        console::line(&format!("Cursor saved; not applied: {e}"));
+                        console::line(&format!("miden: {e} Run Miden --cursors to list the cursors."));
                         return false;
                     }
+                    Ok((_, name)) => match ops::apply_payload(backup.as_deref()) {
+                        Ok(_) => console::line(&format!("Roblox cursor set to {name}")),
+                        Err(e) => {
+                            console::line(&format!("Cursor saved; not applied: {e}"));
+                            return false;
+                        }
+                    },
                 }
             }
             None => {
@@ -437,6 +474,11 @@ fn cmd_profile(args: &[String]) -> bool {
                 for (i, (name, _)) in list.iter().enumerate() {
                     let tag = if i == current { "  (current)" } else { "" };
                     console::line(&format!("{i:>2}  {name}{tag}"));
+                }
+                let source = payload::cursor_source();
+                for entry in payload::cursor_library() {
+                    let tag = if matches!(&source, payload::CursorSource::Library(s) if *s == entry.slug) { "  (current)" } else { "" };
+                    console::line(&format!(" l   l:{:<28} {}{tag}", entry.slug, entry.name));
                 }
             }
         }
@@ -449,16 +491,16 @@ fn cmd_profile(args: &[String]) -> bool {
                     console::line(&format!("miden: {e}"));
                     return false;
                 }
-                console::line("Metric overlay on (shows over Roblox while you play)");
+                console::line("Performance stats on (shows over Roblox while you play)");
             }
             Some("off") | Some("false") | Some("0") => {
                 if let Err(e) = payload::set_app_overlay(false) {
                     console::line(&format!("miden: {e}"));
                     return false;
                 }
-                console::line("Metric overlay off");
+                console::line("Performance stats off");
             }
-            None => console::line(&format!("Metric overlay {} (use --overlay on or --overlay off)", if payload::app_overlay() { "on" } else { "off" })),
+            None => console::line(&format!("Performance stats {} (use --overlay on or --overlay off)", if payload::app_overlay() { "on" } else { "off" })),
             Some(other) => {
                 console::line(&format!("miden: unknown overlay value '{other}'. Use on or off."));
                 return false;
@@ -466,17 +508,32 @@ fn cmd_profile(args: &[String]) -> bool {
         }
         return true;
     }
-    if let Some(path) = value_after("--export") {
-        let text = payload::export_bundle();
-        return match std::fs::write(&path, text) {
-            Ok(()) => {
-                console::line(&format!("Exported Miden settings to {path}"));
-                true
+    if args.iter().any(|a| a == "--export") {
+        // With a path: write there; without: Downloads\Miden Settings.json.
+        return match value_after("--export") {
+            Some(path) => {
+                let text = payload::export_bundle();
+                match std::fs::write(&path, text) {
+                    Ok(()) => {
+                        console::line(&format!("Exported Miden settings to {path}"));
+                        true
+                    }
+                    Err(e) => {
+                        console::line(&format!("miden: could not write {path}: {e}"));
+                        false
+                    }
+                }
             }
-            Err(e) => {
-                console::line(&format!("miden: could not write {path}: {e}"));
-                false
-            }
+            None => match payload::export_to_downloads() {
+                Ok(path) => {
+                    console::line(&format!("Exported Miden settings to {}", path.display()));
+                    true
+                }
+                Err(e) => {
+                    console::line(&format!("miden: not exported: {e}"));
+                    false
+                }
+            },
         };
     }
     if let Some(path) = value_after("--import") {
@@ -491,7 +548,8 @@ fn cmd_profile(args: &[String]) -> bool {
             Ok(_) => {
                 let applied = ops::apply_payload(backup.as_deref());
                 let fps_out = fps::apply();
-                if fps_out == fps::Outcome::RobloxRunning {
+                let ts_out = textsize::apply();
+                if fps_out == fps::Outcome::RobloxRunning || ts_out == fps::Outcome::RobloxRunning {
                     console::line(RESTART);
                 }
                 match applied {
@@ -518,9 +576,11 @@ fn cmd_profile(args: &[String]) -> bool {
                 if fps::apply() == fps::Outcome::RobloxRunning {
                     console::line(RESTART);
                 }
+                // Text size goes back to Roblox's own original value.
+                let _ = textsize::restore(&mut miden_core::model::Report::default());
                 match applied {
                     Ok(_) => {
-                        console::line("Reset ClientSettings, cursors, font, FPS cap and overlay to defaults and applied them");
+                        console::line("Reset ClientSettings, cursors, custom fonts, FPS cap, text size and stats to defaults and applied them");
                         true
                     }
                     Err(e) => {

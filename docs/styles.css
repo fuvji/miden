@@ -96,9 +96,9 @@ button {
 .c-violet { color: var(--violet); }
 .c-teal { color: var(--teal); }
 
-.yes { color: var(--green); font-weight: 500; }
-.no { color: var(--red); font-weight: 500; }
-.mid { color: var(--amber); font-weight: 500; }
+.yes { color: var(--green); font-weight: 400; }
+.no { color: var(--red); font-weight: 400; }
+.mid { color: var(--amber); font-weight: 400; }
 
 /* ---------- Backdrop ---------- */
 
@@ -152,7 +152,7 @@ button {
 }
 
 .brand-name {
-  font-weight: 500;
+  font-weight: 400;
   letter-spacing: -0.02em;
 }
 
@@ -199,7 +199,7 @@ button {
   background: linear-gradient(180deg, #ffffff, #dcdcdc);
   color: #050505;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 400;
   white-space: nowrap;
   transition: filter 160ms ease;
 }
@@ -256,7 +256,7 @@ h1 {
 .brandline {
   margin: 22px 0 0;
   font-size: clamp(1.15rem, 2.4vw, 1.55rem);
-  font-weight: 500;
+  font-weight: 400;
   letter-spacing: -0.02em;
 }
 
@@ -276,7 +276,7 @@ h1 {
 
 .lede strong {
   color: var(--green);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 /* ---------- Installer card ---------- */
@@ -392,7 +392,7 @@ h1 {
   background: linear-gradient(180deg, #ffffff, #e2e2e2);
   color: #050505;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 400;
   box-shadow: 0 14px 34px -16px rgba(255, 255, 255, 0.38);
   transition: filter 160ms ease, transform 160ms ease;
 }
@@ -501,7 +501,7 @@ h1 {
 
 .chips strong {
   margin-right: 3px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* ---------- Sections ---------- */
@@ -620,7 +620,9 @@ h2 {
 }
 
 .overlay-mock img {
-  border-radius: 10px;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0;
   box-shadow: 0 18px 50px -18px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 
@@ -645,7 +647,7 @@ h2 {
 
 .slide figcaption strong {
   color: var(--text);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .carousel-controls {
@@ -721,14 +723,14 @@ h2 {
 
 .video-cap strong {
   color: var(--text);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 /* ---------- Stats and bars ---------- */
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 12px;
 }
 
@@ -894,7 +896,7 @@ h2 {
 .card h3 {
   margin: 0 0 7px;
   font-size: 15.5px;
-  font-weight: 500;
+  font-weight: 400;
   letter-spacing: -0.015em;
 }
 
@@ -936,7 +938,7 @@ h2 {
   padding: 15px 14px;
   background: #0a0a0a;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 400;
   letter-spacing: 0.01em;
   color: var(--muted);
   white-space: nowrap;
@@ -1039,7 +1041,7 @@ h2 {
 .steps h3 {
   margin: 0 0 5px;
   font-size: 15.5px;
-  font-weight: 500;
+  font-weight: 400;
   letter-spacing: -0.01em;
 }
 
@@ -1155,7 +1157,7 @@ h2 {
 
 .dev-info h2 {
   font-size: 26px;
-  font-weight: 500;
+  font-weight: 400;
   letter-spacing: -0.02em;
 }
 

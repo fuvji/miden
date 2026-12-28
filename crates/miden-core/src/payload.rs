@@ -566,7 +566,614 @@ pub fn reset_settings() -> Result<(), &'static str> {
     reset_settings_in(&data_dir())
 }
 
-// ---------- Custom cursor PNG ----------
+// ---------- App settings (miden.json) ----------
+
+/// Default FPS cap: 1004 means uncapped. The slider and the typed value take
+/// any number from 1 to 1004.
+pub const FPS_DEFAULT: u16 = 1004;
+pub const FPS_MIN: u16 = 1;
+pub const FPS_MAX: u16 = 1004;
+
+/// Roblox's own Text Size preference (`PreferredTextSize` token in
+/// GlobalBasicSettings_13.xml): 1 Medium, 2 Large, 3 Larger, 4 Largest.
+pub const TEXT_SIZE_MIN: u8 = 1;
+pub const TEXT_SIZE_MAX: u8 = 4;
+/// Default 0: Roblox's own Text Size setting is left alone.
+pub const TEXT_SIZE_DEFAULT: u8 = 0;
+
+/// Display name of a Text Size value.
+pub fn text_size_name(v: u8) -> &'static str {
+    match v {
+        1 => "Medium",
+        2 => "Large",
+        3 => "Larger",
+        4 => "Largest",
+        _ => "Roblox default",
+    }
+}
+
+/// Global settings kept in `miden.json` next to Miden.exe. A value is only
+/// written when it differs from its default, so a fresh profile has no file.
+#[derive(Clone, Debug, PartialEq)]
+struct AppSettings {
+    fps: u16,
+    font: String,
+    overlay: bool,
+    cursor_size: u16,
+    /// Cursor source id: empty for Miden Aura, `v:<n>` or `l:<slug>`.
+    cursor: String,
+    /// Roblox Text Size: 0 leaves Roblox's own setting alone, 1-4 = Medium..Largest.
+    text_size: u8,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self { fps: FPS_DEFAULT, font: FONT_DEFAULT.to_string(), overlay: true, cursor_size: default_cursor_size(), cursor: String::new(), text_size: TEXT_SIZE_DEFAULT }
+    }
+}
+
+fn app_settings_in(dir: &Path) -> AppSettings {
+    let mut s = AppSettings::default();
+    let Ok(text) = fs::read_to_string(dir.join("miden.json")) else { return s };
+    let Ok(Json::Obj(pairs)) = parse_json(&text) else { return s };
+    for (key, value) in pairs {
+        match key.as_str() {
+            "fps" => {
+                if let Json::Num(n) = value {
+                    if let Ok(v) = n.parse::<u16>() {
+                        if (FPS_MIN..=FPS_MAX).contains(&v) {
+                            s.fps = v;
+                        }
+                    }
+                }
+            }
+            "font" => {
+                if let Json::Str(name) = value {
+                    if let Some(src) = font_source_in(dir, &name) {
+                        s.font = src.name().to_string();
+                    }
+                }
+            }
+            "overlay" => {
+                if let Json::Bool(b) = value {
+                    s.overlay = b;
+                }
+            }
+            "cursorSize" => {
+                if let Json::Num(n) = value {
+                    if let Ok(v) = n.parse::<u16>() {
+                        if (CURSOR_SIZE_MIN..=CURSOR_SIZE_MAX).contains(&v) {
+                            s.cursor_size = v;
+                        }
+                    }
+                }
+            }
+            "cursor" => {
+                if let Json::Str(id) = value {
+                    if CursorSource::parse(&id).is_some() {
+                        s.cursor = id;
+                    }
+                }
+            }
+            "textSize" => {
+                if let Json::Num(n) = value {
+                    if let Ok(v) = n.parse::<u8>() {
+                        if (TEXT_SIZE_MIN..=TEXT_SIZE_MAX).contains(&v) {
+                            s.text_size = v;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    s
+}
+
+fn write_app_settings_in(dir: &Path, s: &AppSettings) -> Result<(), &'static str> {
+    let path = dir.join("miden.json");
+    let mut pairs: Vec<(String, Json)> = Vec::new();
+    if s.fps != FPS_DEFAULT {
+        pairs.push(("fps".to_string(), Json::Num(s.fps.to_string())));
+    }
+    if s.font != FONT_DEFAULT {
+        pairs.push(("font".to_string(), Json::Str(s.font.clone())));
+    }
+    if !s.overlay {
+        pairs.push(("overlay".to_string(), Json::Bool(false)));
+    }
+    if s.cursor_size != default_cursor_size() {
+        pairs.push(("cursorSize".to_string(), Json::Num(s.cursor_size.to_string())));
+    }
+    // "aura" is only recorded at a custom size: there it keeps the resized
+    // Aura apart from a legacy custom PNG; at the default size it is implicit.
+    if !s.cursor.is_empty() && !(s.cursor == "aura" && s.cursor_size == default_cursor_size()) {
+        pairs.push(("cursor".to_string(), Json::Str(s.cursor.clone())));
+    }
+    if s.text_size != TEXT_SIZE_DEFAULT {
+        pairs.push(("textSize".to_string(), Json::Num(s.text_size.to_string())));
+    }
+    if pairs.is_empty() {
+        return match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err("could not save the file."),
+        };
+    }
+    let text = write_pretty(&Json::Obj(pairs));
+    if fs::create_dir_all(dir).is_err() || fs::write(&path, text).is_err() {
+        return Err("could not save the file.");
+    }
+    Ok(())
+}
+
+/// Saved FPS cap for Roblox (1004 = uncapped).
+pub fn app_fps() -> u16 {
+    app_settings_in(&data_dir()).fps
+}
+
+fn set_app_fps_in(dir: &Path, v: u16) -> Result<(), &'static str> {
+    if !(FPS_MIN..=FPS_MAX).contains(&v) {
+        return Err("FPS value must be from 1 to 1004.");
+    }
+    let mut s = app_settings_in(dir);
+    s.fps = v;
+    write_app_settings_in(dir, &s)
+}
+
+/// Save the FPS cap. The default (1004) removes the override.
+pub fn set_app_fps(v: u16) -> Result<(), &'static str> {
+    set_app_fps_in(&data_dir(), v)
+}
+
+/// Saved Roblox UI font name (a built-in name or a saved custom font).
+pub fn app_font() -> String {
+    app_settings_in(&data_dir()).font
+}
+
+fn set_app_font_in(dir: &Path, name: &str) -> Result<(), &'static str> {
+    let src = font_source_in(dir, name).ok_or("unknown font.")?;
+    let mut s = app_settings_in(dir);
+    s.font = src.name().to_string();
+    write_app_settings_in(dir, &s)
+}
+
+/// Save the Roblox UI font choice. "Minimal" is the default.
+pub fn set_app_font(name: &str) -> Result<(), &'static str> {
+    set_app_font_in(&data_dir(), name)
+}
+
+/// True when the Performance stats overlay shows over Roblox while a game session runs.
+pub fn app_overlay() -> bool {
+    app_settings_in(&data_dir()).overlay
+}
+
+fn set_app_overlay_in(dir: &Path, on: bool) -> Result<(), &'static str> {
+    let mut s = app_settings_in(dir);
+    s.overlay = on;
+    write_app_settings_in(dir, &s)
+}
+
+/// Save the performance stats overlay switch. On is the default.
+pub fn set_app_overlay(on: bool) -> Result<(), &'static str> {
+    set_app_overlay_in(&data_dir(), on)
+}
+
+/// Saved Roblox Text Size: 0 leaves Roblox's own setting alone.
+pub fn app_text_size() -> u8 {
+    app_settings_in(&data_dir()).text_size
+}
+
+fn set_app_text_size_in(dir: &Path, v: u8) -> Result<(), &'static str> {
+    if v != TEXT_SIZE_DEFAULT && !(TEXT_SIZE_MIN..=TEXT_SIZE_MAX).contains(&v) {
+        return Err("Text size must be 0 (Roblox default) or 1 to 4.");
+    }
+    let mut s = app_settings_in(dir);
+    s.text_size = v;
+    write_app_settings_in(dir, &s)
+}
+
+/// Save the Roblox Text Size choice. 0 leaves Roblox's own setting alone.
+pub fn set_app_text_size(v: u8) -> Result<(), &'static str> {
+    set_app_text_size_in(&data_dir(), v)
+}
+
+// ---------- Fonts: built-in choices, custom fonts, previews ----------
+
+/// One Roblox UI font choice. `faces` names the four weight files in Roblox's
+/// `content/fonts` folder (Regular, Medium, Bold, ExtraBold). They are empty
+/// for the two built-in choices: "Minimal" uses the bundled font and
+/// "Builder Sans" puts Roblox's own files back.
+pub struct FontChoice {
+    pub name: &'static str,
+    pub faces: [&'static str; 4],
+}
+
+/// Default Roblox UI font.
+pub const FONT_DEFAULT: &str = "Minimal";
+/// Roblox's own UI font.
+pub const FONT_ORIGINAL: &str = "Builder Sans";
+/// Font files in Roblox's `content/fonts` that carry the UI text.
+pub const FONT_SLOTS: [&str; 4] = ["BuilderSans-Regular.otf", "BuilderSans-Medium.otf", "BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf"];
+
+/// Font menu. Minimal is the default; Builder Sans restores Roblox's own
+/// files; the rest are families that Roblox already ships in content/fonts.
+pub const FONTS: &[FontChoice] = &[
+    FontChoice { name: "Minimal", faces: ["", "", "", ""] },
+    FontChoice { name: "Builder Sans", faces: ["", "", "", ""] },
+    FontChoice { name: "Montserrat", faces: ["Montserrat-Regular.ttf", "Montserrat-Medium.ttf", "Montserrat-Bold.ttf", "Montserrat-Black.ttf"] },
+    FontChoice { name: "Roboto", faces: ["Roboto-Regular.ttf", "Roboto-Regular.ttf", "Roboto-Bold.ttf", "Roboto-Bold.ttf"] },
+    FontChoice { name: "Oswald", faces: ["Oswald-Regular.ttf", "Oswald-Regular.ttf", "Oswald-Bold.ttf", "Oswald-Bold.ttf"] },
+    FontChoice { name: "Source Sans Pro", faces: ["SourceSansPro-Regular.ttf", "SourceSansPro-Semibold.ttf", "SourceSansPro-Bold.ttf", "SourceSansPro-Bold.ttf"] },
+    FontChoice { name: "Nunito", faces: ["Nunito-Regular.ttf", "Nunito-Regular.ttf", "Nunito-Regular.ttf", "Nunito-Regular.ttf"] },
+    FontChoice { name: "Josefin Sans", faces: ["JosefinSans-Regular.ttf", "JosefinSans-Regular.ttf", "JosefinSans-Regular.ttf", "JosefinSans-Regular.ttf"] },
+    FontChoice { name: "Jura", faces: ["Jura-Regular.ttf", "Jura-Regular.ttf", "Jura-Regular.ttf", "Jura-Regular.ttf"] },
+    FontChoice { name: "Ubuntu", faces: ["Ubuntu-Regular.ttf", "Ubuntu-Regular.ttf", "Ubuntu-Regular.ttf", "Ubuntu-Regular.ttf"] },
+    FontChoice { name: "Michroma", faces: ["Michroma-Regular.ttf", "Michroma-Regular.ttf", "Michroma-Regular.ttf", "Michroma-Regular.ttf"] },
+    FontChoice { name: "Press Start 2P", faces: ["PressStart2P-Regular.ttf", "PressStart2P-Regular.ttf", "PressStart2P-Regular.ttf", "PressStart2P-Regular.ttf"] },
+];
+
+/// Look up a built-in font choice by name (case-insensitive).
+pub fn font_choice(name: &str) -> Option<&'static FontChoice> {
+    FONTS.iter().find(|f| f.name.eq_ignore_ascii_case(name.trim()))
+}
+
+/// Where a UI font's bytes come from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FontSource {
+    /// Bundled Minimal, written into all four Builder Sans slots.
+    Minimal,
+    /// Roblox's own Builder Sans files from the backup.
+    Original,
+    /// A family Roblox already ships in `content/fonts`.
+    Roblox(&'static str),
+    /// A custom or cloud font saved in Miden's own `fonts` folder.
+    Custom(String),
+}
+
+impl FontSource {
+    pub fn name(&self) -> &str {
+        match self {
+            FontSource::Minimal => FONT_DEFAULT,
+            FontSource::Original => FONT_ORIGINAL,
+            FontSource::Roblox(name) => name,
+            FontSource::Custom(name) => name,
+        }
+    }
+}
+
+/// Largest accepted custom font file, and how many Miden keeps.
+pub const MAX_FONT_BYTES: u64 = 8 * 1024 * 1024;
+pub const CUSTOM_FONT_MAX: usize = 128;
+
+/// Folder that holds imported and cloud fonts, next to Miden.exe.
+pub fn fonts_dir() -> PathBuf {
+    data_dir().join("fonts")
+}
+
+fn fonts_dir_in(dir: &Path) -> PathBuf {
+    dir.join("fonts")
+}
+
+/// One saved custom font.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CustomFont {
+    /// Display name, e.g. "Bebas Neue".
+    pub name: String,
+    /// File stem in the fonts folder, e.g. "bebas-neue".
+    pub slug: String,
+    pub path: PathBuf,
+}
+
+pub fn is_slug(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !s.starts_with('-') && !s.ends_with('-')
+}
+
+/// "bebas-neue" -> "Bebas Neue". Lower-case file stems become tidy names;
+/// short model-code words with digits stay upper case ("vt323" -> "VT323").
+pub fn pretty_name(slug: &str) -> String {
+    let mut out = String::new();
+    for word in slug.split(|c| c == '-' || c == '_' || c == ' ') {
+        if word.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        let lower = word.to_ascii_lowercase();
+        if lower.len() <= 6 && lower.bytes().any(|b| b.is_ascii_digit()) {
+            out.push_str(&lower.to_ascii_uppercase());
+            continue;
+        }
+        let mut chars = word.chars();
+        if let Some(first) = chars.next() {
+            out.extend(first.to_uppercase());
+            out.push_str(&chars.as_str().to_ascii_lowercase());
+        }
+    }
+    if out.is_empty() {
+        "Font".to_string()
+    } else {
+        out
+    }
+}
+
+/// "Bebas Neue.ttf" -> "bebas-neue". Keeps ASCII letters, digits and dashes.
+pub fn slugify(name: &str) -> String {
+    let mut out = String::new();
+    let mut dash = false;
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            if dash && !out.is_empty() {
+                out.push('-');
+            }
+            dash = false;
+            out.push(c.to_ascii_lowercase());
+        } else {
+            dash = true;
+        }
+        if out.len() >= 44 {
+            break;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+/// All custom fonts saved in Miden's fonts folder, sorted by name.
+pub fn custom_fonts_in(dir: &Path) -> Vec<CustomFont> {
+    let mut out = Vec::new();
+    if let Ok(entries) = fs::read_dir(fonts_dir_in(dir)) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let fname = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            let Some(stem) = fname.strip_suffix(".ttf").or_else(|| fname.strip_suffix(".otf")) else { continue };
+            if !is_slug(stem) {
+                continue;
+            }
+            let Ok(meta) = fs::metadata(&path) else { continue };
+            if !meta.is_file() || meta.len() > MAX_FONT_BYTES || meta.len() < 64 {
+                continue;
+            }
+            out.push(CustomFont { name: pretty_name(stem), slug: stem.to_string(), path });
+        }
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.slug.cmp(&b.slug)));
+    out
+}
+
+pub fn custom_fonts() -> Vec<CustomFont> {
+    custom_fonts_in(&data_dir())
+}
+
+/// Bytes of a saved custom font, by display name or file stem.
+pub fn custom_font_bytes(name: &str) -> Option<Vec<u8>> {
+    let wanted = name.trim();
+    let entry = custom_fonts().into_iter().find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted))?;
+    fs::read(entry.path).ok()
+}
+
+/// True for a real TrueType/OpenType font: valid magic, a sane table
+/// directory whose tables fit inside the file, and the two tables every font
+/// needs (head and cmap). Fake or truncated files are rejected.
+pub fn is_font(data: &[u8]) -> bool {
+    if data.len() < 12 + 16 || data.len() as u64 > MAX_FONT_BYTES {
+        return false;
+    }
+    let magic_ok = data.starts_with(&[0x00, 0x01, 0x00, 0x00]) || data.starts_with(b"OTTO") || data.starts_with(b"true");
+    if !magic_ok {
+        return false;
+    }
+    let tables = u16::from_be_bytes([data[4], data[5]]) as usize;
+    if tables == 0 || tables > 64 {
+        return false;
+    }
+    let (mut head, mut cmap) = (false, false);
+    for i in 0..tables {
+        let rec = 12 + i * 16;
+        if rec + 16 > data.len() {
+            return false;
+        }
+        let tag = &data[rec..rec + 4];
+        let offset = u32::from_be_bytes([data[rec + 8], data[rec + 9], data[rec + 10], data[rec + 11]]) as usize;
+        let length = u32::from_be_bytes([data[rec + 12], data[rec + 13], data[rec + 14], data[rec + 15]]) as usize;
+        let Some(end) = offset.checked_add(length) else { return false };
+        if length == 0 || end > data.len() {
+            return false;
+        }
+        head |= tag == b"head";
+        cmap |= tag == b"cmap";
+    }
+    head && cmap
+}
+
+/// Resolve a font name to its source: built-in first, then saved custom fonts.
+pub fn font_source_in(dir: &Path, name: &str) -> Option<FontSource> {
+    let wanted = name.trim();
+    if wanted.is_empty() {
+        return None;
+    }
+    if let Some(f) = FONTS.iter().find(|f| f.name.eq_ignore_ascii_case(wanted)) {
+        return Some(match f.name {
+            FONT_DEFAULT => FontSource::Minimal,
+            FONT_ORIGINAL => FontSource::Original,
+            other => FontSource::Roblox(other),
+        });
+    }
+    custom_fonts_in(dir)
+        .into_iter()
+        .find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted))
+        .map(|f| FontSource::Custom(f.name))
+}
+
+pub fn font_source(name: &str) -> Option<FontSource> {
+    font_source_in(&data_dir(), name)
+}
+
+/// Every font name in the Fonts panel: the built-ins, then saved custom fonts.
+pub fn font_names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = FONTS.iter().map(|f| f.name.to_string()).collect();
+    names.extend(custom_fonts_in(dir).into_iter().map(|f| f.name));
+    names
+}
+
+pub fn font_names() -> Vec<String> {
+    font_names_in(&data_dir())
+}
+
+fn font_slug_taken(dir: &Path, slug: &str) -> bool {
+    let name = pretty_name(slug);
+    FONTS.iter().any(|f| f.name.eq_ignore_ascii_case(&name)) || custom_fonts_in(dir).iter().any(|f| f.slug == slug || f.name.eq_ignore_ascii_case(&name))
+}
+
+/// Save a custom font (imported file or downloaded from the cloud). Returns
+/// its display name. The same font already saved is reused, not duplicated.
+pub fn add_custom_font_in(dir: &Path, bytes: &[u8], hint: &str) -> Result<String, &'static str> {
+    if bytes.len() as u64 > MAX_FONT_BYTES {
+        return Err("Font file is larger than 8 MB.");
+    }
+    if !is_font(bytes) {
+        return Err("not a valid TTF or OTF font file.");
+    }
+    let existing = custom_fonts_in(dir);
+    let base = {
+        // A file name hint like "My Font.ttf" drops its extension.
+        let lower = hint.trim().to_ascii_lowercase();
+        let stem = lower.strip_suffix(".ttf").or_else(|| lower.strip_suffix(".otf")).unwrap_or(&lower);
+        let s = slugify(stem);
+        if s.is_empty() { "font".to_string() } else { s }
+    };
+    for f in &existing {
+        if fs::read(&f.path).ok().as_deref() == Some(bytes) {
+            return Ok(f.name.clone());
+        }
+    }
+    if existing.len() >= CUSTOM_FONT_MAX {
+        return Err("The font library is full. Remove a font first.");
+    }
+    let mut slug = base.clone();
+    let mut n = 2;
+    while font_slug_taken(dir, &slug) {
+        slug = format!("{base}-{n}");
+        n += 1;
+    }
+    let ext = if bytes.starts_with(b"OTTO") { "otf" } else { "ttf" };
+    let fdir = fonts_dir_in(dir);
+    if fs::create_dir_all(&fdir).is_err() || fs::write(fdir.join(format!("{slug}.{ext}")), bytes).is_err() {
+        return Err("could not save the file.");
+    }
+    Ok(pretty_name(&slug))
+}
+
+pub fn add_custom_font(bytes: &[u8], hint: &str) -> Result<String, &'static str> {
+    add_custom_font_in(&data_dir(), bytes, hint)
+}
+
+/// Remove one saved custom font. When it is the active font, Minimal becomes
+/// active again. Returns true when it was active.
+pub fn remove_custom_font_in(dir: &Path, name: &str) -> Result<bool, &'static str> {
+    let wanted = name.trim();
+    let list = custom_fonts_in(dir);
+    let Some(entry) = list.iter().find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted)) else {
+        return Err("unknown font.");
+    };
+    let entry_name = entry.name.clone();
+    let path = entry.path.clone();
+    // Read the active font before the file is gone: once it is removed, the
+    // saved font name no longer resolves and would read back as Minimal.
+    let mut s = app_settings_in(dir);
+    let active = s.font == entry_name;
+    fs::remove_file(&path).map_err(|_| "could not remove the file.")?;
+    if active {
+        s.font = FONT_DEFAULT.to_string();
+        write_app_settings_in(dir, &s)?;
+    }
+    Ok(active)
+}
+
+pub fn remove_custom_font(name: &str) -> Result<bool, &'static str> {
+    remove_custom_font_in(&data_dir(), name)
+}
+
+/// Miden's local copy of the Roblox-shipped fonts that the Fonts panel
+/// offers. Roblox's `content/fonts` is stripped down to the four UI slots, so
+/// these built-in faces live next to Miden.exe instead: no bytes in the .exe
+/// and no default Roblox fonts left on disk.
+pub fn roblox_fonts_dir_in(data: &Path) -> PathBuf {
+    data.join("roblox-fonts")
+}
+
+pub fn roblox_fonts_dir() -> PathBuf {
+    roblox_fonts_dir_in(&data_dir())
+}
+
+/// Copy every face of the built-in font choices out of `content/fonts` into
+/// Miden's cache folder, once. Returns how many files were saved.
+pub fn cache_roblox_builtin_fonts(install: &crate::model::Install, cache: &Path) -> usize {
+    let src = install.content().join("fonts");
+    let mut saved = 0usize;
+    for choice in FONTS {
+        for face in choice.faces {
+            if face.is_empty() {
+                continue;
+            }
+            let Ok(bytes) = fs::read(src.join(face)) else { continue };
+            let dst = cache.join(face);
+            if fs::read(&dst).ok().as_deref() == Some(bytes.as_slice()) {
+                continue;
+            }
+            if fs::create_dir_all(cache).is_err() {
+                continue;
+            }
+            let tmp = cache.join(format!("{face}.tmp{}", std::process::id()));
+            let _ = fs::remove_file(&dst);
+            if fs::write(&tmp, &bytes).is_ok() && fs::rename(&tmp, &dst).is_ok() {
+                saved += 1;
+            } else {
+                let _ = fs::remove_file(&tmp);
+            }
+        }
+    }
+    saved
+}
+
+/// Bytes of a built-in Roblox font face from a cache folder.
+pub fn cached_roblox_font_in(cache: &Path, face: &str) -> Option<Vec<u8>> {
+    fs::read(cache.join(face)).ok()
+}
+
+/// Source bytes for a font preview: the bundled Minimal, Roblox's original
+/// Builder Sans, a cached built-in face from Miden's roblox-fonts folder, or
+/// a saved custom font from Miden's fonts folder.
+pub fn font_preview_bytes(name: &str, install: Option<&crate::model::Install>, backup: Option<&Path>) -> Option<Vec<u8>> {
+    match font_source(name)? {
+        FontSource::Minimal => Some(assets::FONT_MINIMAL.to_vec()),
+        FontSource::Original => {
+            if let Some(dir) = backup {
+                if let Ok(bytes) = fs::read(dir.join("Fonts").join(FONT_SLOTS[0])) {
+                    return Some(bytes);
+                }
+            }
+            install.and_then(|i| fs::read(i.content().join("fonts").join(FONT_SLOTS[0])).ok())
+        }
+        FontSource::Roblox(face) => {
+            let choice = font_choice(face)?;
+            if let Some(bytes) = cached_roblox_font_in(&roblox_fonts_dir(), choice.faces[0]) {
+                return Some(bytes);
+            }
+            let install = install?;
+            fs::read(install.content().join("fonts").join(choice.faces[0])).ok()
+        }
+        FontSource::Custom(custom) => {
+            let entry = custom_fonts().into_iter().find(|f| f.name == custom)?;
+            fs::read(entry.path).ok()
+        }
+    }
+}
+
+// ---------- Cursors: PNG check, library, active pick, size ----------
 
 pub fn cursors_dir() -> PathBuf {
     data_dir().join("cursors")
@@ -574,6 +1181,10 @@ pub fn cursors_dir() -> PathBuf {
 
 fn cursors_dir_in(dir: &Path) -> PathBuf {
     dir.join("cursors")
+}
+
+fn cursor_library_dir_in(dir: &Path) -> PathBuf {
+    cursors_dir_in(dir).join("library")
 }
 
 /// Cursor slots that a picked cursor PNG replaces: the `KeyboardMouse` set in
@@ -585,11 +1196,14 @@ pub const CURSOR_SLOTS: &[&str] = &[
     "KeyboardMouse/IBeamCursor.png",
 ];
 
-/// File name of the saved custom cursor inside `cursors/`.
+/// File name of the active cursor PNG inside `cursors/`.
 const CUSTOM_CURSOR: &str = "KeyboardMouse.png";
 
-/// Largest accepted cursor PNG.
+/// Largest accepted cursor PNG, slider range and library cap.
 pub const MAX_CURSOR_BYTES: u64 = 2 * 1024 * 1024;
+pub const CURSOR_SIZE_MIN: u16 = 8;
+pub const CURSOR_SIZE_MAX: u16 = 64;
+pub const CURSOR_LIBRARY_MAX: usize = 512;
 
 /// Bundled bytes of one cursor slot.
 pub fn bundled_cursor(rel: &str) -> Option<&'static [u8]> {
@@ -602,86 +1216,8 @@ fn is_cursor_slot(rel: &str) -> bool {
 
 const PNG_SIG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
-/// True when the player has saved a custom cursor PNG. Checks only the file
-/// size and signature, so painting never reads the whole image.
-pub fn has_custom_cursor() -> bool {
-    has_custom_cursor_in(&cursors_dir())
-}
-
-fn has_custom_cursor_in(dir: &Path) -> bool {
-    let path = dir.join(CUSTOM_CURSOR);
-    let Ok(meta) = fs::metadata(&path) else { return false };
-    if !meta.is_file() || meta.len() > MAX_CURSOR_BYTES {
-        return false;
-    }
-    let Ok(mut file) = fs::File::open(&path) else { return false };
-    let mut sig = [0u8; 8];
-    std::io::Read::read_exact(&mut file, &mut sig).is_ok() && sig == PNG_SIG
-}
-
-/// Bytes of the saved custom cursor, when a valid one exists.
-pub fn saved_cursor_in(dir: &Path) -> Option<Vec<u8>> {
-    let data = fs::read(dir.join(CUSTOM_CURSOR)).ok()?;
-    if is_png(&data) {
-        Some(data)
-    } else {
-        None
-    }
-}
-
-pub fn saved_cursor() -> Option<Vec<u8>> {
-    saved_cursor_in(&cursors_dir())
-}
-
 /// Cursor variants for the KeyboardMouse slots (first: Miden Aura).
 pub use crate::assets::CURSOR_VARIANTS;
-
-/// Index of the active cursor variant: 0 (Miden Aura) when no custom PNG is
-/// saved, the matching gallery entry, or `CURSOR_VARIANTS.len()` for an
-/// imported custom PNG.
-pub fn cursor_variant_index() -> usize {
-    cursor_variant_index_in(&cursors_dir())
-}
-
-fn cursor_variant_index_in(dir: &Path) -> usize {
-    match saved_cursor_in(dir) {
-        Some(png) => CURSOR_VARIANTS.iter().position(|(_, bytes)| *bytes == png.as_slice()).unwrap_or(CURSOR_VARIANTS.len()),
-        None => 0,
-    }
-}
-
-/// Pick a cursor variant. Variant 0 is the bundled aura cursor; any other
-/// index saves that gallery PNG as the custom cursor.
-pub fn select_cursor_variant(i: usize) -> Result<(), &'static str> {
-    select_cursor_variant_in(&cursors_dir(), i)
-}
-
-fn select_cursor_variant_in(dir: &Path, i: usize) -> Result<(), &'static str> {
-    if i == 0 {
-        restore_cursor_in(dir, None)
-    } else if let Some((_, png)) = CURSOR_VARIANTS.get(i) {
-        save_cursor_in(dir, png)
-    } else {
-        Err("unknown cursor.")
-    }
-}
-
-fn cursor_bytes_in(dir: &Path, rel: &str) -> Vec<u8> {
-    if is_cursor_slot(rel) {
-        if let Ok(data) = fs::read(dir.join(CUSTOM_CURSOR)) {
-            if is_png(&data) {
-                return data;
-            }
-        }
-    }
-    bundled_cursor(rel).map(|b| b.to_vec()).unwrap_or_default()
-}
-
-/// Effective bytes of a cursor slot: the custom PNG for the KeyboardMouse
-/// slots when saved, else the bundled cursor.
-pub fn cursor_bytes(rel: &str) -> Vec<u8> {
-    cursor_bytes_in(&cursors_dir(), rel)
-}
 
 fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
@@ -737,28 +1273,406 @@ pub fn is_png(data: &[u8]) -> bool {
     false
 }
 
-fn save_cursor_in(dir: &Path, png: &[u8]) -> Result<(), &'static str> {
+/// Visible pixel size of Miden's own cursor: the size every other cursor is
+/// matched to by default and the starting point of the size slider.
+pub fn default_cursor_size() -> u16 {
+    static CACHED: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+    *CACHED.get_or_init(|| {
+        crate::png::visible_px(CURSOR_VARIANTS[0].1)
+            .map(|v| v.clamp(CURSOR_SIZE_MIN as u32, 40) as u16)
+            .unwrap_or(24)
+    })
+}
+
+/// Scan and resize a cursor PNG so its visible content is `target_px` on its
+/// longer side, centered on a clean transparent canvas. A cursor that is
+/// already the right size still gets a clean, centered canvas.
+pub fn normalized_cursor(src_png: &[u8], target_px: u16) -> Result<Vec<u8>, &'static str> {
+    crate::png::normalize_cursor(src_png, target_px as u32).ok_or("not a readable PNG image.")
+}
+
+/// Where the active cursor comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CursorSource {
+    Aura,
+    Variant(usize),
+    Library(String),
+    /// A saved PNG with no recorded source (profile from an older Miden).
+    Custom,
+}
+
+impl CursorSource {
+    pub fn parse(id: &str) -> Option<CursorSource> {
+        let id = id.trim();
+        if id == "aura" {
+            return Some(CursorSource::Aura);
+        }
+        if let Some(rest) = id.strip_prefix("v:") {
+            let i = rest.parse::<usize>().ok()?;
+            return if i >= 1 && i < CURSOR_VARIANTS.len() { Some(CursorSource::Variant(i)) } else { None };
+        }
+        if let Some(slug) = id.strip_prefix("l:") {
+            if is_slug(slug) {
+                return Some(CursorSource::Library(slug.to_string()));
+            }
+            return None;
+        }
+        None
+    }
+
+    pub fn id(&self) -> String {
+        match self {
+            CursorSource::Aura => "aura".to_string(),
+            CursorSource::Variant(i) => format!("v:{i}"),
+            CursorSource::Library(slug) => format!("l:{slug}"),
+            CursorSource::Custom => "custom".to_string(),
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            CursorSource::Aura => CURSOR_VARIANTS[0].0.to_string(),
+            CursorSource::Variant(i) => CURSOR_VARIANTS.get(*i).map(|v| v.0.to_string()).unwrap_or_else(|| "Cursor".to_string()),
+            CursorSource::Library(slug) => pretty_name(slug),
+            CursorSource::Custom => "Custom PNG".to_string(),
+        }
+    }
+}
+
+/// One saved cursor in Miden's library.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CursorEntry {
+    pub slug: String,
+    pub name: String,
+}
+
+/// All saved library cursors (cloud downloads and imported PNGs), by name.
+pub fn cursor_library_in(dir: &Path) -> Vec<CursorEntry> {
+    let mut out = Vec::new();
+    if let Ok(entries) = fs::read_dir(cursor_library_dir_in(dir)) {
+        for entry in entries.flatten() {
+            let fname = entry.file_name().to_string_lossy().to_string();
+            let Some(stem) = fname.strip_suffix(".png") else { continue };
+            if !is_slug(stem) {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(meta) = fs::metadata(&path) else { continue };
+            if !meta.is_file() || meta.len() > MAX_CURSOR_BYTES || meta.len() < 60 {
+                continue;
+            }
+            let mut sig = [0u8; 8];
+            let ok = fs::File::open(&path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut sig).map(|_| ())).is_ok();
+            if ok && sig == PNG_SIG {
+                out.push(CursorEntry { slug: stem.to_string(), name: pretty_name(stem) });
+            }
+        }
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.slug.cmp(&b.slug)));
+    out
+}
+
+pub fn cursor_library() -> Vec<CursorEntry> {
+    cursor_library_in(&data_dir())
+}
+
+/// Full bytes of one library cursor, when the file is a valid PNG.
+pub fn library_cursor_bytes_in(dir: &Path, slug: &str) -> Option<Vec<u8>> {
+    if !is_slug(slug) {
+        return None;
+    }
+    let data = fs::read(cursor_library_dir_in(dir).join(format!("{slug}.png"))).ok()?;
+    if is_png(&data) { Some(data) } else { None }
+}
+
+/// Original (un-resized) bytes of one saved library cursor.
+pub fn library_cursor_bytes(slug: &str) -> Option<Vec<u8>> {
+    library_cursor_bytes_in(&data_dir(), slug)
+}
+
+/// Save a downloaded or imported cursor in the library. Returns its slug.
+pub fn add_library_cursor_in(dir: &Path, name: &str, png: &[u8]) -> Result<String, &'static str> {
     if png.len() as u64 > MAX_CURSOR_BYTES {
         return Err("PNG is larger than 2 MB.");
     }
     if !is_png(png) {
         return Err("not a valid PNG image.");
     }
-    if fs::create_dir_all(dir).is_err() || fs::write(dir.join(CUSTOM_CURSOR), png).is_err() {
+    let existing = cursor_library_in(dir);
+    if existing.len() >= CURSOR_LIBRARY_MAX {
+        return Err("The cursor library is full. Remove a cursor first.");
+    }
+    let mut base = slugify(name);
+    if base.is_empty() {
+        base = "cursor".to_string();
+    }
+    let mut slug = base.clone();
+    let mut n = 2;
+    while existing.iter().any(|e| e.slug == slug) {
+        slug = format!("{base}-{n}");
+        n += 1;
+    }
+    let ldir = cursor_library_dir_in(dir);
+    if fs::create_dir_all(&ldir).is_err() || fs::write(ldir.join(format!("{slug}.png")), png).is_err() {
         return Err("could not save the file.");
+    }
+    Ok(slug)
+}
+
+pub fn add_library_cursor(name: &str, png: &[u8]) -> Result<String, &'static str> {
+    add_library_cursor_in(&data_dir(), name, png)
+}
+
+fn active_cursor_path_in(dir: &Path) -> PathBuf {
+    cursors_dir_in(dir).join(CUSTOM_CURSOR)
+}
+
+/// True when the player has saved an active cursor PNG. Checks only the file
+/// size and signature, so painting never reads the whole image.
+pub fn has_custom_cursor() -> bool {
+    has_custom_cursor_in(&data_dir())
+}
+
+fn has_custom_cursor_in(dir: &Path) -> bool {
+    let path = active_cursor_path_in(dir);
+    let Ok(meta) = fs::metadata(&path) else { return false };
+    if !meta.is_file() || meta.len() > MAX_CURSOR_BYTES {
+        return false;
+    }
+    let Ok(mut file) = fs::File::open(&path) else { return false };
+    let mut sig = [0u8; 8];
+    std::io::Read::read_exact(&mut file, &mut sig).is_ok() && sig == PNG_SIG
+}
+
+/// Bytes of the active cursor PNG, when a valid one exists.
+pub fn saved_cursor_in(dir: &Path) -> Option<Vec<u8>> {
+    let data = fs::read(active_cursor_path_in(dir)).ok()?;
+    if is_png(&data) { Some(data) } else { None }
+}
+
+pub fn saved_cursor() -> Option<Vec<u8>> {
+    saved_cursor_in(&data_dir())
+}
+
+/// Where the active cursor comes from. A recorded source wins when its file
+/// still exists; otherwise a saved PNG counts as a legacy custom cursor.
+pub fn cursor_source_in(dir: &Path) -> CursorSource {
+    let id = app_settings_in(dir).cursor;
+    if let Some(src) = CursorSource::parse(&id) {
+        match &src {
+            CursorSource::Library(slug) if library_cursor_bytes_in(dir, slug).is_none() => {}
+            _ => return src,
+        }
+    }
+    if saved_cursor_in(dir).is_some() {
+        CursorSource::Custom
+    } else {
+        CursorSource::Aura
+    }
+}
+
+pub fn cursor_source() -> CursorSource {
+    cursor_source_in(&data_dir())
+}
+
+/// Original (not resized) bytes of the active cursor's source.
+fn cursor_source_bytes_in(dir: &Path, src: &CursorSource) -> Option<Vec<u8>> {
+    match src {
+        CursorSource::Aura => Some(CURSOR_VARIANTS[0].1.to_vec()),
+        CursorSource::Variant(i) => CURSOR_VARIANTS.get(*i).map(|(_, png)| png.to_vec()),
+        CursorSource::Library(slug) => library_cursor_bytes_in(dir, slug),
+        CursorSource::Custom => saved_cursor_in(dir),
+    }
+}
+
+fn write_active_cursor(dir: &Path, src: &CursorSource, src_png: &[u8], px: u16) -> Result<(), &'static str> {
+    let out = normalized_cursor(src_png, px)?;
+    let d = cursors_dir_in(dir);
+    if fs::create_dir_all(&d).is_err() || fs::write(d.join(CUSTOM_CURSOR), out).is_err() {
+        return Err("could not save the file.");
+    }
+    let mut s = app_settings_in(dir);
+    s.cursor = src.id();
+    write_app_settings_in(dir, &s)
+}
+
+/// Make one cursor source active: it is scanned, resized to the saved cursor
+/// size (default: the size of Miden Aura) and saved as the active PNG.
+pub fn select_cursor_source_in(dir: &Path, src: &CursorSource) -> Result<(), &'static str> {
+    let px = app_settings_in(dir).cursor_size;
+    match src {
+        CursorSource::Aura => select_aura_in(dir),
+        CursorSource::Variant(i) => {
+            if *i == 0 {
+                return select_aura_in(dir);
+            }
+            let Some((_, png)) = CURSOR_VARIANTS.get(*i) else { return Err("unknown cursor.") };
+            write_active_cursor(dir, src, png, px)
+        }
+        CursorSource::Library(slug) => {
+            let Some(png) = library_cursor_bytes_in(dir, slug) else { return Err("that cursor is not saved.") };
+            write_active_cursor(dir, src, &png, px)
+        }
+        CursorSource::Custom => Err("unknown cursor."),
+    }
+}
+
+/// Make Miden Aura active. At the default size the bundled file is used as
+/// is; at any other size Aura itself is resized, so the slider also scales
+/// Miden's own cursor.
+fn select_aura_in(dir: &Path) -> Result<(), &'static str> {
+    let mut s = app_settings_in(dir);
+    if s.cursor_size == default_cursor_size() {
+        restore_cursor_in(dir, None)?;
+        s.cursor.clear();
+        return write_app_settings_in(dir, &s);
+    }
+    let out = normalized_cursor(CURSOR_VARIANTS[0].1, s.cursor_size)?;
+    let d = cursors_dir_in(dir);
+    if fs::create_dir_all(&d).is_err() || fs::write(d.join(CUSTOM_CURSOR), out).is_err() {
+        return Err("could not save the file.");
+    }
+    // An explicit id keeps the source "Aura" even though a PNG is saved.
+    s.cursor = "aura".to_string();
+    write_app_settings_in(dir, &s)
+}
+
+/// Pick a cursor variant. Variant 0 is Miden Aura; any other index is resized
+/// and saved as the active cursor.
+pub fn select_cursor_variant(i: usize) -> Result<(), &'static str> {
+    select_cursor_source_in(&data_dir(), &CursorSource::Variant(i))
+}
+
+/// Pick a saved library cursor (cloud download or imported PNG).
+pub fn select_cursor_library(slug: &str) -> Result<(), &'static str> {
+    select_cursor_source_in(&data_dir(), &CursorSource::Library(slug.to_string()))
+}
+
+/// Go back to Miden's own cursor.
+pub fn select_cursor_aura() -> Result<(), &'static str> {
+    select_cursor_source_in(&data_dir(), &CursorSource::Aura)
+}
+
+/// Remove one saved library cursor. If it is active, Miden Aura comes back.
+/// Returns true when the removed cursor was the active one.
+pub fn remove_library_cursor_in(dir: &Path, slug: &str) -> Result<bool, &'static str> {
+    if !is_slug(slug) {
+        return Err("unknown cursor.");
+    }
+    let path = cursor_library_dir_in(dir).join(format!("{slug}.png"));
+    if !path.is_file() {
+        return Err("unknown cursor.");
+    }
+    // Check the active source before the file is gone: once it is removed,
+    // the source no longer resolves to this library entry.
+    let active = matches!(cursor_source_in(dir), CursorSource::Library(s) if s == slug);
+    fs::remove_file(&path).map_err(|_| "could not remove the file.")?;
+    if active {
+        select_aura_in(dir)?;
+    }
+    Ok(active)
+}
+
+pub fn remove_library_cursor(slug: &str) -> Result<bool, &'static str> {
+    remove_library_cursor_in(&data_dir(), slug)
+}
+
+/// Index of the active cursor variant: 0 (Miden Aura), the matching gallery
+/// index, or `CURSOR_VARIANTS.len()` for any custom or library cursor.
+pub fn cursor_variant_index() -> usize {
+    cursor_variant_index_in(&data_dir())
+}
+
+fn cursor_variant_index_in(dir: &Path) -> usize {
+    match cursor_source_in(dir) {
+        CursorSource::Aura => 0,
+        CursorSource::Variant(i) => i,
+        _ => CURSOR_VARIANTS.len(),
+    }
+}
+
+fn cursor_bytes_in(dir: &Path, rel: &str) -> Vec<u8> {
+    if is_cursor_slot(rel) {
+        if let Ok(data) = fs::read(active_cursor_path_in(dir)) {
+            if is_png(&data) {
+                return data;
+            }
+        }
+    }
+    bundled_cursor(rel).map(|b| b.to_vec()).unwrap_or_default()
+}
+
+/// Effective bytes of a cursor slot: the active PNG for the KeyboardMouse
+/// slots when saved, else the bundled cursor.
+pub fn cursor_bytes(rel: &str) -> Vec<u8> {
+    cursor_bytes_in(&data_dir(), rel)
+}
+
+/// Saved cursor size in pixels (the visible longer side).
+pub fn cursor_size_in(dir: &Path) -> u16 {
+    app_settings_in(dir).cursor_size
+}
+
+pub fn cursor_size() -> u16 {
+    cursor_size_in(&data_dir())
+}
+
+fn refit_source_in(dir: &Path, src: &CursorSource, px: u16) -> Result<(), &'static str> {
+    if *src == CursorSource::Aura {
+        return select_aura_in(dir);
+    }
+    let Some(bytes) = cursor_source_bytes_in(dir, src) else { return Ok(()) };
+    let out = normalized_cursor(&bytes, px)?;
+    if fs::write(active_cursor_path_in(dir), out).is_err() {
+        return Err("could not save the active cursor.");
     }
     Ok(())
 }
 
-/// Save the picked cursor PNG. It replaces the four KeyboardMouse slots.
+/// Save the cursor size and re-fit the active cursor to it at once.
+pub fn set_cursor_size_in(dir: &Path, px: u16) -> Result<(), &'static str> {
+    if !(CURSOR_SIZE_MIN..=CURSOR_SIZE_MAX).contains(&px) {
+        return Err("Cursor size must be from 8 to 64 px.");
+    }
+    // Read the source first: at the default size the settings file may be
+    // cleared, and a saved Aura PNG would then read back as a legacy custom.
+    let src = cursor_source_in(dir);
+    let mut s = app_settings_in(dir);
+    s.cursor_size = px;
+    if src == CursorSource::Aura {
+        s.cursor = if px == default_cursor_size() { String::new() } else { "aura".to_string() };
+    }
+    write_app_settings_in(dir, &s)?;
+    refit_source_in(dir, &src, px)
+}
+
+pub fn set_cursor_size(px: u16) -> Result<(), &'static str> {
+    set_cursor_size_in(&data_dir(), px)
+}
+
+/// Save a picked cursor PNG as the active cursor (kept for the old flow):
+/// it becomes a library entry and is resized like every other picked cursor.
 pub fn save_cursor(png: &[u8]) -> Result<(), &'static str> {
-    save_cursor_in(&cursors_dir(), png)
+    let dir = data_dir();
+    if png.len() as u64 > MAX_CURSOR_BYTES {
+        return Err("PNG is larger than 2 MB.");
+    }
+    if !is_png(png) {
+        return Err("not a valid PNG image.");
+    }
+    let slug = add_library_cursor_in(&dir, "imported", png)?;
+    select_cursor_source_in(&dir, &CursorSource::Library(slug))
 }
 
 fn restore_cursor_in(dir: &Path, previous: Option<&[u8]>) -> Result<(), &'static str> {
-    let path = dir.join(CUSTOM_CURSOR);
+    let path = active_cursor_path_in(dir);
     match previous {
-        Some(bytes) => fs::write(&path, bytes).map_err(|_| "could not restore the saved cursor."),
+        Some(bytes) => {
+            if fs::create_dir_all(cursors_dir_in(dir)).is_err() || fs::write(&path, bytes).is_err() {
+                return Err("could not restore the saved cursor.");
+            }
+            Ok(())
+        }
         None => match fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -767,203 +1681,68 @@ fn restore_cursor_in(dir: &Path, previous: Option<&[u8]>) -> Result<(), &'static
     }
 }
 
-/// Put back the previously saved cursor, or remove the saved one when
-/// `previous` is `None` (bundled cursors). Used for Shift+click restore and
-/// to roll back a save when Roblox could not take the new PNG.
+/// Put back the previously saved cursor PNG, or remove the saved one when
+/// `previous` is `None` (bundled cursors).
 pub fn restore_cursor(previous: Option<&[u8]>) -> Result<(), &'static str> {
-    restore_cursor_in(&cursors_dir(), previous)
+    restore_cursor_in(&data_dir(), previous)
 }
 
-// ---------- App settings: FPS cap and font ----------
-
-/// Default FPS cap: 9999 means uncapped.
-pub const FPS_DEFAULT: u16 = 9999;
-pub const FPS_MIN: u16 = 10;
-pub const FPS_MAX: u16 = 9999;
-
-/// One Roblox UI font choice. `faces` names the four weight files in Roblox's
-/// `content/fonts` folder (Regular, Medium, Bold, ExtraBold). They are empty
-/// for the two built-in choices: "Minimal" uses the bundled font and
-/// "Builder Sans" puts Roblox's own files back.
-pub struct FontChoice {
-    pub name: &'static str,
-    pub faces: [&'static str; 4],
+/// Saved cursor state, so a change can be rolled back when Roblox does not
+/// take the new PNG.
+#[derive(Clone, Debug, Default)]
+pub struct CursorSnapshot {
+    pub active: Option<Vec<u8>>,
+    pub source: String,
 }
 
-/// Default Roblox UI font.
-pub const FONT_DEFAULT: &str = "Minimal";
-/// Roblox's own UI font.
-pub const FONT_ORIGINAL: &str = "Builder Sans";
-/// Font files in Roblox's `content/fonts` that carry the UI text.
-pub const FONT_SLOTS: [&str; 4] = ["BuilderSans-Regular.otf", "BuilderSans-Medium.otf", "BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf"];
-
-/// Font menu. Minimal is the default; Builder Sans restores Roblox's own
-/// files; the rest are families that Roblox already ships in content/fonts.
-pub const FONTS: &[FontChoice] = &[
-    FontChoice { name: "Minimal", faces: ["", "", "", ""] },
-    FontChoice { name: "Builder Sans", faces: ["", "", "", ""] },
-    FontChoice { name: "Montserrat", faces: ["Montserrat-Regular.ttf", "Montserrat-Medium.ttf", "Montserrat-Bold.ttf", "Montserrat-Black.ttf"] },
-    FontChoice { name: "Roboto", faces: ["Roboto-Regular.ttf", "Roboto-Regular.ttf", "Roboto-Bold.ttf", "Roboto-Bold.ttf"] },
-    FontChoice { name: "Oswald", faces: ["Oswald-Regular.ttf", "Oswald-Regular.ttf", "Oswald-Bold.ttf", "Oswald-Bold.ttf"] },
-    FontChoice { name: "Source Sans Pro", faces: ["SourceSansPro-Regular.ttf", "SourceSansPro-Semibold.ttf", "SourceSansPro-Bold.ttf", "SourceSansPro-Bold.ttf"] },
-    FontChoice { name: "Nunito", faces: ["Nunito-Regular.ttf", "Nunito-Regular.ttf", "Nunito-Regular.ttf", "Nunito-Regular.ttf"] },
-    FontChoice { name: "Josefin Sans", faces: ["JosefinSans-Regular.ttf", "JosefinSans-Regular.ttf", "JosefinSans-Regular.ttf", "JosefinSans-Regular.ttf"] },
-    FontChoice { name: "Jura", faces: ["Jura-Regular.ttf", "Jura-Regular.ttf", "Jura-Regular.ttf", "Jura-Regular.ttf"] },
-    FontChoice { name: "Ubuntu", faces: ["Ubuntu-Regular.ttf", "Ubuntu-Regular.ttf", "Ubuntu-Regular.ttf", "Ubuntu-Regular.ttf"] },
-    FontChoice { name: "Michroma", faces: ["Michroma-Regular.ttf", "Michroma-Regular.ttf", "Michroma-Regular.ttf", "Michroma-Regular.ttf"] },
-    FontChoice { name: "Press Start 2P", faces: ["PressStart2P-Regular.ttf", "PressStart2P-Regular.ttf", "PressStart2P-Regular.ttf", "PressStart2P-Regular.ttf"] },
-];
-
-/// Look up a font choice by name (case-insensitive).
-pub fn font_choice(name: &str) -> Option<&'static FontChoice> {
-    FONTS.iter().find(|f| f.name.eq_ignore_ascii_case(name.trim()))
+pub fn cursor_snapshot() -> CursorSnapshot {
+    let dir = data_dir();
+    CursorSnapshot { active: saved_cursor_in(&dir), source: app_settings_in(&dir).cursor }
 }
 
-/// Global Miden settings file next to Miden.exe (FPS cap and font).
-pub fn app_settings_file() -> PathBuf {
-    data_dir().join("miden.json")
+pub fn restore_cursor_snapshot(snap: &CursorSnapshot) -> Result<(), &'static str> {
+    let dir = data_dir();
+    restore_cursor_in(&dir, snap.active.as_deref())?;
+    let mut s = app_settings_in(&dir);
+    s.cursor = snap.source.clone();
+    write_app_settings_in(&dir, &s)
 }
 
-/// Saved values from miden.json: (fps, font, metric overlay on).
-fn app_settings_in(dir: &Path) -> (u16, String, bool) {
-    let mut fps = FPS_DEFAULT;
-    let mut font = FONT_DEFAULT.to_string();
-    let mut overlay = true;
-    let Ok(text) = fs::read_to_string(dir.join("miden.json")) else { return (fps, font, overlay) };
-    let Ok(Json::Obj(pairs)) = parse_json(&text) else { return (fps, font, overlay) };
-    for (key, value) in pairs {
-        match key.as_str() {
-            "fps" => {
-                if let Json::Num(n) = value {
-                    if let Ok(v) = n.parse::<u16>() {
-                        if (FPS_MIN..=FPS_MAX).contains(&v) {
-                            fps = v;
-                        }
-                    }
-                }
-            }
-            "font" => {
-                if let Json::Str(s) = value {
-                    if let Some(f) = font_choice(&s) {
-                        font = f.name.to_string();
-                    }
-                }
-            }
-            "overlay" => {
-                if let Json::Bool(b) = value {
-                    overlay = b;
-                }
-            }
-            _ => {}
+// ---------- Downloads folder and one-file profile export ----------
+
+/// The user's Downloads folder: where "Export all" writes the profile.
+/// Windows asks the Known Folder API, so a moved Downloads folder works.
+pub fn downloads_dir() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(d) = crate::win::downloads_folder() {
+        return d;
+    }
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        let d = PathBuf::from(profile).join("Downloads");
+        if d.is_dir() {
+            return d;
         }
     }
-    (fps, font, overlay)
-}
-
-fn app_fps_in(dir: &Path) -> u16 {
-    app_settings_in(dir).0
-}
-
-fn app_font_in(dir: &Path) -> String {
-    app_settings_in(dir).1
-}
-
-fn app_overlay_in(dir: &Path) -> bool {
-    app_settings_in(dir).2
-}
-
-fn write_app_settings_in(dir: &Path, fps: u16, font: &str, overlay: bool) -> Result<(), &'static str> {
-    let path = dir.join("miden.json");
-    let mut pairs: Vec<(String, Json)> = Vec::new();
-    if fps != FPS_DEFAULT {
-        pairs.push(("fps".to_string(), Json::Num(fps.to_string())));
-    }
-    if font != FONT_DEFAULT {
-        pairs.push(("font".to_string(), Json::Str(font.to_string())));
-    }
-    if !overlay {
-        pairs.push(("overlay".to_string(), Json::Bool(false)));
-    }
-    if pairs.is_empty() {
-        return match fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(_) => Err("could not save the file."),
-        };
-    }
-    let text = write_pretty(&Json::Obj(pairs));
-    if fs::create_dir_all(dir).is_err() || fs::write(&path, text).is_err() {
-        return Err("could not save the file.");
-    }
-    Ok(())
-}
-
-/// Saved FPS cap for Roblox (9999 = uncapped).
-pub fn app_fps() -> u16 {
-    app_fps_in(&data_dir())
-}
-
-fn set_app_fps_in(dir: &Path, v: u16) -> Result<(), &'static str> {
-    if !(FPS_MIN..=FPS_MAX).contains(&v) {
-        return Err("FPS value must be from 10 to 9999.");
-    }
-    let (_, font, overlay) = app_settings_in(dir);
-    write_app_settings_in(dir, v, &font, overlay)
-}
-
-/// Save the FPS cap. The default (9999) removes the override.
-pub fn set_app_fps(v: u16) -> Result<(), &'static str> {
-    set_app_fps_in(&data_dir(), v)
-}
-
-/// Saved Roblox UI font name.
-pub fn app_font() -> String {
-    app_font_in(&data_dir())
-}
-
-fn set_app_font_in(dir: &Path, name: &str) -> Result<(), &'static str> {
-    let choice = font_choice(name).ok_or("unknown font.")?;
-    let (fps, _, overlay) = app_settings_in(dir);
-    write_app_settings_in(dir, fps, choice.name, overlay)
-}
-
-/// Save the Roblox UI font choice. "Minimal" is the default.
-pub fn set_app_font(name: &str) -> Result<(), &'static str> {
-    set_app_font_in(&data_dir(), name)
-}
-
-/// True when the metric overlay shows over Roblox while a game session runs.
-pub fn app_overlay() -> bool {
-    app_overlay_in(&data_dir())
-}
-
-fn set_app_overlay_in(dir: &Path, on: bool) -> Result<(), &'static str> {
-    let (fps, font, _) = app_settings_in(dir);
-    write_app_settings_in(dir, fps, &font, on)
-}
-
-/// Save the metric overlay switch. On is the default.
-pub fn set_app_overlay(on: bool) -> Result<(), &'static str> {
-    set_app_overlay_in(&data_dir(), on)
-}
-
-/// Source bytes for a font preview: the bundled Minimal, Roblox's original
-/// Builder Sans, or the face file from Roblox's content/fonts folder.
-pub fn font_preview_bytes(name: &str, install: Option<&crate::model::Install>, backup: Option<&Path>) -> Option<Vec<u8>> {
-    let choice = font_choice(name)?;
-    if choice.name == FONT_DEFAULT {
-        return Some(assets::FONT_MINIMAL.to_vec());
-    }
-    if choice.name == FONT_ORIGINAL {
-        if let Some(dir) = backup {
-            if let Ok(bytes) = fs::read(dir.join("Fonts").join(FONT_SLOTS[0])) {
-                return Some(bytes);
-            }
+    if let Some(home) = std::env::var_os("HOME") {
+        let d = PathBuf::from(home).join("Downloads");
+        if d.is_dir() {
+            return d;
         }
-        return install.and_then(|i| fs::read(i.content().join("fonts").join(FONT_SLOTS[0])).ok());
     }
-    let install = install?;
-    fs::read(install.content().join("fonts").join(choice.faces[0])).ok()
+    data_dir()
+}
+
+/// Write the whole profile to `Downloads/Miden Settings.json`.
+pub fn export_to_downloads() -> Result<PathBuf, &'static str> {
+    let dir = downloads_dir();
+    if fs::create_dir_all(&dir).is_err() {
+        return Err("could not open the Downloads folder.");
+    }
+    let path = dir.join("Miden Settings.json");
+    if fs::write(&path, export_bundle()).is_err() {
+        return Err("could not write the file.");
+    }
+    Ok(path)
 }
 
 // ---------- Global settings bundle ----------
@@ -1009,7 +1788,7 @@ fn b64_decode(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// What a bundle asks for the cursor.
+/// What a bundle asks for the active cursor PNG.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CursorPart {
     /// Field absent: keep the cursor as it is.
@@ -1038,11 +1817,11 @@ pub enum FontPart {
     Keep,
     /// `null`: go back to the default font (Minimal).
     Default,
-    /// A font name from FONTS.
+    /// A built-in font name or a custom font name.
     Named(String),
 }
 
-/// What a bundle carries, after validation.
+/// What a bundle carries, after validation: every saved Miden choice.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bundle {
     pub fps: Option<u16>,
@@ -1050,33 +1829,79 @@ pub struct Bundle {
     pub cursor: CursorPart,
     pub font: FontPart,
     pub overlay: Option<bool>,
+    pub cursor_size: Option<u16>,
+    /// Cursor source id: "aura", "v:<n>", "l:<slug>" or "custom".
+    pub cursor_source: Option<String>,
+    /// Name hint for an imported cursor PNG.
+    pub cursor_name: Option<String>,
+    /// Saved library cursors: (name, PNG bytes).
+    pub cursor_library: Vec<(String, Vec<u8>)>,
+    /// Saved custom fonts: (name, font bytes).
+    pub fonts: Vec<(String, Vec<u8>)>,
+    /// Roblox Text Size: 0 = leave Roblox's own setting alone, 1-4.
+    pub text_size: Option<u8>,
 }
 
-/// One file with the whole Miden profile: FPS cap, ClientSettings, cursor and
-/// font.
+/// One file with the whole Miden profile: FPS cap, font, overlay, cursor
+/// size, active cursor, the saved cursor library, custom fonts and
+/// ClientSettings.
 fn export_bundle_in(dir: &Path) -> String {
-    let cursor = match saved_cursor_in(&cursors_dir_in(dir)) {
+    let s = app_settings_in(dir);
+    let src = cursor_source_in(dir);
+    let cursor = match saved_cursor_in(dir) {
         Some(png) => Json::Str(b64_encode(&png)),
         None => Json::Null,
     };
     let flags = effective_flags_in(dir);
     let settings = Json::Obj(flags.iter().map(|f| (f.key.clone(), f.value.to_json())).collect());
-    let bundle = Json::Obj(vec![
+    let library: Vec<Json> = cursor_library_in(dir)
+        .into_iter()
+        .filter_map(|e| {
+            let png = library_cursor_bytes_in(dir, &e.slug)?;
+            Some(Json::Obj(vec![("name".to_string(), Json::Str(e.slug)), ("data".to_string(), Json::Str(b64_encode(&png)))]))
+        })
+        .collect();
+    let fonts: Vec<Json> = custom_fonts_in(dir)
+        .into_iter()
+        .filter_map(|f| {
+            let bytes = fs::read(&f.path).ok()?;
+            Some(Json::Obj(vec![("name".to_string(), Json::Str(f.name)), ("data".to_string(), Json::Str(b64_encode(&bytes)))]))
+        })
+        .collect();
+    let mut pairs: Vec<(String, Json)> = vec![
         ("app".to_string(), Json::Str("Miden".to_string())),
         ("version".to_string(), Json::Str(env!("CARGO_PKG_VERSION").to_string())),
-        ("fps".to_string(), Json::Num(app_fps_in(dir).to_string())),
-        ("font".to_string(), Json::Str(app_font_in(dir))),
-        ("overlay".to_string(), Json::Bool(app_overlay_in(dir))),
-        ("clientSettings".to_string(), settings),
+        ("fps".to_string(), Json::Num(s.fps.to_string())),
+        ("font".to_string(), Json::Str(s.font.clone())),
+        ("overlay".to_string(), Json::Bool(s.overlay)),
+        ("textSize".to_string(), Json::Num(s.text_size.to_string())),
+        ("cursorSize".to_string(), Json::Num(s.cursor_size.to_string())),
+        ("cursorSource".to_string(), Json::Str(src.id())),
+        ("cursorName".to_string(), Json::Str(src.label())),
         ("cursor".to_string(), cursor),
-    ]);
-    write_pretty(&bundle)
+    ];
+    if !library.is_empty() {
+        pairs.push(("cursorLibrary".to_string(), Json::Arr(library)));
+    }
+    if !fonts.is_empty() {
+        pairs.push(("fonts".to_string(), Json::Arr(fonts)));
+    }
+    pairs.push(("clientSettings".to_string(), settings));
+    write_pretty(&Json::Obj(pairs))
 }
 
-/// The whole profile as one pretty JSON document (FPS cap, font, ClientSettings,
-/// cursor PNG as base64).
+/// The whole profile as one pretty JSON document.
 pub fn export_bundle() -> String {
     export_bundle_in(&data_dir())
+}
+
+fn parse_number(value: &Json, error: &'static str) -> Result<u16, &'static str> {
+    let n = match value {
+        Json::Num(n) => n.parse::<u16>().map_err(|_| error)?,
+        Json::Str(s) => s.trim().parse::<u16>().map_err(|_| error)?,
+        _ => return Err(error),
+    };
+    Ok(n)
 }
 
 /// Validate a bundle without changing anything.
@@ -1088,19 +1913,33 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
     let mut flags = FlagsPart::Keep;
     let mut cursor = CursorPart::Keep;
     let mut font = FontPart::Keep;
+    let mut font_name: Option<String> = None;
     let mut overlay = None;
+    let mut cursor_size = None;
+    let mut cursor_source = None;
+    let mut cursor_name = None;
+    let mut cursor_library: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut fonts: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut text_size: Option<u8> = None;
     for (key, value) in pairs {
         match key.as_str() {
             "fps" => {
-                let n = match value {
-                    Json::Num(n) => n.parse::<u16>().map_err(|_| "fps must be a number from 10 to 9999.")?,
-                    Json::Str(s) => s.trim().parse::<u16>().map_err(|_| "fps must be a number from 10 to 9999.")?,
-                    _ => return Err("fps must be a number from 10 to 9999."),
-                };
-                if !(FPS_MIN..=FPS_MAX).contains(&n) {
-                    return Err("fps must be a number from 10 to 9999.");
+                const ERROR: &str = "fps must be a number from 1 to 1004.";
+                let n = parse_number(&value, ERROR)?;
+                if !(FPS_MIN..=9999).contains(&n) {
+                    return Err(ERROR);
                 }
-                fps = Some(n);
+                // Older profiles may hold a higher cap (up to the old 9999):
+                // treat it as uncapped instead of rejecting the whole profile.
+                fps = Some(n.min(FPS_MAX));
+            }
+            "textSize" => {
+                const ERROR: &str = "textSize must be 0 (Roblox default) or 1 to 4.";
+                let n = parse_number(&value, ERROR)?;
+                if n > TEXT_SIZE_MAX as u16 {
+                    return Err(ERROR);
+                }
+                text_size = Some(n as u8);
             }
             "clientSettings" => match value {
                 Json::Obj(inner) => flags = FlagsPart::Custom(flags_from_pairs(inner).map_err(|_| "clientSettings has an empty or duplicate flag.")?),
@@ -1121,12 +1960,85 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                 }
                 _ => return Err("cursor must be base64 PNG text or null."),
             },
+            "cursorSize" => {
+                const ERROR: &str = "cursorSize must be a number from 8 to 64.";
+                let n = parse_number(&value, ERROR)?;
+                if !(CURSOR_SIZE_MIN..=CURSOR_SIZE_MAX).contains(&n) {
+                    return Err(ERROR);
+                }
+                cursor_size = Some(n);
+            }
+            "cursorSource" => match value {
+                Json::Null => cursor_source = Some("aura".to_string()),
+                Json::Str(s) => {
+                    if CursorSource::parse(&s).is_some() || s == "custom" {
+                        cursor_source = Some(s);
+                    } else {
+                        return Err("cursorSource is not a known cursor.");
+                    }
+                }
+                _ => return Err("cursorSource must be text or null."),
+            },
+            "cursorName" => match value {
+                Json::Str(s) => cursor_name = Some(s),
+                Json::Null => {}
+                _ => return Err("cursorName must be text."),
+            },
+            "cursorLibrary" => {
+                let Json::Arr(items) = value else { return Err("cursorLibrary must be a list.") };
+                if items.len() > CURSOR_LIBRARY_MAX {
+                    return Err("cursorLibrary holds too many cursors.");
+                }
+                for item in items {
+                    let Json::Obj(fields) = item else { return Err("cursorLibrary entries must be objects.") };
+                    let (mut name, mut data) = (None, None);
+                    for (k, v) in fields {
+                        match (k.as_str(), v) {
+                            ("name", Json::Str(s)) => name = Some(s),
+                            ("data", Json::Str(s)) => data = Some(s),
+                            _ => {}
+                        }
+                    }
+                    let (Some(name), Some(data)) = (name, data) else { return Err("cursorLibrary entries need a name and data.") };
+                    let png = b64_decode(&data).ok_or("cursorLibrary data is not valid base64.")?;
+                    if png.len() as u64 > MAX_CURSOR_BYTES {
+                        return Err("a cursorLibrary PNG is larger than 2 MB.");
+                    }
+                    if !is_png(&png) {
+                        return Err("a cursorLibrary entry is not a valid PNG image.");
+                    }
+                    cursor_library.push((name, png));
+                }
+            }
+            "fonts" => {
+                let Json::Arr(items) = value else { return Err("fonts must be a list.") };
+                if items.len() > CUSTOM_FONT_MAX {
+                    return Err("fonts holds too many fonts.");
+                }
+                for item in items {
+                    let Json::Obj(fields) = item else { return Err("fonts entries must be objects.") };
+                    let (mut name, mut data) = (None, None);
+                    for (k, v) in fields {
+                        match (k.as_str(), v) {
+                            ("name", Json::Str(s)) => name = Some(s),
+                            ("data", Json::Str(s)) => data = Some(s),
+                            _ => {}
+                        }
+                    }
+                    let (Some(name), Some(data)) = (name, data) else { return Err("fonts entries need a name and data.") };
+                    let bytes = b64_decode(&data).ok_or("font data is not valid base64.")?;
+                    if bytes.len() as u64 > MAX_FONT_BYTES {
+                        return Err("a font is larger than 8 MB.");
+                    }
+                    if !is_font(&bytes) {
+                        return Err("a fonts entry is not a valid TTF or OTF font file.");
+                    }
+                    fonts.push((name, bytes));
+                }
+            }
             "font" => match value {
                 Json::Null => font = FontPart::Default,
-                Json::Str(s) => match font_choice(&s) {
-                    Some(f) => font = FontPart::Named(f.name.to_string()),
-                    None => return Err("font is not a known font name."),
-                },
+                Json::Str(s) => font_name = Some(s),
                 _ => return Err("font must be a font name or null."),
             },
             "overlay" => match value {
@@ -1136,13 +2048,70 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
             _ => {}
         }
     }
-    if fps.is_none() && flags == FlagsPart::Keep && cursor == CursorPart::Keep && font == FontPart::Keep && overlay.is_none() {
+    if let Some(name) = font_name {
+        // Built-in names, fonts carried by the bundle and fonts already saved
+        // here are accepted; anything else is refused.
+        let built_in = font_choice(&name).is_some();
+        let in_bundle = fonts.iter().any(|(n, _)| n.eq_ignore_ascii_case(name.trim()) || pretty_name(&slugify(n)).eq_ignore_ascii_case(name.trim()));
+        if !(built_in || in_bundle || font_source(&name).is_some()) {
+            return Err("font is not a known font name.");
+        }
+        font = FontPart::Named(name);
+    }
+    let empty = fps.is_none()
+        && flags == FlagsPart::Keep
+        && cursor == CursorPart::Keep
+        && font == FontPart::Keep
+        && overlay.is_none()
+        && cursor_size.is_none()
+        && cursor_source.is_none()
+        && cursor_library.is_empty()
+        && fonts.is_empty()
+        && text_size.is_none();
+    if empty {
         return Err("no Miden settings found in the file.");
     }
-    Ok(Bundle { fps, flags, cursor, font, overlay })
+    Ok(Bundle { fps, flags, cursor, font, overlay, cursor_size, cursor_source, cursor_name, cursor_library, fonts, text_size })
 }
 
 fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
+    // Custom fonts first, so the bundle can activate a font it carries. A
+    // font whose name is already taken by a different local file is saved
+    // under a free name, and that name is what gets activated below.
+    let mut saved_fonts: Vec<(String, String)> = Vec::new();
+    for (name, bytes) in &bundle.fonts {
+        let saved = add_custom_font_in(dir, bytes, name)?;
+        saved_fonts.push((name.clone(), saved));
+    }
+    // Saved cursor library: add every entry that is not saved yet. An entry
+    // whose slug is taken by different bytes gets a free slug, and the
+    // imported pick then points at that copy.
+    let mut library_map: Vec<(String, String)> = Vec::new();
+    for (name, png) in &bundle.cursor_library {
+        let slug = slugify(name);
+        if slug.is_empty() || !is_slug(&slug) {
+            continue;
+        }
+        match library_cursor_bytes_in(dir, &slug) {
+            Some(existing) if existing == *png => {}
+            Some(_) => {
+                if cursor_library_in(dir).len() >= CURSOR_LIBRARY_MAX {
+                    break;
+                }
+                let saved = add_library_cursor_in(dir, name, png)?;
+                if saved != slug {
+                    library_map.push((slug, saved));
+                }
+            }
+            None => {
+                if cursor_library_in(dir).len() >= CURSOR_LIBRARY_MAX {
+                    break;
+                }
+                add_library_cursor_in(dir, name, png)?;
+            }
+        }
+    }
+    let map_slug = |slug: &str| library_map.iter().find(|(orig, _)| orig == slug).map(|(_, saved)| saved.clone()).unwrap_or_else(|| slug.to_string());
     if let Some(fps) = bundle.fps {
         set_app_fps_in(dir, fps)?;
     }
@@ -1151,18 +2120,61 @@ fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
         FlagsPart::Default => reset_settings_in(dir)?,
         FlagsPart::Custom(flags) => save_flags_in(dir, flags)?,
     }
+    if let Some(px) = bundle.cursor_size {
+        let mut s = app_settings_in(dir);
+        s.cursor_size = px;
+        write_app_settings_in(dir, &s)?;
+    }
+    let wanted_source = bundle.cursor_source.as_deref().and_then(CursorSource::parse).map(|src| match src {
+        CursorSource::Library(slug) => CursorSource::Library(map_slug(&slug)),
+        other => other,
+    });
     match &bundle.cursor {
-        CursorPart::Keep => {}
-        CursorPart::Bundled => restore_cursor_in(&cursors_dir_in(dir), None)?,
-        CursorPart::Png(png) => save_cursor_in(&cursors_dir_in(dir), png)?,
+        CursorPart::Bundled => select_aura_in(dir)?,
+        CursorPart::Png(png) => {
+            let usable = match &wanted_source {
+                Some(CursorSource::Variant(i)) => *i >= 1 && *i < CURSOR_VARIANTS.len(),
+                Some(CursorSource::Library(slug)) => library_cursor_bytes_in(dir, slug).is_some(),
+                Some(CursorSource::Aura) => true,
+                _ => false,
+            };
+            if usable {
+                select_cursor_source_in(dir, wanted_source.as_ref().unwrap())?;
+            } else {
+                let hint = bundle.cursor_name.clone().unwrap_or_else(|| "Imported".to_string());
+                let slug = add_library_cursor_in(dir, &hint, png)?;
+                select_cursor_source_in(dir, &CursorSource::Library(slug))?;
+            }
+        }
+        CursorPart::Keep => {
+            if let Some(src) = &wanted_source {
+                if &cursor_source_in(dir) != src {
+                    select_cursor_source_in(dir, src)?;
+                }
+            }
+        }
+    }
+    if let Some(px) = bundle.cursor_size {
+        let src = cursor_source_in(dir);
+        refit_source_in(dir, &src, px)?;
     }
     match &bundle.font {
         FontPart::Keep => {}
         FontPart::Default => set_app_font_in(dir, FONT_DEFAULT)?,
-        FontPart::Named(name) => set_app_font_in(dir, name)?,
+        FontPart::Named(name) => {
+            let target = saved_fonts
+                .iter()
+                .find(|(orig, _)| orig.eq_ignore_ascii_case(name.trim()) || pretty_name(&slugify(orig)).eq_ignore_ascii_case(name.trim()))
+                .map(|(_, saved)| saved.clone())
+                .unwrap_or_else(|| name.clone());
+            set_app_font_in(dir, &target)?;
+        }
     }
     if let Some(on) = bundle.overlay {
         set_app_overlay_in(dir, on)?;
+    }
+    if let Some(v) = bundle.text_size {
+        set_app_text_size_in(dir, v)?;
     }
     Ok(())
 }
@@ -1175,16 +2187,18 @@ pub fn import_bundle(text: &str) -> Result<Bundle, &'static str> {
 }
 
 fn reset_all_in(dir: &Path) -> Result<(), &'static str> {
-    set_app_fps_in(dir, FPS_DEFAULT)?;
-    set_app_font_in(dir, FONT_DEFAULT)?;
-    set_app_overlay_in(dir, true)?;
-    reset_settings_in(dir)?;
-    restore_cursor_in(&cursors_dir_in(dir), None)?;
-    Ok(())
+    for f in custom_fonts_in(dir) {
+        let _ = fs::remove_file(&f.path);
+    }
+    let _ = fs::remove_dir_all(cursor_library_dir_in(dir));
+    restore_cursor_in(dir, None)?;
+    write_app_settings_in(dir, &AppSettings::default())?;
+    reset_settings_in(dir)
 }
 
-/// Back to the defaults: default ClientSettings, bundled cursors, FPS 9999 and
-/// the Minimal font.
+/// Back to the defaults: default ClientSettings, bundled cursors, default
+/// cursor size, FPS 1004, the Minimal font, overlay on, Text Size back to
+/// Roblox's own setting, and the saved cursor library and custom fonts removed.
 pub fn reset_all() -> Result<(), &'static str> {
     reset_all_in(&data_dir())
 }
@@ -1206,6 +2220,10 @@ mod tests {
         0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, b'I', b'E', b'N', b'D', 0xAE, 0x42,
         0x60, 0x82,
     ];
+
+    fn gallery_png(i: usize) -> &'static [u8] {
+        CURSOR_VARIANTS[i].1
+    }
 
     #[test]
     fn parses_json_values_and_rejects_garbage() {
@@ -1273,7 +2291,7 @@ mod tests {
         let saved = fs::read_to_string(settings_file_in(&dir)).unwrap();
         assert!(saved.contains("  \"DFFlagDebugOverrideDPIScale\": \"True\",\n"));
         assert!(saved.starts_with("{\n  \""));
-        assert!(!saved.contains("\r"));
+        assert!(!saved.contains('\r'));
         assert_eq!(effective_flags_in(&dir).len(), 29);
         // Loading normalizes a messy custom file back to the clean layout.
         fs::write(settings_file_in(&dir), "{\"Z\":\"1\",\"A\":\"2\"}").unwrap();
@@ -1303,56 +2321,175 @@ mod tests {
     }
 
     #[test]
-    fn custom_cursor_replaces_only_the_keyboard_mouse_slots() {
+    fn cursor_pick_resizes_to_the_aura_size_and_keeps_the_gallery_index() {
         let dir = temp_dir("cursors");
-        assert_eq!(save_cursor_in(&dir, b"nope"), Err("not a valid PNG image."));
-        assert!(!has_custom_cursor_in(&dir));
-        save_cursor_in(&dir, TINY_PNG).unwrap();
-        assert!(has_custom_cursor_in(&dir));
-        assert_eq!(saved_cursor_in(&dir).as_deref(), Some(TINY_PNG));
+        let target = default_cursor_size();
+        assert!((12..=40).contains(&target), "aura size {target}");
+        assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
+        assert_eq!(cursor_variant_index_in(&dir), 0);
+
+        // Pick a gallery variant: the saved PNG is resized to the aura size.
+        select_cursor_source_in(&dir, &CursorSource::Variant(3)).unwrap();
+        assert_eq!(cursor_source_in(&dir), CursorSource::Variant(3));
+        assert_eq!(cursor_variant_index_in(&dir), 3);
+        let saved = saved_cursor_in(&dir).expect("active cursor saved");
+        assert!(is_png(&saved));
+        assert_eq!(crate::png::visible_px(&saved), Some(target as u32), "resized to Miden Aura's visible size");
+        assert_eq!(crate::png::decode(&saved).unwrap().w, 32, "default cursor keeps the 32 px canvas");
+        // The active PNG replaces the four KeyboardMouse slots; other slots stay bundled.
         for (rel, _) in assets::CURSORS {
             let got = cursor_bytes_in(&dir, rel);
             if CURSOR_SLOTS.contains(rel) {
-                assert_eq!(got, TINY_PNG, "{rel} must use the picked PNG");
+                assert_eq!(got, saved, "{rel} uses the active cursor");
             } else {
-                assert_ne!(got, TINY_PNG, "{rel} must keep its bundled cursor");
+                assert_ne!(got, saved, "{rel} keeps its bundled cursor");
             }
         }
-        // Cursor variants: an imported PNG is "custom", a gallery pick keeps
-        // its index, and variant 0 goes back to the bundled aura cursor.
-        for (name, png) in CURSOR_VARIANTS {
-            assert!(is_png(png), "variant {name} is not a valid PNG");
-        }
-        assert_eq!(cursor_variant_index_in(&dir), CURSOR_VARIANTS.len());
-        select_cursor_variant_in(&dir, 3).unwrap();
-        assert_eq!(cursor_variant_index_in(&dir), 3);
-        select_cursor_variant_in(&dir, 0).unwrap();
-        assert_eq!(cursor_variant_index_in(&dir), 0);
-        assert!(select_cursor_variant_in(&dir, 999).is_err());
-        // Rolling back the save removes the custom cursor again.
-        restore_cursor_in(&dir, None).unwrap();
+        assert_eq!(app_settings_in(&dir).cursor, "v:3");
+
+        // Back to Aura clears the active PNG and the recorded source.
+        select_cursor_source_in(&dir, &CursorSource::Aura).unwrap();
+        assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
         assert!(!has_custom_cursor_in(&dir));
         assert_eq!(cursor_bytes_in(&dir, CURSOR_SLOTS[0]), bundled_cursor(CURSOR_SLOTS[0]).unwrap().to_vec());
+        assert!(select_cursor_source_in(&dir, &CursorSource::Variant(999)).is_err());
+        assert!(select_cursor_source_in(&dir, &CursorSource::Library("missing".to_string())).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn fps_setting_defaults_to_9999_and_persists() {
+    fn cursor_library_adds_selects_removes_and_refits_on_size_change() {
+        let dir = temp_dir("library");
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(add_library_cursor_in(&dir, "Prism Hex", b"nope"), Err("not a valid PNG image."));
+        let slug = add_library_cursor_in(&dir, "Prism Hex", gallery_png(3)).unwrap();
+        assert_eq!(slug, "prism-hex");
+        let second = add_library_cursor_in(&dir, "Prism Hex", gallery_png(5)).unwrap();
+        assert_eq!(second, "prism-hex-2", "a duplicate name gets a new slug");
+        assert_eq!(add_library_cursor_in(&dir, "Prism Hex", gallery_png(3)).unwrap(), "prism-hex-3", "library keeps every distinct PNG");
+        let lib = cursor_library_in(&dir);
+        assert_eq!(lib.len(), 3);
+        assert_eq!(lib[0].name, "Prism Hex");
+
+        select_cursor_source_in(&dir, &CursorSource::Library("prism-hex".to_string())).unwrap();
+        assert_eq!(cursor_source_in(&dir), CursorSource::Library("prism-hex".to_string()));
+        assert_eq!(cursor_variant_index_in(&dir), CURSOR_VARIANTS.len());
+        assert_eq!(cursor_source_in(&dir).label(), "Prism Hex");
+        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(default_cursor_size() as u32));
+
+        // The size slider re-fits the active cursor at once and persists.
+        set_cursor_size_in(&dir, 44).unwrap();
+        assert_eq!(cursor_size_in(&dir), 44);
+        let big = crate::png::decode(&saved_cursor_in(&dir).unwrap()).unwrap();
+        assert_eq!((big.w, big.h), (48, 48), "canvas grows with the cursor");
+        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(44));
+        assert!(fs::read_to_string(dir.join("miden.json")).unwrap().contains("\"cursorSize\": 44"));
+        assert!(set_cursor_size_in(&dir, 3).is_err());
+        assert!(set_cursor_size_in(&dir, 99).is_err());
+        // Back to the default size removes the override from miden.json.
+        set_cursor_size_in(&dir, default_cursor_size()).unwrap();
+        assert!(!fs::read_to_string(dir.join("miden.json")).unwrap().contains("cursorSize"));
+        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(default_cursor_size() as u32));
+
+        // Removing an inactive library cursor keeps the active one.
+        assert_eq!(remove_library_cursor_in(&dir, "prism-hex-2"), Ok(false));
+        assert_eq!(cursor_source_in(&dir), CursorSource::Library("prism-hex".to_string()));
+        // Removing the active one brings Miden Aura back.
+        assert_eq!(remove_library_cursor_in(&dir, "prism-hex"), Ok(true));
+        assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
+        assert!(!has_custom_cursor_in(&dir));
+        assert_eq!(remove_library_cursor_in(&dir, "prism-hex"), Err("unknown cursor."));
+        assert_eq!(cursor_library_in(&dir).len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cursor_size_slider_also_scales_miden_aura() {
+        let dir = temp_dir("aurasize");
+        fs::create_dir_all(&dir).unwrap();
+        let target = default_cursor_size();
+        let big = if target < CURSOR_SIZE_MAX { target + 6 } else { target - 6 };
+        set_cursor_size_in(&dir, big).unwrap();
+        assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
+        assert_eq!(cursor_variant_index_in(&dir), 0, "Aura tile stays selected");
+        let saved = saved_cursor_in(&dir).expect("scaled Aura PNG");
+        assert_eq!(crate::png::visible_px(&saved), Some(big as u32));
+        assert_eq!(app_settings_in(&dir).cursor, "aura");
+        assert_eq!(cursor_bytes_in(&dir, CURSOR_SLOTS[0]), saved);
+        // Picking another cursor uses the new size too.
+        select_cursor_source_in(&dir, &CursorSource::Variant(2)).unwrap();
+        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(big as u32));
+        select_cursor_source_in(&dir, &CursorSource::Aura).unwrap();
+        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(big as u32));
+        // Back at the default size Aura is bundled again: no file, no id.
+        set_cursor_size_in(&dir, target).unwrap();
+        assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
+        assert!(!has_custom_cursor_in(&dir));
+        assert!(app_settings_in(&dir).cursor.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_legacy_saved_png_without_a_source_is_still_custom() {
+        let dir = temp_dir("legacy");
+        fs::create_dir_all(cursors_dir_in(&dir)).unwrap();
+        fs::write(active_cursor_path_in(&dir), gallery_png(2)).unwrap();
+        assert_eq!(cursor_source_in(&dir), CursorSource::Custom);
+        assert_eq!(cursor_variant_index_in(&dir), CURSOR_VARIANTS.len());
+        assert_eq!(saved_cursor_in(&dir).unwrap(), gallery_png(2));
+        assert!(has_custom_cursor_in(&dir));
+        select_aura_in(&dir).unwrap();
+        assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fps_setting_defaults_to_1004_and_persists() {
         let dir = temp_dir("fps");
         fs::create_dir_all(&dir).unwrap();
-        assert_eq!(app_fps_in(&dir), 9999);
+        assert_eq!(app_settings_in(&dir).fps, 1004);
         set_app_fps_in(&dir, 240).unwrap();
-        assert_eq!(app_fps_in(&dir), 240);
+        assert_eq!(app_settings_in(&dir).fps, 240);
         assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"fps\": 240\n}");
-        assert!(set_app_fps_in(&dir, 5).is_err());
-        assert!(set_app_fps_in(&dir, 10000).is_err());
-        // 9999 is the default: it removes the override file.
-        set_app_fps_in(&dir, 9999).unwrap();
+        set_app_fps_in(&dir, 1).unwrap();
+        assert_eq!(app_settings_in(&dir).fps, 1, "1 FPS is a valid cap");
+        set_app_fps_in(&dir, 240).unwrap();
+        assert!(set_app_fps_in(&dir, 0).is_err());
+        assert!(set_app_fps_in(&dir, 1005).is_err());
+        set_app_fps_in(&dir, 1004).unwrap();
+        assert_eq!(app_settings_in(&dir).fps, 1004);
+        // 1004 is the default: it removes the override file.
+        set_app_fps_in(&dir, 1004).unwrap();
         assert!(!dir.join("miden.json").exists());
-        assert_eq!(app_fps_in(&dir), 9999);
+        assert_eq!(app_settings_in(&dir).fps, 1004);
         // A broken file falls back to the default.
         fs::write(dir.join("miden.json"), "not json").unwrap();
-        assert_eq!(app_fps_in(&dir), 9999);
+        assert_eq!(app_settings_in(&dir).fps, 1004);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_fps_above_cap_is_clamped_on_import() {
+        assert_eq!(parse_bundle("{\"fps\": 9999}").unwrap().fps, Some(FPS_MAX));
+        assert_eq!(parse_bundle("{\"fps\": 1004}").unwrap().fps, Some(1004));
+        assert!(parse_bundle("{\"fps\": 0}").is_err());
+        assert!(parse_bundle("{\"fps\": \"fast\"}").is_err());
+    }
+
+    #[test]
+    fn text_size_setting_defaults_to_roblox_and_persists() {
+        let dir = temp_dir("textsize");
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(app_settings_in(&dir).text_size, 0);
+        assert_eq!(text_size_name(0), "Roblox default");
+        assert_eq!(text_size_name(3), "Larger");
+        set_app_text_size_in(&dir, 3).unwrap();
+        assert_eq!(app_settings_in(&dir).text_size, 3);
+        assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"textSize\": 3\n}");
+        assert!(set_app_text_size_in(&dir, 5).is_err());
+        // 0 is the default: it removes the override file.
+        set_app_text_size_in(&dir, 0).unwrap();
+        assert!(!dir.join("miden.json").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1360,25 +2497,69 @@ mod tests {
     fn font_setting_defaults_to_minimal_and_shares_miden_json() {
         let dir = temp_dir("font");
         fs::create_dir_all(&dir).unwrap();
-        assert_eq!(app_font_in(&dir), "Minimal");
-        assert_eq!(app_fps_in(&dir), 9999);
+        assert_eq!(app_settings_in(&dir).font, "Minimal");
+        assert_eq!(app_settings_in(&dir).fps, 1004);
         set_app_font_in(&dir, "montserrat").unwrap();
-        assert_eq!(app_font_in(&dir), "Montserrat");
+        assert_eq!(app_settings_in(&dir).font, "Montserrat");
         assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"font\": \"Montserrat\"\n}");
         set_app_fps_in(&dir, 144).unwrap();
-        assert_eq!(app_font_in(&dir), "Montserrat");
-        assert_eq!(app_fps_in(&dir), 144);
+        assert_eq!(app_settings_in(&dir).font, "Montserrat");
+        assert_eq!(app_settings_in(&dir).fps, 144);
         assert!(set_app_font_in(&dir, "NoSuchFont").is_err());
-        assert_eq!(app_font_in(&dir), "Montserrat");
+        assert_eq!(app_settings_in(&dir).font, "Montserrat");
         // Back to Minimal with a custom FPS: only fps stays in the file.
         set_app_font_in(&dir, "Minimal").unwrap();
         assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"fps\": 144\n}");
-        set_app_fps_in(&dir, 9999).unwrap();
+        set_app_fps_in(&dir, 1004).unwrap();
         assert!(!dir.join("miden.json").exists());
-        // Every choice has a name and a distinct source.
         for f in FONTS {
             assert!(font_choice(f.name).is_some());
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn custom_fonts_are_validated_saved_listed_and_removed() {
+        let dir = temp_dir("customfonts");
+        fs::create_dir_all(&dir).unwrap();
+        // Not a font: an image, text, and a truncated OTF.
+        assert!(!is_font(TINY_PNG));
+        assert!(!is_font(b"just some text that is not a font"));
+        assert!(is_font(assets::FONT_MINIMAL));
+        assert!(!is_font(&assets::FONT_MINIMAL[..200]), "a truncated font is rejected");
+        assert_eq!(add_custom_font_in(&dir, TINY_PNG, "fake"), Err("not a valid TTF or OTF font file."));
+
+        let name = add_custom_font_in(&dir, assets::FONT_MINIMAL, "My Display.ttf").unwrap();
+        assert_eq!(name, "My Display");
+        let files: Vec<String> = fs::read_dir(fonts_dir_in(&dir)).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(files, vec!["my-display.otf"], "an OTTO font is saved as .otf");
+        let list = custom_fonts_in(&dir);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "My Display");
+        assert_eq!(fs::read(&list[0].path).unwrap(), assets::FONT_MINIMAL);
+        // The same bytes again reuse the saved font instead of duplicating it.
+        assert_eq!(add_custom_font_in(&dir, assets::FONT_MINIMAL, "other name").unwrap(), "My Display");
+        assert_eq!(custom_fonts_in(&dir).len(), 1);
+
+        // A custom font resolves by name and can be the active font.
+        assert_eq!(font_source_in(&dir, "my display"), Some(FontSource::Custom("My Display".to_string())));
+        set_app_font_in(&dir, "My Display").unwrap();
+        assert_eq!(app_settings_in(&dir).font, "My Display");
+        assert!(font_names_in(&dir).contains(&"My Display".to_string()));
+        // Names that collide with a built-in get a suffix.
+        let second = add_custom_font_in(&dir, &{
+            let mut v = assets::FONT_MINIMAL.to_vec();
+            v.extend_from_slice(b"tail");
+            v
+        }, "Roboto").unwrap();
+        assert_eq!(second, "Roboto 2");
+
+        // Removing the active custom font falls back to Minimal.
+        assert_eq!(remove_custom_font_in(&dir, "My Display"), Ok(true));
+        assert_eq!(app_settings_in(&dir).font, "Minimal");
+        assert!(!font_names_in(&dir).contains(&"My Display".to_string()));
+        assert_eq!(remove_custom_font_in(&dir, "My Display"), Err("unknown font."));
+        assert_eq!(remove_custom_font_in(&dir, "Roboto 2"), Ok(false));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1402,6 +2583,10 @@ mod tests {
         assert_eq!(b64_encode(b"Man"), "TWFu");
         assert_eq!(b64_encode(b"Ma"), "TWE=");
         assert_eq!(b64_decode("TW!u"), None);
+        assert_eq!(pretty_name("bebas-neue"), "Bebas Neue");
+        assert_eq!(pretty_name("vt323"), "VT323");
+        assert_eq!(pretty_name("press-start-2p"), "Press Start 2P");
+        assert_eq!(pretty_name("share-tech-mono"), "Share Tech Mono");
     }
 
     #[test]
@@ -1409,71 +2594,188 @@ mod tests {
         let dir = temp_dir("bundle");
         fs::create_dir_all(&dir).unwrap();
 
-        // A customized profile: one flag changed, a cursor, a custom FPS cap.
+        // A customized profile: one flag changed, a cursor library, a custom
+        // font, the cursor size, an FPS cap and the overlay off.
         let mut flags = default_flags();
         flags[0].value = Value::Text("True".to_string());
         save_flags_in(&dir, &flags).unwrap();
         set_app_fps_in(&dir, 240).unwrap();
-        let cursors = cursors_dir_in(&dir);
-        save_cursor_in(&cursors, TINY_PNG).unwrap();
-        set_app_font_in(&dir, "Oswald").unwrap();
+        set_app_overlay_in(&dir, false).unwrap();
+        let font = add_custom_font_in(&dir, assets::FONT_MINIMAL, "My Display").unwrap();
+        assert_eq!(font, "My Display");
+        set_app_font_in(&dir, "My Display").unwrap();
+        let slug_a = add_library_cursor_in(&dir, "Prism Hex", gallery_png(3)).unwrap();
+        let slug_b = add_library_cursor_in(&dir, "Aqua Ring", gallery_png(8)).unwrap();
+        set_cursor_size_in(&dir, 40).unwrap();
+        select_cursor_source_in(&dir, &CursorSource::Library(slug_a.clone())).unwrap();
+        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(40));
+        assert_eq!((slug_a.as_str(), slug_b.as_str()), ("prism-hex", "aqua-ring"));
+
+        let active_png = saved_cursor_in(&dir).unwrap();
         let text = export_bundle_in(&dir);
         assert!(text.contains("\"fps\": 240"));
-        assert!(text.contains("\"font\": \"Oswald\""));
-        assert!(text.contains("\"app\": \"Miden\""));
-        assert!(text.contains("\"clientSettings\": {"));
+        assert!(text.contains("\"font\": \"My Display\""));
+        assert!(text.contains("\"overlay\": false"));
+        assert!(text.contains("\"cursorSize\": 40"));
+        assert!(text.contains("\"cursorSource\": \"l:prism-hex\""));
+        assert!(text.contains("\"cursorLibrary\": ["));
+        assert!(text.contains("\"fonts\": ["));
         assert!(text.contains("\"DFFlagDebugOverrideDPIScale\": \"True\""));
 
         // Reset everything, then import the bundle: the whole profile is back.
         reset_all_in(&dir).unwrap();
         assert!(!settings_custom_in(&dir));
-        assert!(!has_custom_cursor_in(&cursors));
-        assert_eq!(app_fps_in(&dir), 9999);
-        assert_eq!(app_font_in(&dir), "Minimal");
+        assert!(!has_custom_cursor_in(&dir));
+        assert!(custom_fonts_in(&dir).is_empty());
+        assert!(cursor_library_in(&dir).is_empty());
+        assert_eq!(app_settings_in(&dir), AppSettings::default());
+        assert!(!dir.join("miden.json").exists());
 
         let bundle = parse_bundle(&text).unwrap();
         assert_eq!(bundle.fps, Some(240));
-        assert_eq!(bundle.cursor, CursorPart::Png(TINY_PNG.to_vec()));
-        assert_eq!(bundle.font, FontPart::Named("Oswald".to_string()));
+        assert_eq!(bundle.font, FontPart::Named("My Display".to_string()));
+        assert_eq!(bundle.cursor_size, Some(40));
+        assert_eq!(bundle.cursor_source.as_deref(), Some("l:prism-hex"));
+        assert_eq!(bundle.cursor_library.len(), 2);
+        assert_eq!(bundle.fonts.len(), 1);
+        assert_eq!(bundle.cursor, CursorPart::Png(active_png));
         assert!(matches!(&bundle.flags, FlagsPart::Custom(f) if f.len() == 29));
         apply_bundle_in(&dir, &bundle).unwrap();
-        assert_eq!(app_fps_in(&dir), 240);
-        assert_eq!(app_font_in(&dir), "Oswald");
-        assert_eq!(saved_cursor_in(&cursors).as_deref(), Some(TINY_PNG));
+        let s = app_settings_in(&dir);
+        assert_eq!(s.fps, 240);
+        assert_eq!(s.font, "My Display");
+        assert!(!s.overlay);
+        assert_eq!(s.cursor_size, 40);
+        assert_eq!(s.cursor, "l:prism-hex");
+        assert_eq!(cursor_source_in(&dir), CursorSource::Library("prism-hex".to_string()));
+        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(40));
+        assert_eq!(cursor_library_in(&dir).len(), 2);
+        assert_eq!(custom_fonts_in(&dir).len(), 1);
         assert_eq!(effective_flags_in(&dir)[0].value, Value::Text("True".to_string()));
-        assert_eq!(export_bundle_in(&dir), text);
+        assert_eq!(export_bundle_in(&dir), text, "export, import and export again give the same file");
 
-        // A bundle with cursor null and font null brings the defaults back.
-        let default_bundle = "{\"fps\": 9999, \"cursor\": null, \"font\": null, \"clientSettings\": null}";
+        // A bundle with nulls brings the defaults back for those parts.
+        let default_bundle = "{\"fps\": 1004, \"cursor\": null, \"font\": null, \"clientSettings\": null, \"cursorSize\": 14}";
         apply_bundle_in(&dir, &parse_bundle(default_bundle).unwrap()).unwrap();
-        assert_eq!(app_fps_in(&dir), 9999);
-        assert_eq!(app_font_in(&dir), "Minimal");
-        assert!(!has_custom_cursor_in(&cursors));
+        let s = app_settings_in(&dir);
+        assert_eq!(s.fps, 1004);
+        assert_eq!(s.font, "Minimal");
+        assert_eq!(s.cursor, "");
+        assert_eq!(s.cursor_size, 14);
+        assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
+        assert!(!has_custom_cursor_in(&dir));
         assert!(!settings_custom_in(&dir));
+        // Without a cursorSize the bundle keeps the saved size, so a null
+        // cursor becomes Aura at that size (a resized Aura PNG).
+        set_cursor_size_in(&dir, 30).unwrap();
+        apply_bundle_in(&dir, &parse_bundle("{\"cursor\": null}").unwrap()).unwrap();
+        assert_eq!(app_settings_in(&dir).cursor, "aura");
+        assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
+        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(30));
+        set_cursor_size_in(&dir, 14).unwrap();
+        assert!(!has_custom_cursor_in(&dir));
+
+        // An older bundle with only a raw cursor PNG still works: it lands in
+        // the library and becomes the active, resized cursor.
+        let legacy = format!("{{\"cursor\": \"{}\"}}", b64_encode(gallery_png(4)));
+        let parsed = parse_bundle(&legacy).unwrap();
+        assert_eq!(parsed.cursor, CursorPart::Png(gallery_png(4).to_vec()));
+        apply_bundle_in(&dir, &parsed).unwrap();
+        assert_eq!(cursor_source_in(&dir), CursorSource::Library("imported".to_string()));
+        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(cursor_size_in(&dir) as u32));
 
         // Bad bundles are rejected whole, with nothing written.
+        let font_b64 = b64_encode(assets::FONT_MINIMAL);
+        let good_png = b64_encode(gallery_png(2));
+        let bad_font = format!("{{\"fonts\": [{{\"name\": \"x\", \"data\": \"{}\"}}]}}", b64_encode(TINY_PNG));
+        let bad_lib = format!("{{\"cursorLibrary\": [{{\"name\": \"x\", \"data\": \"{}\"}}]}}", b64_encode(b"nope"));
+        let bad_size = "{\"cursorSize\": 5}";
+        let bad_source = "{\"cursorSource\": \"v:99\"}";
+        let good_font = format!("{{\"fonts\": [{{\"name\": \"Bebas Neue\", \"data\": \"{font_b64}\"}}], \"font\": \"Bebas Neue\"}}");
+        let known_font = parse_bundle(&good_font).unwrap();
+        assert_eq!(known_font.font, FontPart::Named("Bebas Neue".to_string()));
+        let good_lib = format!("{{\"cursorLibrary\": [{{\"name\": \"Aqua Ring\", \"data\": \"{good_png}\"}}]}}");
+        assert_eq!(parse_bundle(&good_lib).unwrap().cursor_library.len(), 1);
         for bad in [
-            "not json",
-            "[]",
-            "{\"fps\": 5}",
-            "{\"fps\": 20000}",
-            "{\"fps\": \"fast\"}",
-            "{\"cursor\": \"not base64!\"}",
-            "{\"cursor\": \"aGVsbG8=\"}",
-            "{\"clientSettings\": [1]}",
-            "{\"clientSettings\": {\"A\": 1, \"A\": 2}}",
-            "{\"font\": \"NoSuchFont\"}",
-            "{\"font\": 3}",
-            "{\"other\": 1}",
+            "not json".to_string(),
+            "[]".to_string(),
+            "{\"fps\": 0}".to_string(),
+            "{\"fps\": 20000}".to_string(),
+            "{\"fps\": \"fast\"}".to_string(),
+            "{\"textSize\": 5}".to_string(),
+            "{\"cursor\": \"not base64!\"}".to_string(),
+            "{\"cursor\": \"aGVsbG8=\"}".to_string(),
+            "{\"clientSettings\": [1]}".to_string(),
+            "{\"clientSettings\": {\"A\": 1, \"A\": 2}}".to_string(),
+            "{\"font\": \"NoSuchFont\"}".to_string(),
+            "{\"font\": 3}".to_string(),
+            "{\"other\": 1}".to_string(),
+            bad_font,
+            bad_lib,
+            bad_size.to_string(),
+            bad_source.to_string(),
         ] {
-            assert!(parse_bundle(bad).is_err(), "must reject: {bad}");
+            assert!(parse_bundle(&bad).is_err(), "must reject: {bad}");
         }
-        assert_eq!(app_fps_in(&dir), 9999);
         // Unknown extra fields are ignored; a partial bundle applies its part.
         let partial = parse_bundle("{\"app\": \"Miden\", \"version\": \"9\", \"fps\": 144}").unwrap();
-        assert_eq!(partial, Bundle { fps: Some(144), flags: FlagsPart::Keep, cursor: CursorPart::Keep, font: FontPart::Keep, overlay: None });
+        assert_eq!(
+            partial,
+            Bundle {
+                fps: Some(144),
+                flags: FlagsPart::Keep,
+                cursor: CursorPart::Keep,
+                font: FontPart::Keep,
+                overlay: None,
+                cursor_size: None,
+                cursor_source: None,
+                cursor_name: None,
+                cursor_library: Vec::new(),
+                fonts: Vec::new(),
+                text_size: None,
+            }
+        );
         apply_bundle_in(&dir, &partial).unwrap();
-        assert_eq!(app_fps_in(&dir), 144);
+        assert_eq!(app_settings_in(&dir).fps, 144);
+        // Text size rides in the same bundle; 0 hands it back to Roblox.
+        apply_bundle_in(&dir, &parse_bundle("{\"textSize\": 4}").unwrap()).unwrap();
+        assert_eq!(app_settings_in(&dir).text_size, 4);
+        apply_bundle_in(&dir, &parse_bundle("{\"textSize\": 0}").unwrap()).unwrap();
+        assert_eq!(app_settings_in(&dir).text_size, 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bundle_import_keeps_imported_font_and_cursor_when_names_collide() {
+        let dir = temp_dir("collide");
+        fs::create_dir_all(&dir).unwrap();
+        let other_font: &[u8] = include_bytes!("../../../docs/catalog/fonts/bebas-neue/BebasNeue-Regular.ttf");
+        // Local state: a "Bebas Neue" that is really Minimal, and a saved
+        // "prism-hex" cursor that is gallery image 3.
+        assert_eq!(add_custom_font_in(&dir, assets::FONT_MINIMAL, "Bebas Neue").unwrap(), "Bebas Neue");
+        assert_eq!(add_library_cursor_in(&dir, "prism-hex", gallery_png(3)).unwrap(), "prism-hex");
+        // A bundle with another font named "Bebas Neue" and another cursor
+        // named "prism-hex" (gallery image 8).
+        let text = format!(
+            "{{\"fonts\": [{{\"name\": \"Bebas Neue\", \"data\": \"{}\"}}], \"font\": \"Bebas Neue\", \"cursorLibrary\": [{{\"name\": \"prism-hex\", \"data\": \"{}\"}}], \"cursor\": \"{}\", \"cursorSource\": \"l:prism-hex\"}}",
+            b64_encode(other_font),
+            b64_encode(gallery_png(8)),
+            b64_encode(gallery_png(8)),
+        );
+        apply_bundle_in(&dir, &parse_bundle(&text).unwrap()).unwrap();
+        let s = app_settings_in(&dir);
+        assert_eq!(s.font, "Bebas Neue 2", "the imported font is activated, not the local one");
+        assert_eq!(custom_fonts_in(&dir).len(), 2);
+        assert_eq!(s.cursor, "l:prism-hex-2", "the imported cursor is activated, not the local one");
+        assert_eq!(library_cursor_bytes_in(&dir, "prism-hex-2").as_deref(), Some(gallery_png(8)));
+        assert_eq!(library_cursor_bytes_in(&dir, "prism-hex").as_deref(), Some(gallery_png(3)));
+        assert_eq!(cursor_source_in(&dir), CursorSource::Library("prism-hex-2".to_string()));
+        // The same bundle without local collisions keeps the plain names.
+        reset_all_in(&dir).unwrap();
+        apply_bundle_in(&dir, &parse_bundle(&text).unwrap()).unwrap();
+        let s = app_settings_in(&dir);
+        assert_eq!(s.font, "Bebas Neue");
+        assert_eq!(s.cursor, "l:prism-hex");
         let _ = fs::remove_dir_all(&dir);
     }
 }

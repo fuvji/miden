@@ -22,11 +22,11 @@
   const platforms = (arch) => ({
     windows: {
       title: "Windows",
-      meta: "Windows 10/11 · x64 · app",
-      download: "Download for Windows",
+      meta: "Windows 10/11 · x64 · Setup",
+      download: "Download Setup",
       asset: "miden-windows-x64.zip",
       command: `irm ${RAW}/installer/install.ps1 | iex`,
-      note: "One file. Installs Roblox for you if it is missing, then wipes, tunes and locks it.",
+      note: "Setup adds Miden and Uninstall Miden to Start Menu and Desktop, makes Miden your Roblox link handler, and installs Roblox only if it is missing.",
     },
     macos: {
       title: "macOS",

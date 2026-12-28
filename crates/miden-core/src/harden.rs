@@ -17,11 +17,20 @@ pub struct OptimizeOptions<'a> {
     pub clean_logs: bool,
     /// Apply the Windows GPU and Game DVR tweaks.
     pub apply_tweaks: bool,
+    /// Folder for Miden's copy of the built-in Roblox fonts (`roblox-fonts`
+    /// next to Miden.exe). `None` uses the normal data folder.
+    pub font_cache: Option<&'a Path>,
 }
 
 impl<'a> OptimizeOptions<'a> {
     pub fn new(backup_dir: Option<&'a Path>) -> Self {
-        Self { backup_dir, clean_logs: true, apply_tweaks: true }
+        Self { backup_dir, clean_logs: true, apply_tweaks: true, font_cache: None }
+    }
+
+    /// Use a different folder for the built-in font cache (tests).
+    pub fn with_font_cache(mut self, dir: &'a Path) -> Self {
+        self.font_cache = Some(dir);
+        self
     }
 }
 
@@ -236,19 +245,13 @@ fn clean_content(install: &Install, report: &mut Report) {
     let textures = content.join("textures");
 
     let mut batch = Batch::default();
-    for name in rules::STUDIO_TEXTURE_DIRS {
+    for name in rules::STUDIO_TEXTURE_DIRS.iter().chain(rules::TEXTURE_JUNK_DIRS) {
         batch.purge(&textures.join(name));
     }
     for name in rules::STUDIO_TEXTURE_FILES {
         batch.purge(&textures.join(name));
     }
-    batch.report(report, "Removed Studio-only textures");
-
-    let mut batch = Batch::default();
-    for name in rules::STUDIO_MODEL_DIRS {
-        batch.purge(&content.join("models").join(name));
-    }
-    batch.report(report, "Removed Studio-only model previews");
+    batch.report(report, "Removed Studio and unused player textures");
 
     let mut batch = Batch::default();
     for name in rules::AVATAR_EDITOR_FILES {
@@ -257,13 +260,65 @@ fn clean_content(install: &Install, report: &mut Report) {
     for name in rules::AVATAR_EDITOR_DIRS {
         batch.purge(&content.join("avatar").join(name));
     }
-    batch.report(report, "Removed Studio-only avatar editor files");
+    batch.report(report, "Removed avatar editor and legacy avatar folders");
+}
 
-    let mut batch = Batch::default();
-    for name in rules::SKY_BLOAT {
-        batch.purge(&content.join("sky").join(name));
+/// Erase the font families Roblox ships inside `content/fonts` that the player
+/// does not use: only the four Builder Sans UI slots (written by the font
+/// logic) and `families/BuilderSans.json` stay. Before erasing, the faces of
+/// the built-in fonts Miden's Fonts menu offers move to Miden's own
+/// `roblox-fonts` folder, so every built-in font stays one click away without
+/// adding a byte to Miden.exe.
+fn clean_content_fonts(install: &Install, font_cache: &Path, report: &mut Report) {
+    let dir = install.content().join("fonts");
+    if !dir.is_dir() {
+        return;
     }
-    batch.report(report, "Removed cloud, sun and lighting textures");
+    let saved = payload::cache_roblox_builtin_fonts(install, font_cache);
+    if saved > 0 {
+        report.step(format!("Saved {saved} built-in Roblox fonts to Miden's font cache"));
+    }
+    let Ok(entries) = fs::read_dir(&dir) else { return };
+    let mut batch = Batch::default();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let path = entry.path();
+        if name == "families" && path.is_dir() {
+            if let Ok(fam) = fs::read_dir(&path) {
+                for f in fam.flatten() {
+                    let fname = f.file_name().to_string_lossy().to_string();
+                    if format!("families/{fname}") != rules::FONT_FAMILY_KEEP {
+                        batch.purge(&f.path());
+                    }
+                }
+            }
+            if fs::read_dir(&path).map(|mut r| r.next().is_none()).unwrap_or(false) {
+                batch.purge(&path);
+            }
+        } else if !payload::FONT_SLOTS.contains(&name.as_str()) {
+            batch.purge(&path);
+        }
+    }
+    batch.report(report, "Erased unused Roblox fonts from content/fonts");
+}
+
+/// (bytes, items) of font junk still inside `content/fonts`.
+fn font_junk_in(dir: &Path, rel: &str, bytes: &mut u64, items: &mut u64) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let rel_path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+        let path = entry.path();
+        if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            font_junk_in(&path, &rel_path, bytes, items);
+            if fs::read_dir(&path).map(|mut r| r.next().is_none()).unwrap_or(false) {
+                *items += 1;
+            }
+        } else if !payload::FONT_SLOTS.contains(&rel_path.as_str()) && rel_path != rules::FONT_FAMILY_KEEP {
+            *bytes += path_size(&path);
+            *items += 1;
+        }
+    }
 }
 
 fn clean_root_junk(install: &Install, report: &mut Report) {
@@ -341,7 +396,7 @@ fn clean_dead_files(install: &Install, report: &mut Report) {
     for name in rules::CONTENT_JUNK_DIRS {
         batch.purge(&content.join(name));
     }
-    batch.report(report, "Removed test places, thumbnail scenes and logger config");
+    batch.report(report, "Removed sky, sounds, models, test places and dead configs");
 }
 
 // ---------- ClientSettings and cursors ----------
@@ -386,21 +441,37 @@ fn install_builder_icons(install: &Install, report: &mut Report) {
     }
 }
 
-fn font_bytes_for(install: &Install, choice: &payload::FontChoice, slot: usize, backup_dir: Option<&Path>) -> Option<Vec<u8>> {
-    if choice.name == payload::FONT_DEFAULT {
-        return Some(assets::FONT_MINIMAL.to_vec());
-    }
-    if choice.name == payload::FONT_ORIGINAL {
-        let dir = backup_dir?;
-        return fs::read(dir.join("Fonts").join(payload::FONT_SLOTS[slot])).ok();
-    }
-    let fonts = install.content().join("fonts");
-    fs::read(fonts.join(choice.faces[slot])).or_else(|_| fs::read(fonts.join(choice.faces[0]))).ok()
+/// The font the saved profile selects (a missing custom font falls back to Minimal).
+fn active_font() -> payload::FontSource {
+    payload::font_source(&payload::app_font()).unwrap_or(payload::FontSource::Minimal)
 }
 
-fn fonts_match_with(install: &Install, choice: &payload::FontChoice, backup_dir: Option<&Path>) -> bool {
+fn font_bytes_for(install: &Install, source: &payload::FontSource, slot: usize, backup_dir: Option<&Path>, font_cache: &Path) -> Option<Vec<u8>> {
+    match source {
+        payload::FontSource::Minimal => Some(assets::FONT_MINIMAL.to_vec()),
+        payload::FontSource::Original => {
+            let dir = backup_dir?;
+            fs::read(dir.join("Fonts").join(payload::FONT_SLOTS[slot])).ok()
+        }
+        payload::FontSource::Roblox(name) => {
+            let choice = payload::font_choice(name)?;
+            let face = choice.faces[slot];
+            let first = choice.faces[0];
+            // Miden's cache first: content/fonts no longer ships these faces.
+            payload::cached_roblox_font_in(font_cache, face)
+                .or_else(|| payload::cached_roblox_font_in(font_cache, first))
+                .or_else(|| {
+                    let fonts = install.content().join("fonts");
+                    fs::read(fonts.join(face)).or_else(|_| fs::read(fonts.join(first))).ok()
+                })
+        }
+        payload::FontSource::Custom(name) => payload::custom_font_bytes(name),
+    }
+}
+
+fn fonts_match_with(install: &Install, source: &payload::FontSource, backup_dir: Option<&Path>, font_cache: &Path) -> bool {
     let target = install.content().join("fonts");
-    if choice.name == payload::FONT_ORIGINAL {
+    if *source == payload::FontSource::Original {
         let Some(dir) = backup_dir else { return true };
         let backup = dir.join("Fonts");
         if !backup.is_dir() {
@@ -418,7 +489,7 @@ fn fonts_match_with(install: &Install, choice: &payload::FontChoice, backup_dir:
         return false;
     }
     for (i, slot) in payload::FONT_SLOTS.iter().enumerate() {
-        let Some(want) = font_bytes_for(install, choice, i, backup_dir) else { return false };
+        let Some(want) = font_bytes_for(install, source, i, backup_dir, font_cache) else { return false };
         if fs::read(target.join(slot)).ok().as_deref() != Some(want.as_slice()) {
             return false;
         }
@@ -428,9 +499,9 @@ fn fonts_match_with(install: &Install, choice: &payload::FontChoice, backup_dir:
 
 /// Put the selected font into Roblox's four Builder Sans UI slots. Roblox's
 /// originals are backed up once so Builder Sans and Uninstall can put them back.
-fn install_fonts_with(install: &Install, choice: &payload::FontChoice, backup_dir: Option<&Path>, report: &mut Report) {
+fn install_fonts_with(install: &Install, source: &payload::FontSource, backup_dir: Option<&Path>, font_cache: &Path, report: &mut Report) {
     let target = install.content().join("fonts");
-    if choice.name == payload::FONT_ORIGINAL {
+    if *source == payload::FontSource::Original {
         let Some(dir) = backup_dir else { return };
         let backup = dir.join("Fonts");
         if !backup.is_dir() {
@@ -458,10 +529,10 @@ fn install_fonts_with(install: &Install, choice: &payload::FontChoice, backup_di
     // build is refused up front, so Roblox never ends up with half a font.
     let mut wants: Vec<Option<Vec<u8>>> = Vec::with_capacity(payload::FONT_SLOTS.len());
     for i in 0..payload::FONT_SLOTS.len() {
-        wants.push(font_bytes_for(install, choice, i, backup_dir));
+        wants.push(font_bytes_for(install, source, i, backup_dir, font_cache));
     }
     if wants.iter().any(|w| w.is_none()) {
-        report.note(format!("The {} font is missing from this Roblox install; Roblox's own font stays", choice.name));
+        report.note(format!("The {} font is missing from this Roblox install; Roblox's own font stays", source.name()));
         return;
     }
     let _ = fs::create_dir_all(&target);
@@ -493,7 +564,7 @@ fn install_fonts_with(install: &Install, choice: &payload::FontChoice, backup_di
     if failed {
         report.note("Could not write the font; run Miden as administrator");
     } else if changed > 0 {
-        report.step(format!("Installed the {} font for Roblox UI", choice.name));
+        report.step(format!("Installed the {} font for Roblox UI", source.name()));
     }
 }
 
@@ -559,6 +630,98 @@ fn install_cursors(install: &Install, backup_dir: Option<&Path>, report: &mut Re
         report.step("Installed the custom Miden cursors");
     } else {
         report.note("Could not write custom cursors; run Miden as administrator");
+    }
+}
+
+// ---------- Face decal ----------
+
+fn face_path(install: &Install) -> PathBuf {
+    install.content().join("textures").join("face.png")
+}
+
+/// True when Roblox's default face texture is Miden's Green Galaxy Gaze decal.
+pub fn face_match(install: &Install) -> bool {
+    fs::read(face_path(install)).map(|data| data == assets::FACE_PNG).unwrap_or(false)
+}
+
+/// Swap `content/textures/face.png` for the Green Galaxy Gaze face. Roblox's
+/// original is backed up once so Uninstall can put it back.
+fn install_face(install: &Install, backup_dir: Option<&Path>, report: &mut Report) {
+    let path = face_path(install);
+    let current = fs::read(&path).ok();
+    if current.as_deref() == Some(assets::FACE_PNG) {
+        return;
+    }
+    if let (Some(dir), Some(orig)) = (backup_dir, current.as_deref()) {
+        let backup = dir.join("Face");
+        let saved = backup.join("face.png");
+        if !saved.exists() {
+            let _ = fs::create_dir_all(&backup);
+            let _ = fs::write(&saved, orig);
+        }
+    }
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    clear_readonly(&path);
+    if fs::write(&path, assets::FACE_PNG).is_ok() {
+        report.step("Installed the Green Galaxy Gaze face");
+    } else {
+        report.note("Could not write face.png; run Miden as administrator");
+    }
+}
+
+// ---------- Roblox logo textures ----------
+
+fn logo_path(install: &Install, rel: &str) -> PathBuf {
+    install.content().join("textures").join(rel)
+}
+
+fn logo_backup_name(rel: &str) -> String {
+    rel.replace('/', "_")
+}
+
+/// True when every Roblox logo texture that exists is the Miden mark.
+pub fn logos_match(install: &Install) -> bool {
+    for rel in rules::LOGO_TEXTURES {
+        let path = logo_path(install, rel);
+        if path.is_file() && fs::read(&path).ok().as_deref() != Some(assets::LOGO_PNG) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Replace Roblox's logo textures with the transparent Miden mark. Roblox's
+/// originals are backed up once so Uninstall can put them back.
+fn install_logos(install: &Install, backup_dir: Option<&Path>, report: &mut Report) {
+    let mut replaced = 0u32;
+    let mut failed = false;
+    for rel in rules::LOGO_TEXTURES {
+        let path = logo_path(install, rel);
+        let Ok(current) = fs::read(&path) else { continue };
+        if current == assets::LOGO_PNG {
+            continue;
+        }
+        if let Some(dir) = backup_dir {
+            let backup = dir.join("Logos");
+            let saved = backup.join(logo_backup_name(rel));
+            if !saved.exists() {
+                let _ = fs::create_dir_all(&backup);
+                let _ = fs::write(&saved, &current);
+            }
+        }
+        clear_readonly(&path);
+        if fs::write(&path, assets::LOGO_PNG).is_ok() {
+            replaced += 1;
+        } else {
+            failed = true;
+        }
+    }
+    if failed {
+        report.note("Could not replace some Roblox logo textures; run Miden as administrator");
+    } else if replaced > 0 {
+        report.step(format!("Replaced {replaced} Roblox logo textures with the Miden logo"));
     }
 }
 
@@ -658,16 +821,16 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     clean_extra_content(install, &mut report);
     clean_shaders(install, &mut report);
     clean_content(install, &mut report);
+    let font_cache = opts.font_cache.map(Path::to_path_buf).unwrap_or_else(payload::roblox_fonts_dir);
+    clean_content_fonts(install, &font_cache, &mut report);
     clean_root_junk(install, &mut report);
     clean_dead_files(install, &mut report);
     purge_old_versions(install, &mut report);
     install_client_settings(install, &mut report);
     install_cursors(install, opts.backup_dir, &mut report);
-    {
-        let name = payload::app_font();
-        let choice = payload::font_choice(&name).unwrap_or(&payload::FONTS[0]);
-        install_fonts_with(install, choice, opts.backup_dir, &mut report);
-    }
+    install_face(install, opts.backup_dir, &mut report);
+    install_fonts_with(install, &active_font(), opts.backup_dir, &font_cache, &mut report);
+    install_logos(install, opts.backup_dir, &mut report);
     install_builder_icons(install, &mut report);
     if opts.clean_logs {
         // On Windows clean_post_play already purges the logs folder, so the
@@ -687,10 +850,16 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
         {
             if install.platform == Platform::Windows {
                 crate::tweaks::apply(&mut report);
-                // Roblox's own settings file holds the FPS cap (9999 = uncapped).
+                // Roblox's own settings file holds the FPS cap (1004 = uncapped).
                 match crate::fps::apply() {
                     crate::fps::Outcome::Applied => report.step(format!("Set Roblox FPS cap to {}", payload::app_fps())),
                     crate::fps::Outcome::Failed => report.note("Could not write the FPS cap to Roblox's GlobalBasicSettings_13.xml"),
+                    _ => {}
+                }
+                // Roblox's own Text Size, only when the user moved the slider.
+                match crate::textsize::apply() {
+                    crate::fps::Outcome::Applied => report.step(format!("Set Roblox text size to {}", payload::text_size_name(payload::app_text_size()))),
+                    crate::fps::Outcome::Failed => report.note("Could not write the text size to Roblox's GlobalBasicSettings_13.xml"),
                     _ => {}
                 }
             }
@@ -768,23 +937,17 @@ pub fn verify(install: &Install) -> Status {
 
     let content = install.content();
     let textures = content.join("textures");
-    for name in rules::STUDIO_TEXTURE_DIRS {
+    for name in rules::STUDIO_TEXTURE_DIRS.iter().chain(rules::TEXTURE_JUNK_DIRS) {
         add(&textures.join(name), &mut bytes, &mut items);
     }
     for name in rules::STUDIO_TEXTURE_FILES {
         add(&textures.join(name), &mut bytes, &mut items);
-    }
-    for name in rules::STUDIO_MODEL_DIRS {
-        add(&content.join("models").join(name), &mut bytes, &mut items);
     }
     for name in rules::AVATAR_EDITOR_FILES {
         add(&content.join("avatar").join(name), &mut bytes, &mut items);
     }
     for name in rules::AVATAR_EDITOR_DIRS {
         add(&content.join("avatar").join(name), &mut bytes, &mut items);
-    }
-    for name in rules::SKY_BLOAT {
-        add(&content.join("sky").join(name), &mut bytes, &mut items);
     }
     for name in rules::ROOT_JUNK_DIRS {
         add(&install.root.join(name), &mut bytes, &mut items);
@@ -817,14 +980,23 @@ pub fn verify(install: &Install) -> Status {
     if !cursors_match(&install.cursors()) {
         items += 1;
     }
+    if !face_match(install) {
+        items += 1;
+    }
     if !builder_icons_match(install) {
         items += 1;
     }
+    let mut font_bytes = 0u64;
+    let mut font_items = 0u64;
+    font_junk_in(&install.content().join("fonts"), "", &mut font_bytes, &mut font_items);
+    bytes += font_bytes;
+    items += font_items;
+    if !logos_match(install) {
+        items += 1;
+    }
     {
-        let name = payload::app_font();
-        let choice = payload::font_choice(&name).unwrap_or(&payload::FONTS[0]);
         let backup = crate::ops::exe_backup_dir();
-        if !fonts_match_with(install, choice, backup.as_deref()) {
+        if !fonts_match_with(install, &active_font(), backup.as_deref(), &payload::roblox_fonts_dir()) {
             items += 1;
         }
     }
@@ -868,16 +1040,19 @@ pub fn apply_payload(install: &Install, backup_dir: Option<&Path>) -> Report {
     }
     install_client_settings(install, &mut report);
     install_cursors(install, backup_dir, &mut report);
-    {
-        let name = payload::app_font();
-        let choice = payload::font_choice(&name).unwrap_or(&payload::FONTS[0]);
-        install_fonts_with(install, choice, backup_dir, &mut report);
-    }
+    install_face(install, backup_dir, &mut report);
+    install_fonts_with(install, &active_font(), backup_dir, &payload::roblox_fonts_dir(), &mut report);
+    install_logos(install, backup_dir, &mut report);
     #[cfg(windows)]
     if install.platform == Platform::Windows {
         match crate::fps::apply() {
             crate::fps::Outcome::Applied => report.step(format!("Set Roblox FPS cap to {}", payload::app_fps())),
             crate::fps::Outcome::Failed => report.note("Could not write the FPS cap to Roblox's GlobalBasicSettings_13.xml"),
+            _ => {}
+        }
+        match crate::textsize::apply() {
+            crate::fps::Outcome::Applied => report.step(format!("Set Roblox text size to {}", payload::text_size_name(payload::app_text_size()))),
+            crate::fps::Outcome::Failed => report.note("Could not write the text size to Roblox's GlobalBasicSettings_13.xml"),
             _ => {}
         }
     }
@@ -919,6 +1094,15 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
                 report.step("Restored the original Roblox cursors");
             }
         }
+        let face_backup = dir.join("Face").join("face.png");
+        if let Ok(orig) = fs::read(&face_backup) {
+            let target = face_path(install);
+            lock::prepare_modify(&install.content());
+            clear_readonly(&target);
+            if fs::write(&target, orig).is_ok() {
+                report.step("Restored Roblox's original face texture");
+            }
+        }
         let font_backup = dir.join("Fonts");
         if font_backup.is_dir() {
             let target = install.content().join("fonts");
@@ -935,6 +1119,25 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
             }
             if restored > 0 {
                 report.step("Restored Roblox's original fonts");
+            }
+        }
+        let logo_backup = dir.join("Logos");
+        if logo_backup.is_dir() {
+            lock::prepare_modify(&install.content());
+            let mut restored = 0u32;
+            for rel in rules::LOGO_TEXTURES {
+                let Ok(orig) = fs::read(logo_backup.join(logo_backup_name(rel))) else { continue };
+                let target = logo_path(install, rel);
+                if let Some(parent) = target.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                clear_readonly(&target);
+                if fs::write(&target, orig).is_ok() {
+                    restored += 1;
+                }
+            }
+            if restored > 0 {
+                report.step("Restored Roblox's original logo textures");
             }
         }
     }
@@ -967,16 +1170,26 @@ mod tests {
             "ExtraContent/models/AvatarContextMenu",
             "shaders",
             "content/textures/StudioSharedUI",
+            "content/textures/DevConsole",
+            "content/textures/VRStatus",
+            "content/textures/SelfView",
             "content/textures/ui",
             "content/textures/Cursors",
             "content/models/AssetImporter",
             "content/models/Thumbnails",
             "content/avatar/scripts",
+            "content/avatar/unification",
+            "content/avatar/abilities",
+            "content/avatar/heads",
             "content/avatar/animations",
             "content/avatar/ugcValidation",
             "content/sky",
             "content/fonts",
+            "content/fonts/families",
             "content/sounds",
+            "content/configs/DateTimeLocaleConfigs",
+            "content/configs/PerformanceConfigs",
+            "content/configs/GameControllerConfigs",
             "ClientSettings",
             "WebView2RuntimeInstaller",
         ] {
@@ -1003,6 +1216,10 @@ mod tests {
             fs::write(version.join("shaders").join(pack), b"pack").unwrap();
         }
         fs::write(version.join("content/textures/StudioSharedUI/x.png"), b"s").unwrap();
+        fs::write(version.join("content/textures/DevConsole/console.png"), b"d").unwrap();
+        fs::write(version.join("content/textures/VRStatus/vr.png"), b"v").unwrap();
+        fs::write(version.join("content/textures/SelfView/cam.png"), b"c").unwrap();
+        fs::write(version.join("content/textures/face.png"), b"orig-face").unwrap();
         fs::write(version.join("content/textures/ui/health.png"), b"ui").unwrap();
         fs::write(version.join("content/textures/ArrowCursor.png"), b"keep").unwrap();
         fs::write(version.join("content/textures/ClassImages.PNG"), b"studio").unwrap();
@@ -1016,15 +1233,30 @@ mod tests {
         fs::write(version.join("content/avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm"), b"dead").unwrap();
         fs::write(version.join("content/avatar/animations/humanoidR15.rbxm"), b"keep").unwrap();
         fs::write(version.join("content/avatar/ugcValidation/rig.rbxm"), b"u").unwrap();
+        for dir in ["unification", "abilities", "heads"] {
+            fs::write(version.join("content/avatar").join(dir).join("data.rbxm"), b"old").unwrap();
+        }
+        for dir in ["DateTimeLocaleConfigs", "PerformanceConfigs", "GameControllerConfigs"] {
+            fs::write(version.join("content/configs").join(dir).join("cfg.json"), b"cfg").unwrap();
+        }
         fs::write(version.join("content/avatar/morpherEditorR15.rbxmx"), b"u").unwrap();
         fs::write(version.join("content/avatar/character.rbxm"), b"keep").unwrap();
         fs::write(version.join("content/sky/clouds.dds"), vec![3u8; 1024]).unwrap();
         fs::write(version.join("content/sky/bn.dds"), b"skybox").unwrap();
         fs::write(version.join("content/fonts/Roboto-Regular.ttf"), b"font").unwrap();
         fs::write(version.join("content/fonts/Roboto-Bold.ttf"), b"bold").unwrap();
+        fs::write(version.join("content/fonts/Montserrat-Regular.ttf"), b"mont").unwrap();
+        fs::write(version.join("content/fonts/families/BuilderSans.json"), b"{\"name\":\"Builder Sans\"}").unwrap();
+        fs::write(version.join("content/fonts/families/Roboto.json"), b"{\"name\":\"Roboto\"}").unwrap();
         for slot in payload::FONT_SLOTS {
             fs::write(version.join("content/fonts").join(slot), b"orig-font").unwrap();
         }
+        for rel in ["icon_ROBUX.png", "loading/robloxlogo.png", "ui/TopBar/coloredlogo.png", "ui/RobloxNameIcon.png"] {
+            let path = version.join("content/textures").join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"roblox-logo").unwrap();
+        }
+        fs::write(version.join("content/textures/ui/ScreenshotHud_keep.png"), b"keep").unwrap();
         fs::create_dir_all(version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons")).unwrap();
         fs::write(
             version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json"),
@@ -1053,7 +1285,8 @@ mod tests {
     fn optimize_removes_bloat_and_keeps_runtime_assets() {
         let (base, install) = sandbox("optimize");
         let backup = base.join("backup");
-        let mut opts = OptimizeOptions::new(Some(&backup));
+        let cache = base.join("font-cache");
+        let mut opts = OptimizeOptions::new(Some(&backup)).with_font_cache(&cache);
         opts.apply_tweaks = false;
         opts.clean_logs = false;
         let report = optimize(&install, &opts);
@@ -1079,13 +1312,25 @@ mod tests {
         assert!(!install.content().join("configs/ReflectionLoggerConfig").exists());
         assert!(!install.root.join("WebView2RuntimeInstaller").exists());
         assert!(!install.content().join("textures/StudioSharedUI").exists());
+        assert!(!install.content().join("textures/DevConsole").exists());
+        assert!(!install.content().join("textures/VRStatus").exists());
+        assert!(!install.content().join("textures/SelfView").exists());
         assert!(!install.content().join("textures/ClassImages.PNG").exists());
-        assert!(!install.content().join("models/AssetImporter").exists());
-        assert!(!install.content().join("avatar/ugcValidation").exists());
+        assert!(!install.content().join("models").exists(), "the whole content/models folder goes");
+        assert!(!install.content().join("sky").exists(), "the whole content/sky folder goes");
+        assert!(!install.content().join("sounds").exists(), "the whole content/sounds folder goes");
+        for dir in ["ugcValidation", "unification", "abilities", "heads", "scripts"] {
+            assert!(!install.content().join("avatar").join(dir).exists(), "avatar/{dir} goes");
+        }
+        for dir in ["DateTimeLocaleConfigs", "PerformanceConfigs", "GameControllerConfigs"] {
+            assert!(!install.content().join("configs").join(dir).exists(), "configs/{dir} goes");
+        }
         assert!(!install.content().join("avatar/morpherEditorR15.rbxmx").exists());
-        assert!(!install.content().join("sky/clouds.dds").exists());
         assert!(install.content().join("avatar/animations/humanoidR15.rbxm").exists());
         assert!(!install.settings.join("ClientAppSettings.json.bak").exists());
+        // Face decal swapped for Green Galaxy Gaze; the original is backed up.
+        assert_eq!(fs::read(install.content().join("textures/face.png")).unwrap(), assets::FACE_PNG);
+        assert_eq!(fs::read(backup.join("Face/face.png")).unwrap(), b"orig-face");
 
         // Kept: the crash handler is required for the player to start.
         assert!(install.root.join("RobloxCrashHandler.exe").is_file());
@@ -1093,14 +1338,29 @@ mod tests {
         assert!(install.content().join("textures/ui/health.png").exists());
         assert!(install.content().join("textures/ArrowCursor.png").exists());
         assert!(install.content().join("avatar/character.rbxm").exists());
-        assert!(install.content().join("avatar/scripts/humanoid.lua").exists());
-        // The engine still loads *_DEPRECATED_* avatar scripts; they must stay.
-        assert!(install.content().join("avatar/scripts/humanoid_DEPRECATED_20260101.lua").exists());
+        // The engine still loads *_DEPRECATED_* avatar animations; they must stay.
         assert!(install.content().join("avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm").exists());
-        assert!(install.content().join("sky/bn.dds").exists());
-        assert!(install.content().join("fonts/Roboto-Regular.ttf").exists());
-        assert!(install.content().join("sounds/jump.mp3").exists());
         assert!(install.root.join("AppSettings.xml").exists());
+
+        // content/fonts keeps only the four UI slots and BuilderSans.json; the
+        // built-in faces Miden's font menu offers move to Miden's own cache.
+        let font_files: Vec<String> = fs::read_dir(install.content().join("fonts"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert!(!font_files.iter().any(|n| n == "Roboto-Regular.ttf" || n == "Roboto-Bold.ttf" || n == "Montserrat-Regular.ttf"), "unused fonts are erased: {font_files:?}");
+        assert_eq!(fs::read_to_string(install.content().join("fonts/families/BuilderSans.json")).unwrap(), "{\"name\":\"Builder Sans\"}");
+        assert!(!install.content().join("fonts/families/Roboto.json").exists());
+        assert_eq!(fs::read(cache.join("Roboto-Regular.ttf")).unwrap(), b"font");
+        assert_eq!(fs::read(cache.join("Montserrat-Regular.ttf")).unwrap(), b"mont");
+        assert!(report.steps.iter().any(|s| s.contains("Erased unused Roblox fonts")), "{:?}", report.steps);
+
+        // Roblox logos are the transparent Miden mark; originals are backed up.
+        for rel in ["icon_ROBUX.png", "loading/robloxlogo.png", "ui/TopBar/coloredlogo.png", "ui/RobloxNameIcon.png"] {
+            assert_eq!(fs::read(install.content().join("textures").join(rel)).unwrap(), assets::LOGO_PNG, "{rel}");
+            assert_eq!(fs::read(backup.join("Logos").join(rel.replace('/', "_"))).unwrap(), b"roblox-logo");
+        }
+        assert!(logos_match(&install));
 
         // Shaders: Windows keeps D3D11 only.
         let shaders: Vec<String> = fs::read_dir(install.shaders()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
@@ -1116,8 +1376,9 @@ mod tests {
             assert_eq!(fs::read(backup.join("Fonts").join(slot)).unwrap(), b"orig-font");
         }
         assert_eq!(fs::read_to_string(builder_icons_path(&install)).unwrap(), assets::BUILDER_ICONS);
-        assert!(fonts_match_with(&install, &payload::FONTS[0], Some(&backup)));
+        assert!(fonts_match_with(&install, &payload::FontSource::Minimal, Some(&backup), &cache));
         assert!(builder_icons_match(&install));
+        assert!(face_match(&install));
 
         // Cursors replaced with the custom set and the original backed up.
         assert!(cursors_match(&install.cursors()));
@@ -1143,7 +1404,8 @@ mod tests {
     #[test]
     fn verify_detects_restored_bloat() {
         let (base, install) = sandbox("verify");
-        let mut opts = OptimizeOptions::new(None);
+        let cache = base.join("font-cache");
+        let mut opts = OptimizeOptions::new(None).with_font_cache(&cache);
         opts.apply_tweaks = false;
         opts.clean_logs = false;
         optimize(&install, &opts);
@@ -1171,7 +1433,8 @@ mod tests {
     fn apply_payload_only_writes_payload_and_relocks() {
         let (base, install) = sandbox("payload");
         let backup = base.join("backup");
-        let mut opts = OptimizeOptions::new(Some(&backup));
+        let cache = base.join("font-cache");
+        let mut opts = OptimizeOptions::new(Some(&backup)).with_font_cache(&cache);
         opts.apply_tweaks = false;
         opts.clean_logs = false;
         optimize(&install, &opts);
@@ -1192,39 +1455,62 @@ mod tests {
     fn font_switch_restore_and_missing_face() {
         let (base, install) = sandbox("fontswitch");
         let backup = base.join("backup");
+        let cache = base.join("font-cache");
         let target = install.content().join("fonts");
-        let roboto = payload::font_choice("Roboto").unwrap();
-        let original = payload::font_choice(payload::FONT_ORIGINAL).unwrap();
+        let roboto = payload::FontSource::Roblox("Roboto");
+        let original = payload::FontSource::Original;
+
+        // The strip pass moves the built-in faces into Miden's cache and erases
+        // them from content/fonts; switching still works from the cache.
+        let mut report = Report::default();
+        clean_content_fonts(&install, &cache, &mut report);
+        assert!(!target.join("Roboto-Regular.ttf").exists());
+        assert!(cache.join("Roboto-Regular.ttf").is_file());
 
         // Roboto is one of Roblox's own families: all four slots take its faces
         // and Roblox's Builder Sans originals are backed up once.
         let mut report = Report::default();
-        install_fonts_with(&install, roboto, Some(&backup), &mut report);
+        install_fonts_with(&install, &roboto, Some(&backup), &cache, &mut report);
         assert!(report.changed && report.notes.is_empty());
         assert_eq!(fs::read(target.join("BuilderSans-Regular.otf")).unwrap(), b"font");
         assert_eq!(fs::read(target.join("BuilderSans-Bold.otf")).unwrap(), b"bold");
         assert_eq!(fs::read(backup.join("Fonts/BuilderSans-Bold.otf")).unwrap(), b"orig-font");
-        assert!(fonts_match_with(&install, roboto, Some(&backup)));
-        assert!(!fonts_match_with(&install, original, Some(&backup)));
+        assert!(fonts_match_with(&install, &roboto, Some(&backup), &cache));
+        assert!(!fonts_match_with(&install, &original, Some(&backup), &cache));
 
         // Builder Sans puts the originals back from the backup.
         let mut report = Report::default();
-        install_fonts_with(&install, original, Some(&backup), &mut report);
+        install_fonts_with(&install, &original, Some(&backup), &cache, &mut report);
         assert!(report.changed);
         for slot in payload::FONT_SLOTS {
             assert_eq!(fs::read(target.join(slot)).unwrap(), b"orig-font");
         }
-        assert!(fonts_match_with(&install, original, Some(&backup)));
+        assert!(fonts_match_with(&install, &original, Some(&backup), &cache));
 
         // A font with no files in this build is refused before anything is written.
-        let missing = payload::FontChoice { name: "Missing", faces: ["Nope-Regular.ttf"; 4] };
+        let missing = payload::FontSource::Roblox("NoSuchFamily");
         let mut report = Report::default();
-        install_fonts_with(&install, &missing, Some(&backup), &mut report);
+        install_fonts_with(&install, &missing, Some(&backup), &cache, &mut report);
         assert!(!report.changed);
-        assert!(report.notes.iter().any(|n| n.contains("Missing")));
+        assert!(report.notes.iter().any(|n| n.contains("NoSuchFamily")));
         for slot in payload::FONT_SLOTS {
             assert_eq!(fs::read(target.join(slot)).unwrap(), b"orig-font");
         }
+
+        // A custom font saved by Miden fills all four slots; removing it from
+        // disk makes the install report the custom font as not applied.
+        let slug = payload::add_custom_font(assets::FONT_MINIMAL, "My Display").unwrap();
+        let custom = payload::FontSource::Custom(slug.clone());
+        let mut report = Report::default();
+        install_fonts_with(&install, &custom, Some(&backup), &cache, &mut report);
+        assert!(report.changed && report.notes.is_empty());
+        for slot in payload::FONT_SLOTS {
+            assert_eq!(fs::read(target.join(slot)).unwrap(), assets::FONT_MINIMAL);
+        }
+        assert!(fonts_match_with(&install, &custom, Some(&backup), &cache));
+        let _ = payload::remove_custom_font(&slug);
+        assert!(!fonts_match_with(&install, &custom, Some(&backup), &cache));
+        let _ = fs::remove_dir_all(payload::data_dir().join("fonts"));
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -1232,7 +1518,8 @@ mod tests {
     fn missing_crash_handler_is_flagged() {
         let (base, install) = sandbox("handler");
         fs::remove_file(install.root.join("RobloxCrashHandler.exe")).unwrap();
-        let mut opts = OptimizeOptions::new(None);
+        let cache = base.join("font-cache");
+        let mut opts = OptimizeOptions::new(None).with_font_cache(&cache);
         opts.apply_tweaks = false;
         opts.clean_logs = false;
         let report = optimize(&install, &opts);
@@ -1247,6 +1534,7 @@ mod tests {
     #[test]
     fn removes_older_version_folders_only() {
         let (base, install) = sandbox("oldversions");
+        let cache = base.join("font-cache");
         let old = base.join("version-test0000");
         fs::create_dir_all(old.join("content")).unwrap();
         fs::write(old.join("RobloxPlayerBeta.exe"), b"old").unwrap();
@@ -1255,7 +1543,7 @@ mod tests {
         fs::create_dir_all(&unrelated).unwrap();
         fs::write(unrelated.join("readme.txt"), b"keep").unwrap();
 
-        let mut opts = OptimizeOptions::new(None);
+        let mut opts = OptimizeOptions::new(None).with_font_cache(&cache);
         opts.apply_tweaks = false;
         opts.clean_logs = false;
         let report = optimize(&install, &opts);
@@ -1280,7 +1568,8 @@ mod tests {
     fn revert_restores_settings_and_cursors() {
         let (base, install) = sandbox("revert");
         let backup = base.join("backup");
-        let mut opts = OptimizeOptions::new(Some(&backup));
+        let cache = base.join("font-cache");
+        let mut opts = OptimizeOptions::new(Some(&backup)).with_font_cache(&cache);
         opts.apply_tweaks = false;
         opts.clean_logs = false;
         optimize(&install, &opts);
@@ -1289,7 +1578,11 @@ mod tests {
         assert!(report.changed);
         assert!(!install.settings.join("ClientAppSettings.json").exists());
         assert_eq!(fs::read(install.content().join("textures/Cursors/ArrowCursor.png")).unwrap(), b"old-cursor");
+        assert_eq!(fs::read(install.content().join("textures/face.png")).unwrap(), b"orig-face");
         assert_eq!(fs::read(install.content().join("fonts/BuilderSans-Regular.otf")).unwrap(), b"orig-font");
+        assert_eq!(fs::read(install.content().join("textures/icon_ROBUX.png")).unwrap(), b"roblox-logo");
+        assert_eq!(fs::read(install.content().join("textures/ui/TopBar/coloredlogo.png")).unwrap(), b"roblox-logo");
+        assert!(!install.content().join("textures/ui/ScreenshotHud/RobloxLogo.png").exists(), "revert must not create textures Roblox does not ship");
         let status = verify(&install);
         assert_eq!(status.locked, 0);
         let _ = fs::remove_dir_all(&base);

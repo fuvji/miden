@@ -1,15 +1,25 @@
-//! Dark popup panels owned by the main window. One window class serves all
-//! five tools:
-//!   * ClientSettings: a sorted table of flags with inline editing, and
-//!     import, export and reset of the profile (one flag per line).
-//!   * Cursors: one preview of the active cursor and a grid of the bundled
-//!     cursor variants; a click applies at once.
-//!   * Fonts: previews of every Roblox UI font, each row drawn in that font;
-//!     a click sets it at once.
-//!   * FPS cap: the Roblox frame cap (9999 = uncapped) with a slider, presets
-//!     and a typed value, applied to Roblox's own GlobalBasicSettings_13.xml.
-//!   * Miden: the whole profile summary, with export, import and reset of one
-//!     settings file that carries ClientSettings, cursor, font and FPS cap.
+//! Dark tool panels owned by the main window. One window class serves all
+//! five tools. Panels are modeless: several can stay open at once and the
+//! main window keeps working. Esc, Enter in editors and the mouse wheel are
+//! routed here by `dispatch_extra` from the main UI message loop.
+//!   * ClientSettings: a sorted table of flags with inline editing, one-click
+//!     True/False toggles and colour-coded values, plus import, export and
+//!     reset of the profile (one flag per line).
+//!   * Cursors: the active cursor, a size slider with - / + steps, and one
+//!     scrollable grid of bundled, saved and cloud cursors. Scrolling to the
+//!     bottom pulls the next cloud page by itself (endless scroll, no Load
+//!     more button). A click applies at once, × or Remove deletes a saved
+//!     cursor.
+//!   * Fonts: a scrollable list of every Roblox UI font, saved custom fonts
+//!     and cloud fonts (endless scroll like Cursors), each row drawn in its
+//!     own font, with Add font, Remove (active custom font), Reset, plus a
+//!     Text size slider (− / +) for Roblox's own PreferredTextSize.
+//!   * FPS cap: the Roblox frame cap (1-1004, 1004 = uncapped) with a slider,
+//!     - / + steps, presets and a typed value, applied to Roblox's own
+//!     GlobalBasicSettings_13.xml.
+//!   * Miden: the whole profile summary. Export writes one settings file
+//!     straight into the Downloads folder; Import reads one back; Reset
+//!     restores every default.
 //!
 //! Every change saves and applies itself right away: there are no Save
 //! buttons. Typed values save after a short debounce, on Enter, or on close.
@@ -18,13 +28,15 @@
 
 use crate::ui::{invalidate, lparam_point, render, wrap_two, wide, Align, Msg, Painter, PrivateFont, Weight};
 use crate::{Tone, Toast};
-use miden_core::payload::{self, CursorPart, Flag, FlagsPart, FontPart, Value};
-use miden_core::{fps, install, ops};
+use miden_core::cloud::{self, CloudItem};
+use miden_core::payload::{self, Bundle, CursorPart, CursorSource, Flag, FlagsPart, FontPart, FontSource, Value};
+use miden_core::{discover, fps, install, ops, textsize};
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fs;
 use std::path::Path;
 use std::ptr;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 type Hwnd = *mut c_void;
 type Hinstance = *mut c_void;
@@ -50,6 +62,8 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_NCCREATE: u32 = 0x0081;
 const WM_CTLCOLOREDIT: u32 = 0x0133;
 const WM_SETFONT: u32 = 0x0030;
+/// Posted by the cloud worker threads when a result is ready to collect.
+const WM_APP_CLOUD: u32 = 0x8002;
 const EM_SETSEL: u32 = 0x00B1;
 const EM_SETLIMITTEXT: u32 = 0x00C5;
 const EM_SETMARGINS: u32 = 0x00D3;
@@ -58,7 +72,7 @@ const EN_CHANGE: usize = 0x0300;
 
 /// Auto-save debounce for typed values (ClientSettings rows, FPS value).
 const SAVE_TIMER: usize = 1;
-const SAVE_MS: u32 = 450;
+const SAVE_MS: u32 = 200;
 
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_CHILD: u32 = 0x4000_0000;
@@ -88,7 +102,8 @@ const OFN_PATHMUSTEXIST: u32 = 0x0000_0800;
 const OFN_FILEMUSTEXIST: u32 = 0x0000_1000;
 const OFN_EXPLORER: u32 = 0x0008_0000;
 
-// Palette (same as the main window), plus success green and error red.
+// Palette (same as the main window), plus success green, error red and a
+// calm blue for numeric values.
 const C_TEXT: u32 = 0xFFF3F3F3;
 const C_SOFT: u32 = 0xFFB5B5B5;
 const C_FAINT: u32 = 0xFF6A6A6A;
@@ -96,6 +111,7 @@ const C_HINT: u32 = 0xFF666666;
 const C_LINE: u32 = 0xFF262626;
 const C_GOOD: u32 = 0xFF5AD98A;
 const C_BAD: u32 = 0xFFF26B6B;
+const C_NUM: u32 = 0xFF7FB6FF;
 const C_HINT_BAD: u32 = 0xFFD98A8A;
 const C_BTN: u32 = 0xFFF2F2F2;
 const C_BTN_HOVER: u32 = 0xFFFFFFFF;
@@ -124,26 +140,41 @@ const EDIT_KEY_W: f32 = 242.0;
 const EDIT_VALUE_X: f32 = 274.0;
 const EDIT_VALUE_W: f32 = 132.0;
 
-// Cursors grid geometry: 17 variants, 9 per row.
+// Cursors geometry: active preview, size slider and a 9-wide scrollable grid
+// of bundled, saved and cloud cursors.
 const TILE: f32 = 42.0;
 const TILE_GAP: f32 = 3.75;
 const TILE_COLS: usize = 9;
 const GRID_X: f32 = 16.0;
-const GRID_Y: f32 = 158.0;
+const GRID_Y: f32 = 150.0;
 const GRID_PITCH_Y: f32 = 45.0;
+const GRID_ROWS: usize = 3;
+const GRID_H: f32 = GRID_ROWS as f32 * GRID_PITCH_Y - TILE_GAP;
+const CURSOR_INFO_X: f32 = 100.0;
+const CS_Y: f32 = 119.0;
+const CS_X0: f32 = 136.0;
+const CS_X1: f32 = 374.0;
+const CURSOR_BTN_Y: f32 = 288.0;
 
-// Fonts list geometry.
-const FONT_LIST_Y: f32 = 54.0;
+// Fonts list geometry, with the Text size strip under the list.
+const FONT_LIST_Y: f32 = 50.0;
 const FONT_ROW_H: f32 = 30.0;
+const FONT_ROWS: usize = 7;
+const FONT_BTN_Y: f32 = 306.0;
+const TS_X0: f32 = 58.0;
+const TS_X1: f32 = 372.0;
+const TS_Y: f32 = 290.0;
 
-// FPS presets: slider covers 30-240; 9999 is uncapped.
-const FPS_SLIDER_MIN: u16 = 30;
-const FPS_SLIDER_MAX: u16 = 240;
+// FPS cap: the slider covers the whole range, 1 to 1004 (1004 = uncapped).
+const FPS_SLIDER_MIN: u16 = payload::FPS_MIN;
+const FPS_SLIDER_MAX: u16 = payload::FPS_MAX;
 const FPS_PRESETS: [u16; 5] = [60, 120, 144, 240, payload::FPS_DEFAULT];
-const SLIDER_X0: f32 = 24.0;
-const SLIDER_X1: f32 = 416.0;
+const SLIDER_X0: f32 = 56.0;
+const SLIDER_X1: f32 = 384.0;
 
-const NOTICE: &str = "Roblox is already optimized for peak performance. Do not add other boosters or flags.";
+/// How many cloud items one page adds (the next page loads at the bottom).
+const CURSOR_CLOUD_PAGE: usize = 18;
+const FONT_CLOUD_PAGE: usize = 8;
 
 #[repr(C)]
 struct WndClassExW {
@@ -233,10 +264,6 @@ extern "system" {
     fn CreateWindowExW(dwExStyle: u32, lpClassName: *const u16, lpWindowName: *const u16, dwStyle: u32, x: i32, y: i32, nWidth: i32, nHeight: i32, hWndParent: Hwnd, hMenu: *mut c_void, hInstance: Hinstance, lpParam: *mut c_void) -> Hwnd;
     fn ShowWindow(hWnd: Hwnd, nCmdShow: i32) -> i32;
     fn UpdateWindow(hWnd: Hwnd) -> i32;
-    fn GetMessageW(lpMsg: *mut Msg, hWnd: Hwnd, wMsgFilterMin: u32, wMsgFilterMax: u32) -> i32;
-    fn TranslateMessage(lpMsg: *const Msg) -> i32;
-    fn DispatchMessageW(lpMsg: *const Msg) -> isize;
-    fn PostQuitMessage(nExitCode: i32);
     fn DefWindowProcW(hWnd: Hwnd, Msg: u32, wParam: usize, lParam: isize) -> isize;
     fn DestroyWindow(hWnd: Hwnd) -> i32;
     fn BeginPaint(hWnd: Hwnd, lpPaint: *mut PaintStruct) -> *mut c_void;
@@ -253,8 +280,10 @@ extern "system" {
     fn GetWindowLongPtrW(hWnd: Hwnd, nIndex: i32) -> isize;
     fn ScreenToClient(hWnd: Hwnd, lpPoint: *mut Point) -> i32;
     fn SetForegroundWindow(hWnd: Hwnd) -> i32;
-    fn EnableWindow(hWnd: Hwnd, bEnable: i32) -> i32;
     fn SetFocus(hWnd: Hwnd) -> Hwnd;
+    fn GetFocus() -> Hwnd;
+    fn GetParent(hWnd: Hwnd) -> Hwnd;
+    fn IsWindow(hWnd: Hwnd) -> i32;
     fn SetWindowTextW(hWnd: Hwnd, lpString: *const u16) -> i32;
     fn GetWindowTextW(hWnd: Hwnd, lpString: *mut u16, nMaxCount: i32) -> i32;
     fn GetWindowTextLengthW(hWnd: Hwnd) -> i32;
@@ -294,16 +323,20 @@ enum Kind {
 enum Hot {
     None,
     Close,
-    /// Bottom row buttons (the row no longer holds a Save button).
+    /// Bottom row buttons.
     B0,
     B1,
     B2,
     Add,
     Remove,
+    Minus,
+    Plus,
     Slider,
     Preset(usize),
     Row(usize),
     Tile(usize),
+    /// The small "×" on a saved cursor tile or a custom font row.
+    RemoveRow(usize),
     Overlay,
 }
 
@@ -325,8 +358,47 @@ fn bx(s: f32, x: f32, y: f32, w: f32, h: f32) -> B {
     B { x: x * s, y: y * s, w: w * s, h: h * s }
 }
 
+/// One result sent by a cloud worker thread to the panel window.
+enum CloudEvent {
+    Cursors(Result<Vec<CloudItem>, String>),
+    Fonts(Result<Vec<CloudItem>, String>),
+    /// Preview PNGs for catalog indexes `start..end` (only the ones that
+    /// passed the PNG check are in `items`); `got` is how many were settled
+    /// (valid or permanently invalid). `end` is the new shown count: a page
+    /// stops at the first network failure, so that index is retried later.
+    CursorPreviews { end: usize, got: usize, items: Vec<(usize, Vec<u8>)> },
+    /// Font files for catalog indexes `start..end` that passed the font check.
+    FontFiles { end: usize, got: usize, items: Vec<(usize, Vec<u8>)> },
+}
+
+/// One tile in the cursor grid.
+#[derive(Clone, PartialEq, Eq)]
+enum CursorCell {
+    Variant(usize),
+    Library(String),
+    Cloud(usize),
+}
+
+/// One row in the font list.
+#[derive(Clone, PartialEq, Eq)]
+enum FontRow {
+    Builtin(usize),
+    Custom(String),
+    Cloud(usize),
+}
+
+/// Catalog fetch state of one cloud list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CloudState {
+    Idle,
+    Loading,
+    Ready,
+    Failed,
+}
+
 struct Panel {
     hwnd: Hwnd,
+    owner: Hwnd,
     kind: Kind,
     scale: f32,
     pw: i32,
@@ -354,8 +426,29 @@ struct Panel {
     sel: Option<usize>,
     scroll: usize,
     edit_dirty: bool,
+    // Cursors
+    cursor_png: Vec<u8>,
+    c_size: u16,
+    c_dragging: bool,
+    c_scroll: usize,
+    cells: Vec<(CursorCell, Vec<u8>)>,
+    cloud_rx: Arc<Mutex<Vec<CloudEvent>>>,
+    cloud_cursors: Vec<CloudItem>,
+    cloud_cursors_state: CloudState,
+    cloud_cursors_shown: usize,
+    cloud_previews: HashMap<usize, Vec<u8>>,
+    cursor_loading: bool,
     // Fonts
-    previews: Vec<Option<PrivateFont>>,
+    t_size: u8,
+    t_dragging: bool,
+    previews: Vec<Option<&'static PrivateFont>>,
+    font_rows: Vec<FontRow>,
+    f_scroll: usize,
+    cloud_fonts: Vec<CloudItem>,
+    cloud_fonts_state: CloudState,
+    cloud_fonts_shown: usize,
+    cloud_font_bytes: HashMap<usize, Vec<u8>>,
+    font_loading: bool,
     // FPS cap
     value: u16,
     fps_pending: bool,
@@ -364,14 +457,15 @@ struct Panel {
     sum_cursor: String,
     sum_font: String,
     sum_fps: String,
+    sum_text: String,
     sum_overlay: bool,
 }
 
 fn panel_height(kind: Kind) -> f32 {
     match kind {
         Kind::Settings => 412.0,
-        Kind::Cursors => 324.0,
-        Kind::Fonts => 492.0,
+        Kind::Cursors => 356.0,
+        Kind::Fonts => 366.0,
         Kind::Fps => 300.0,
         Kind::App => 296.0,
     }
@@ -399,6 +493,24 @@ fn row_btn(s: f32, lw: f32, y: f32, which: u8) -> B {
     }
 }
 
+/// Three compact buttons in one row: Import, Export, Reset.
+fn cursor_btn(s: f32, which: u8) -> B {
+    match which {
+        0 => bx(s, 16.0, CURSOR_BTN_Y, 126.0, 32.0),
+        1 => bx(s, 150.0, CURSOR_BTN_Y, 126.0, 32.0),
+        _ => bx(s, 284.0, CURSOR_BTN_Y, 140.0, 32.0),
+    }
+}
+
+/// Three compact buttons in one row: Reset, Add font, Remove.
+fn font_btn(s: f32, which: u8) -> B {
+    match which {
+        0 => bx(s, 16.0, FONT_BTN_Y, 88.0, 32.0),
+        1 => bx(s, 112.0, FONT_BTN_Y, 142.0, 32.0),
+        _ => bx(s, 262.0, FONT_BTN_Y, 162.0, 32.0),
+    }
+}
+
 fn add_box(s: f32) -> B {
     bx(s, 376.0, 52.0, 22.0, 18.0)
 }
@@ -409,6 +521,15 @@ fn remove_box(s: f32) -> B {
 
 fn slider_box(s: f32) -> B {
     bx(s, 16.0, 142.0, 408.0, 36.0)
+}
+
+/// Slider strip for the FPS cap: [-] track [+] with the knob between.
+fn fps_minus_box(s: f32) -> B {
+    bx(s, 16.0, 147.0, 30.0, 26.0)
+}
+
+fn fps_plus_box(s: f32) -> B {
+    bx(s, 394.0, 147.0, 30.0, 26.0)
 }
 
 fn preset_box(s: f32, i: usize) -> B {
@@ -422,10 +543,60 @@ fn preset_box(s: f32, i: usize) -> B {
     bx(s, x, 190.0, w, 28.0)
 }
 
+// Cursors: remove button next to the active name and the size slider strip.
+fn cursor_remove_box(s: f32) -> B {
+    bx(s, 336.0, 60.0, 88.0, 26.0)
+}
+
+fn cursor_track_box(s: f32) -> B {
+    bx(s, CS_X0 - 6.0, 106.0, CS_X1 - CS_X0 + 12.0, 26.0)
+}
+
+fn cursor_minus_box(s: f32) -> B {
+    bx(s, 100.0, 108.0, 22.0, 22.0)
+}
+
+fn cursor_plus_box(s: f32) -> B {
+    bx(s, 386.0, 108.0, 22.0, 22.0)
+}
+
 fn tile_box(s: f32, i: usize) -> B {
     let col = (i % TILE_COLS) as f32;
     let row = (i / TILE_COLS) as f32;
     bx(s, GRID_X + col * (TILE + TILE_GAP), GRID_Y + row * GRID_PITCH_Y, TILE, TILE)
+}
+
+/// Text size strip in the Fonts panel: [-] track [+] with the knob between.
+fn text_minus_box(s: f32) -> B {
+    bx(s, 16.0, 278.0, 24.0, 24.0)
+}
+
+fn text_plus_box(s: f32) -> B {
+    bx(s, 384.0, 278.0, 24.0, 24.0)
+}
+
+fn text_track_box(s: f32) -> B {
+    bx(s, 44.0, 278.0, 340.0, 24.0)
+}
+
+/// The small "×" corner on a saved library cursor tile `k` (visible index).
+fn tile_remove_box(s: f32, k: usize) -> B {
+    let b = tile_box(s, k);
+    let size = 17.0 * s;
+    B { x: b.x + b.w - size - 1.0 * s, y: b.y + 1.0 * s, w: size, h: size }
+}
+
+/// The "×" control on custom font row `k` (visible index).
+fn font_remove_box(s: f32, lw: f32, k: usize) -> B {
+    bx(s, lw - 36.0, FONT_LIST_Y + k as f32 * FONT_ROW_H + 2.0, 24.0, FONT_ROW_H - 6.0)
+}
+
+fn cursor_rows(panel: &Panel) -> usize {
+    panel.cells.len().div_ceil(TILE_COLS)
+}
+
+fn font_rows_count(panel: &Panel) -> usize {
+    panel.font_rows.len()
 }
 
 fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
@@ -456,25 +627,69 @@ fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
             Hot::None
         }
         Kind::Cursors => {
+            // Button 0 Import (B0), 1 Export (B1), 2 Reset (B2).
             for (i, hot) in [(0u8, Hot::B0), (1, Hot::B1), (2, Hot::B2)] {
-                if row_btn(s, panel.lw, 255.0, i).has(x, y) {
+                if cursor_btn(s, i).has(x, y) {
                     return hot;
                 }
             }
-            for i in 0..payload::CURSOR_VARIANTS.len() {
-                if tile_box(s, i).has(x, y) {
-                    return Hot::Tile(i);
+            if cursor_remove_box(s).has(x, y) {
+                return Hot::Remove;
+            }
+            if cursor_track_box(s).has(x, y) {
+                return Hot::Slider;
+            }
+            if cursor_minus_box(s).has(x, y) {
+                return Hot::Minus;
+            }
+            if cursor_plus_box(s).has(x, y) {
+                return Hot::Plus;
+            }
+            // The small "×" on a saved tile removes that cursor; it wins
+            // over the tile pick underneath.
+            for k in 0..GRID_ROWS * TILE_COLS {
+                let i = panel.c_scroll * TILE_COLS + k;
+                if matches!(panel.cells.get(i), Some((CursorCell::Library(_), _))) && tile_remove_box(s, k).has(x, y) {
+                    return Hot::RemoveRow(i);
+                }
+            }
+            if lx >= GRID_X - 4.0 && lx <= GRID_X + TILE_COLS as f32 * (TILE + TILE_GAP) && ly >= GRID_Y - 2.0 && ly < GRID_Y + GRID_H + 2.0 {
+                let col = ((lx - GRID_X) / (TILE + TILE_GAP)) as usize;
+                let row = ((ly - GRID_Y) / GRID_PITCH_Y) as usize;
+                if col < TILE_COLS && row < GRID_ROWS {
+                    let i = (panel.c_scroll + row) * TILE_COLS + col;
+                    // Only the tile itself is clickable, not the gap beside it.
+                    if i < panel.cells.len() && tile_box(s, i % TILE_COLS + (i / TILE_COLS - panel.c_scroll) * TILE_COLS).has(x, y) {
+                        return Hot::Tile(i);
+                    }
                 }
             }
             Hot::None
         }
         Kind::Fonts => {
-            if bx(s, 16.0, 426.0, 110.0, 32.0).has(x, y) {
-                return Hot::B0;
+            for (i, hot) in [(0u8, Hot::B0), (1, Hot::B1), (2, Hot::Remove)] {
+                if font_btn(s, i).has(x, y) {
+                    return hot;
+                }
             }
-            if lx >= 12.0 && lx <= panel.lw - 12.0 && ly >= FONT_LIST_Y && ly < FONT_LIST_Y + FONT_ROW_H * payload::FONTS.len() as f32 {
-                let i = ((ly - FONT_LIST_Y) / FONT_ROW_H) as usize;
-                if i < payload::FONTS.len() {
+            if text_track_box(s).has(x, y) {
+                return Hot::Slider;
+            }
+            if text_minus_box(s).has(x, y) {
+                return Hot::Minus;
+            }
+            if text_plus_box(s).has(x, y) {
+                return Hot::Plus;
+            }
+            for k in 0..FONT_ROWS {
+                let i = panel.f_scroll + k;
+                if matches!(panel.font_rows.get(i), Some(FontRow::Custom(_))) && font_remove_box(s, panel.lw, k).has(x, y) {
+                    return Hot::RemoveRow(i);
+                }
+            }
+            if lx >= 12.0 && lx <= panel.lw - 12.0 && ly >= FONT_LIST_Y && ly < FONT_LIST_Y + FONT_ROW_H * FONT_ROWS as f32 {
+                let i = panel.f_scroll + ((ly - FONT_LIST_Y) / FONT_ROW_H) as usize;
+                if i < font_rows_count(panel) {
                     return Hot::Row(i);
                 }
             }
@@ -483,6 +698,12 @@ fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
         Kind::Fps => {
             if bx(s, 16.0, 234.0, 110.0, 32.0).has(x, y) {
                 return Hot::B0;
+            }
+            if fps_minus_box(s).has(x, y) {
+                return Hot::Minus;
+            }
+            if fps_plus_box(s).has(x, y) {
+                return Hot::Plus;
             }
             if slider_box(s).has(x, y) {
                 return Hot::Slider;
@@ -495,12 +716,13 @@ fn hit(panel: &Panel, x: f32, y: f32) -> Hot {
             Hot::None
         }
         Kind::App => {
-            for (b, hot) in [(row_btn(s, panel.lw, 230.0, 0), Hot::B0), (row_btn(s, panel.lw, 230.0, 1), Hot::B1), (row_btn(s, panel.lw, 230.0, 2), Hot::B2)] {
+            for (b, hot) in [(row_btn(s, panel.lw, 238.0, 0), Hot::B0), (row_btn(s, panel.lw, 238.0, 1), Hot::B1), (row_btn(s, panel.lw, 238.0, 2), Hot::B2)] {
                 if b.has(x, y) {
                     return hot;
                 }
             }
-            if lx >= 14.0 && lx <= panel.lw - 14.0 && ly >= 166.0 && ly <= 194.0 {
+            // The "Performance stats" row (index 5) toggles the overlay.
+            if lx >= 14.0 && lx <= panel.lw - 14.0 && ly >= 180.0 && ly <= 206.0 {
                 return Hot::Overlay;
             }
             Hot::None
@@ -550,8 +772,8 @@ enum FileKind {
     SettingsExport,
     CursorImport,
     CursorExport,
+    FontImport,
     BundleImport,
-    BundleExport,
 }
 
 fn pick_file(owner: Hwnd, kind: FileKind) -> Option<String> {
@@ -560,8 +782,8 @@ fn pick_file(owner: Hwnd, kind: FileKind) -> Option<String> {
         FileKind::SettingsExport => ("JSON files (*.json)", "*.json", "Export ClientSettings", "json", true, "ClientAppSettings.json"),
         FileKind::CursorImport => ("PNG image (*.png)", "*.png", "Import cursor", "png", false, ""),
         FileKind::CursorExport => ("PNG image (*.png)", "*.png", "Export cursor", "png", true, "Cursor.png"),
+        FileKind::FontImport => ("Font files (*.ttf;*.otf)", "*.ttf;*.otf", "Add font", "ttf", false, ""),
         FileKind::BundleImport => ("Miden settings (*.json)", "*.json", "Import Miden settings", "json", false, ""),
-        FileKind::BundleExport => ("Miden settings (*.json)", "*.json", "Export Miden settings", "json", true, "Miden Settings.json"),
     };
     let mut filter: Vec<u16> = label.encode_utf16().collect();
     filter.push(0);
@@ -683,7 +905,6 @@ fn fit_text(p: &Painter, text: &str, weight: Weight, size: f32, max_logical: f32
     }
     "…".to_string()
 }
-
 // ---------- ClientSettings actions ----------
 
 fn hide_settings_edits(panel: &mut Panel) {
@@ -695,6 +916,72 @@ fn hide_settings_edits(panel: &mut Panel) {
             ShowWindow(panel.edit_b, 0);
         }
     }
+}
+
+/// Value classes the table colours: booleans (True / False) and numbers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ValTone {
+    On,
+    Off,
+    Num,
+    Plain,
+}
+
+fn value_tone(v: &Value) -> ValTone {
+    let text = v.text();
+    let lower = text.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "true" => ValTone::On,
+        "false" => ValTone::Off,
+        _ => {
+            if lower.parse::<f64>().is_ok() {
+                ValTone::Num
+            } else {
+                ValTone::Plain
+            }
+        }
+    }
+}
+
+/// True/False read green/red, numbers blue; plain text stays neutral.
+fn value_color(v: &Value, selected: bool) -> u32 {
+    match value_tone(v) {
+        ValTone::On => C_GOOD,
+        ValTone::Off => C_BAD,
+        ValTone::Num => C_NUM,
+        ValTone::Plain => {
+            if selected {
+                0xFFCFCFCF
+            } else {
+                0xFFA6A6A6
+            }
+        }
+    }
+}
+
+/// True when a flag reads as switched on: True, a non-zero number, or any
+/// non-empty text.
+fn flag_on(v: &Value) -> bool {
+    match value_tone(v) {
+        ValTone::On => true,
+        ValTone::Off => false,
+        ValTone::Num => v.text().trim().parse::<f64>().map(|n| n != 0.0).unwrap_or(false),
+        ValTone::Plain => !v.text().trim().is_empty(),
+    }
+}
+
+/// The opposite value for a True/False flag; None for anything else.
+fn toggled_value(v: &Value) -> Option<Value> {
+    match value_tone(v) {
+        ValTone::On => Some(Value::Text("False".to_string())),
+        ValTone::Off => Some(Value::Text("True".to_string())),
+        _ => None,
+    }
+}
+
+/// Count of flags that read as switched on.
+fn flags_on(flags: &[Flag]) -> usize {
+    flags.iter().filter(|f| flag_on(&f.value)).count()
 }
 
 /// Place the two EDIT controls on the selected row, or hide them when the
@@ -864,6 +1151,40 @@ fn select_row(panel: &mut Panel, row: usize, x_phys: f32) {
     invalidate(panel.hwnd);
 }
 
+/// A click on a table row. On the value side of an unselected True/False row
+/// it flips the flag at once (no editor needed); any other click opens the
+/// row for editing as before.
+fn row_click(panel: &mut Panel, row: usize, x_phys: f32) {
+    if row >= panel.flags.len() {
+        return;
+    }
+    let logical_x = x_phys / panel.scale;
+    if panel.sel != Some(row) && logical_x >= VALUE_X - 8.0 {
+        if let Some(next) = toggled_value(&panel.flags[row].value) {
+            let key = panel.flags[row].key.clone();
+            if apply_settings_edits(panel) == Err(()) {
+                return;
+            }
+            let Some(i) = panel.flags.iter().position(|f| f.key == key) else { return };
+            if panel.flags[i].value == next {
+                return;
+            }
+            panel.flags[i].value = next.clone();
+            panel.sel = None;
+            panel.edit_dirty = false;
+            hide_settings_edits(panel);
+            panel.last_toast = None;
+            settings_save_now(panel);
+            if panel.tone == Tone::Good {
+                let verb = if matches!(value_tone(&next), ValTone::On) { "on" } else { "off" };
+                say(panel, &format!("{key} · {verb} · saved and applied."), Tone::Good);
+            }
+            return;
+        }
+    }
+    select_row(panel, row, x_phys);
+}
+
 fn add_flag(panel: &mut Panel) {
     disarm_save(panel);
     if apply_settings_edits(panel) == Err(()) {
@@ -987,50 +1308,247 @@ fn settings_export(panel: &mut Panel) {
 
 // ---------- Cursors actions ----------
 
-fn cursor_active() -> Vec<u8> {
-    if let Some(png) = payload::saved_cursor() {
-        return png;
-    }
-    payload::bundled_cursor(payload::CURSOR_SLOTS[0]).map(|b| b.to_vec()).unwrap_or_default()
+/// The PNG shown as the active cursor: the saved, fitted PNG when there is
+/// one, else bundled Miden Aura at its default size.
+fn cursor_active_png() -> Vec<u8> {
+    payload::saved_cursor().unwrap_or_else(|| payload::CURSOR_VARIANTS[0].1.to_vec())
 }
 
-fn cursor_name() -> String {
-    let index = payload::cursor_variant_index();
-    match payload::CURSOR_VARIANTS.get(index) {
-        Some((name, _)) => (*name).to_string(),
-        None => "Custom PNG".to_string(),
+fn cursor_active_name() -> String {
+    payload::cursor_source().label()
+}
+
+fn cursor_cell_active(src: &CursorSource, cell: &CursorCell) -> bool {
+    match (src, cell) {
+        (CursorSource::Aura, CursorCell::Variant(0)) => true,
+        (CursorSource::Variant(a), CursorCell::Variant(b)) => a == b,
+        (CursorSource::Library(a), CursorCell::Library(b)) => a == b,
+        _ => false,
     }
 }
 
-/// Pick a bundled cursor variant: the click saves, applies and locks it.
+/// Re-read the active cursor, the saved library and the shown cloud previews
+/// into the panel's cached grid.
+fn refresh_cursor_view(panel: &mut Panel) {
+    panel.cursor_png = cursor_active_png();
+    panel.c_size = payload::cursor_size();
+    let mut cells: Vec<(CursorCell, Vec<u8>)> = Vec::new();
+    for (i, (_, png)) in payload::CURSOR_VARIANTS.iter().enumerate() {
+        cells.push((CursorCell::Variant(i), png.to_vec()));
+    }
+    for entry in payload::cursor_library() {
+        let png = payload::library_cursor_bytes(&entry.slug).unwrap_or_default();
+        cells.push((CursorCell::Library(entry.slug), png));
+    }
+    let shown = panel.cloud_cursors_shown.min(panel.cloud_cursors.len());
+    for idx in 0..shown {
+        let png = panel.cloud_previews.get(&idx).cloned().unwrap_or_default();
+        cells.push((CursorCell::Cloud(idx), png));
+    }
+    panel.cells = cells;
+    let max_scroll = cursor_rows(panel).saturating_sub(GRID_ROWS);
+    panel.c_scroll = panel.c_scroll.min(max_scroll);
+}
+
+/// Make a cursor change, push it to Roblox and lock it in. On any failure
+/// the saved cursor state is put back exactly as it was.
+fn cursor_commit<F: FnOnce() -> Result<(), &'static str>>(panel: &mut Panel, label: &str, change: F) {
+    let snap = payload::cursor_snapshot();
+    let backup = exe_backup();
+    let result: Result<(), String> = (|| {
+        change().map_err(|e| e.to_string())?;
+        apply_payload_to(&backup).map(|_| ()).map_err(|e| e)
+    })();
+    match result {
+        Ok(()) => {
+            refresh_cursor_view(panel);
+            panel.last_toast = Some(Toast::temp(&format!("Cursor set to {label}."), Tone::Good));
+            say(panel, &format!("{label} · applied and locked."), Tone::Good);
+        }
+        Err(e) => {
+            let _ = payload::restore_cursor_snapshot(&snap);
+            refresh_cursor_view(panel);
+            panel.last_toast = None;
+            say_parts(panel, &["Not applied: ", &e], Tone::Bad);
+        }
+    }
+}
+
+/// Pick one tile of the grid: a bundled variant, a saved library cursor or
+/// a cloud cursor whose preview is already downloaded.
 fn cursor_pick(panel: &mut Panel, index: usize) {
-    let Some(&(name, _)) = payload::CURSOR_VARIANTS.get(index) else { return };
-    if payload::cursor_variant_index() == index {
+    let Some((cell, png)) = panel.cells.get(index).cloned() else { return };
+    let active = payload::cursor_source();
+    if cursor_cell_active(&active, &cell) {
         panel.last_toast = None;
         invalidate(panel.hwnd);
         return;
     }
-    let previous = payload::saved_cursor();
-    let backup = exe_backup();
-    let result: Result<(), String> = (|| {
-        payload::select_cursor_variant(index).map_err(|e| e.to_string())?;
-        match apply_payload_to(&backup) {
-            Ok(_) => Ok(()),
-            Err(e) => {
-                let _ = payload::restore_cursor(previous.as_deref());
-                Err(e)
+    match cell {
+        CursorCell::Variant(i) => {
+            let Some((name, _)) = payload::CURSOR_VARIANTS.get(i) else { return };
+            let name = (*name).to_string();
+            cursor_commit(panel, &name, || payload::select_cursor_variant(i));
+        }
+        CursorCell::Library(slug) => {
+            let name = payload::pretty_name(&slug);
+            cursor_commit(panel, &name, || payload::select_cursor_library(&slug));
+        }
+        CursorCell::Cloud(idx) => {
+            let Some(item) = panel.cloud_cursors.get(idx).cloned() else { return };
+            if png.is_empty() {
+                panel.last_toast = None;
+                say(panel, "That preview is still downloading.", Tone::Neutral);
+                return;
+            }
+            // The preview bytes were already checked as a real PNG: save them
+            // in the library and make the new entry active.
+            match payload::add_library_cursor(&item.name, &png) {
+                Ok(slug) => {
+                    let name = item.name.clone();
+                    cursor_commit(panel, &name, || payload::select_cursor_library(&slug));
+                    refresh_cursor_view(panel);
+                }
+                Err(e) => {
+                    panel.last_toast = None;
+                    say_parts(panel, &["Not saved: ", e], Tone::Bad);
+                }
             }
         }
+    }
+}
+
+/// Remove the active saved cursor (a library entry or a legacy custom PNG)
+/// and bring Miden Aura back. Bundled cursors cannot be removed.
+fn cursor_remove(panel: &mut Panel) {
+    match payload::cursor_source() {
+        CursorSource::Library(slug) => {
+            let name = payload::pretty_name(&slug);
+            let raw = panel.cells.iter().find(|(c, _)| matches!(c, CursorCell::Library(s) if *s == slug)).map(|(_, png)| png.clone());
+            let snap = payload::cursor_snapshot();
+            let backup = exe_backup();
+            let result: Result<(), String> = (|| {
+                payload::remove_library_cursor(&slug).map_err(|e| e.to_string())?;
+                apply_payload_to(&backup).map(|_| ()).map_err(|e| e)
+            })();
+            match result {
+                Ok(()) => {
+                    refresh_cursor_view(panel);
+                    panel.last_toast = Some(Toast::temp(&format!("Removed {name}."), Tone::Good));
+                    say(panel, &format!("Removed {name} · Miden Aura applied."), Tone::Good);
+                }
+                Err(e) => {
+                    // Put the cursor back: restore the active state, then the
+                    // library file if the apply step was the one that failed.
+                    let _ = payload::restore_cursor_snapshot(&snap);
+                    if let Some(raw) = raw {
+                        let _ = payload::add_library_cursor(&name, &raw);
+                        let _ = payload::select_cursor_library(&slug);
+                        let _ = apply_payload_to(&backup);
+                    }
+                    refresh_cursor_view(panel);
+                    panel.last_toast = None;
+                    say_parts(panel, &["Not removed: ", &e], Tone::Bad);
+                }
+            }
+        }
+        CursorSource::Custom => cursor_commit(panel, "Miden Aura", || payload::select_cursor_aura()),
+        _ => {
+            panel.last_toast = None;
+            say(panel, "Bundled cursors cannot be removed · pick a saved or cloud cursor first.", Tone::Neutral);
+        }
+    }
+}
+
+/// Remove one saved library cursor from its grid tile (the small "×"). If it
+/// was the active cursor, Miden Aura comes back; the change is rolled back
+/// when Roblox does not take it.
+fn cursor_remove_at(panel: &mut Panel, index: usize) {
+    let Some((CursorCell::Library(slug), raw)) = panel.cells.get(index).cloned() else { return };
+    let name = payload::pretty_name(&slug);
+    let was_active = matches!(payload::cursor_source(), CursorSource::Library(s) if s == slug);
+    let snap = payload::cursor_snapshot();
+    let backup = exe_backup();
+    let result: Result<(), String> = (|| {
+        let active = payload::remove_library_cursor(&slug).map_err(|e| e.to_string())?;
+        if active {
+            apply_payload_to(&backup)?;
+        }
+        Ok(())
     })();
     match result {
         Ok(()) => {
-            panel.last_toast = Some(Toast::temp(&format!("Cursor set to {name}."), Tone::Good));
-            say(panel, &format!("{name} · applied and locked."), Tone::Good);
+            refresh_cursor_view(panel);
+            panel.last_toast = Some(Toast::temp(&format!("Removed {name}."), Tone::Good));
+            let msg = if was_active { format!("Removed {name} · Miden Aura applied.") } else { format!("Removed {name}.") };
+            say(panel, &msg, Tone::Good);
         }
         Err(e) => {
+            let _ = payload::restore_cursor_snapshot(&snap);
+            if !raw.is_empty() {
+                let _ = payload::add_library_cursor(&name, &raw);
+                if was_active {
+                    let _ = payload::select_cursor_library(&slug);
+                }
+                let _ = apply_payload_to(&backup);
+            }
+            refresh_cursor_view(panel);
+            panel.last_toast = None;
+            say_parts(panel, &["Not removed: ", &e], Tone::Bad);
+        }
+    }
+}
+
+/// Save a new cursor size and re-fit the active cursor to it right away.
+fn cursor_try_size(panel: &mut Panel, px: u16) {
+    let px = px.clamp(payload::CURSOR_SIZE_MIN, payload::CURSOR_SIZE_MAX);
+    let old = payload::cursor_size();
+    if px == old {
+        panel.c_size = old;
+        invalidate(panel.hwnd);
+        return;
+    }
+    let snap = payload::cursor_snapshot();
+    let backup = exe_backup();
+    let result: Result<(), String> = (|| {
+        payload::set_cursor_size(px).map_err(|e| e.to_string())?;
+        apply_payload_to(&backup).map(|_| ()).map_err(|e| e)
+    })();
+    match result {
+        Ok(()) => {
+            refresh_cursor_view(panel);
+            panel.last_toast = None;
+            if px == payload::default_cursor_size() {
+                say(panel, &format!("Cursor size {px} px · Miden Aura's own size."), Tone::Good);
+            } else {
+                say(panel, &format!("Cursor size {px} px · every cursor is fitted to it."), Tone::Good);
+            }
+        }
+        Err(e) => {
+            let _ = payload::restore_cursor_snapshot(&snap);
+            let _ = payload::set_cursor_size(old);
+            refresh_cursor_view(panel);
             panel.last_toast = None;
             say_parts(panel, &["Not applied: ", &e], Tone::Bad);
         }
+    }
+}
+
+fn cursor_ratio(px: u16) -> f32 {
+    let lo = payload::CURSOR_SIZE_MIN as f32;
+    let hi = payload::CURSOR_SIZE_MAX as f32;
+    ((px as f32).clamp(lo, hi) - lo) / (hi - lo)
+}
+
+fn cursor_slider_to(panel: &mut Panel, x_phys: f32) {
+    let lx = (x_phys / panel.scale).clamp(CS_X0, CS_X1);
+    let t = (lx - CS_X0) / (CS_X1 - CS_X0);
+    let span = (payload::CURSOR_SIZE_MAX - payload::CURSOR_SIZE_MIN) as f32;
+    let v = (payload::CURSOR_SIZE_MIN as f32 + (t * span).round()) as u16;
+    let v = v.clamp(payload::CURSOR_SIZE_MIN, payload::CURSOR_SIZE_MAX);
+    if v != panel.c_size {
+        panel.c_size = v;
+        invalidate(panel.hwnd);
     }
 }
 
@@ -1051,88 +1569,383 @@ fn cursor_import(panel: &mut Panel) {
         say(panel, "Not a valid PNG image.", Tone::Bad);
         return;
     }
-    let previous = payload::saved_cursor();
-    let backup = exe_backup();
-    let result: Result<(), String> = (|| {
-        payload::save_cursor(&data).map_err(|e| e.to_string())?;
-        match apply_payload_to(&backup) {
-            Ok(_) => Ok(()),
-            Err(e) => {
-                let _ = payload::restore_cursor(previous.as_deref());
-                Err(e)
+    let hint = Path::new(&path).file_stem().and_then(|s| s.to_str()).unwrap_or("Imported").to_string();
+    match payload::add_library_cursor(&hint, &data) {
+        Ok(slug) => {
+            let name = payload::pretty_name(&slug);
+            cursor_commit(panel, &name, || payload::select_cursor_library(&slug));
+            if panel.tone == Tone::Good {
+                say(panel, &format!("{name} · imported, fitted and applied."), Tone::Good);
             }
-        }
-    })();
-    match result {
-        Ok(()) => {
-            panel.last_toast = Some(Toast::temp("Custom cursor applied and locked in.", Tone::Good));
-            say(panel, "Custom PNG · applied and locked.", Tone::Good);
         }
         Err(e) => {
             panel.last_toast = None;
-            say_parts(panel, &["Not applied: ", &e], Tone::Bad);
+            say_parts(panel, &["Not imported: ", e], Tone::Bad);
         }
     }
 }
 
 fn cursor_export(panel: &mut Panel) {
     let Some(path) = pick_file(panel.hwnd, FileKind::CursorExport) else { return };
-    let bytes = cursor_active();
+    let bytes = cursor_active_png();
     match fs::write(&path, &bytes) {
-        Ok(()) => say(panel, "Exported the active cursor.", Tone::Good),
+        Ok(()) => say(panel, "Exported the active cursor at its fitted size.", Tone::Good),
         Err(_) => say(panel, "Could not write the file.", Tone::Bad),
     }
 }
 
 fn cursor_reset(panel: &mut Panel) {
-    let had = payload::saved_cursor().is_some();
-    let previous = payload::saved_cursor();
-    let backup = exe_backup();
-    panel.last_toast = None;
-    let result: Result<(), String> = (|| {
-        payload::restore_cursor(None).map_err(|e| e.to_string())?;
-        match apply_payload_to(&backup) {
-            Ok(_) => Ok(()),
-            Err(e) => {
-                let _ = payload::restore_cursor(previous.as_deref());
-                Err(e)
+    if payload::cursor_source() == CursorSource::Aura {
+        panel.last_toast = None;
+        say(panel, "Miden Aura is already active.", Tone::Neutral);
+        return;
+    }
+    cursor_commit(panel, "Miden Aura", || payload::select_cursor_aura());
+}
+
+// ---------- Cloud library (worker threads) ----------
+
+static CURSOR_CLOUD_CACHE: Mutex<Option<Vec<CloudItem>>> = Mutex::new(None);
+static FONT_CLOUD_CACHE: Mutex<Option<Vec<CloudItem>>> = Mutex::new(None);
+/// Downloaded cloud bytes (shown count, index -> bytes) stay in memory for the
+/// session: reopening a panel is instant and no file is downloaded twice.
+static CURSOR_PREVIEW_CACHE: Mutex<Option<(usize, HashMap<usize, Vec<u8>>)>> = Mutex::new(None);
+static FONT_FILE_CACHE: Mutex<Option<(usize, HashMap<usize, Vec<u8>>)>> = Mutex::new(None);
+
+/// Run a download job on a worker thread and post the result to the panel.
+fn spawn_cloud<F: FnOnce() -> CloudEvent + Send + 'static>(panel: &Panel, job: F) {
+    let rx = Arc::clone(&panel.cloud_rx);
+    let hwnd = panel.hwnd as usize;
+    std::thread::spawn(move || {
+        let event = job();
+        if let Ok(mut queue) = rx.lock() {
+            queue.push(event);
+        }
+        unsafe {
+            PostMessageW(hwnd as Hwnd, WM_APP_CLOUD, 0, 0);
+        }
+    });
+}
+
+/// Begin loading the cursor catalog (from memory when it is already cached).
+fn start_cursor_catalog(panel: &mut Panel) {
+    if panel.cloud_cursors_state == CloudState::Loading {
+        return;
+    }
+    if let Ok(cache) = CURSOR_CLOUD_CACHE.lock() {
+        if let Some(list) = cache.as_ref() {
+            panel.cloud_cursors = list.clone();
+            panel.cloud_cursors_state = CloudState::Ready;
+            return;
+        }
+    }
+    panel.cloud_cursors_state = CloudState::Loading;
+    spawn_cloud(panel, || CloudEvent::Cursors(cloud::fetch_cursors()));
+}
+
+/// Download previews for the next page of cloud cursors. The scroll position
+/// stays where it is, so scrolling continues straight into the new rows.
+fn request_cursor_page(panel: &mut Panel) {
+    if panel.cursor_loading {
+        return;
+    }
+    let total = panel.cloud_cursors.len();
+    let start = panel.cloud_cursors_shown;
+    if start >= total {
+        return;
+    }
+    let end = (start + CURSOR_CLOUD_PAGE).min(total);
+    let catalog = panel.cloud_cursors.clone();
+    panel.cursor_loading = true;
+    invalidate(panel.hwnd);
+    spawn_cloud(panel, move || {
+        let mut items = Vec::new();
+        let mut settled = start;
+        for idx in start..end {
+            let Some(item) = catalog.get(idx) else {
+                settled = idx + 1;
+                continue;
+            };
+            match cloud::download_cursor_preview_checked(item) {
+                cloud::Downloaded::Valid(png) => {
+                    items.push((idx, png));
+                    settled = idx + 1;
+                }
+                // A real file with bad content: skip it for good.
+                cloud::Downloaded::Invalid => settled = idx + 1,
+                // Network failure: keep this index for the next try.
+                cloud::Downloaded::Unavailable => break,
             }
         }
-    })();
-    match result {
-        Ok(()) if had => {
-            panel.last_toast = Some(Toast::temp("Miden Aura cursor restored.", Tone::Good));
-            say(panel, "Miden Aura · applied and locked.", Tone::Good);
+        CloudEvent::CursorPreviews { end: settled, got: settled - start, items }
+    });
+}
+
+/// Endless scroll for Cursors: called when a wheel-down reaches the bottom of
+/// the grid. Connects the catalog if needed, then pulls the next cloud page
+/// in the background without moving the scroll position.
+fn cursor_auto_more(panel: &mut Panel) {
+    if matches!(panel.cloud_cursors_state, CloudState::Idle | CloudState::Failed) {
+        start_cursor_catalog(panel);
+    }
+    if panel.cloud_cursors_state == CloudState::Ready && !panel.cursor_loading && panel.cloud_cursors_shown < panel.cloud_cursors.len() {
+        request_cursor_page(panel);
+    }
+}
+
+/// Begin loading the font catalog (from memory when it is already cached).
+fn start_font_catalog(panel: &mut Panel) {
+    if panel.cloud_fonts_state == CloudState::Loading {
+        return;
+    }
+    if let Ok(cache) = FONT_CLOUD_CACHE.lock() {
+        if let Some(list) = cache.as_ref() {
+            panel.cloud_fonts = list.clone();
+            panel.cloud_fonts_state = CloudState::Ready;
+            return;
         }
-        Ok(()) => {
-            say(panel, "Miden Aura is already active.", Tone::Neutral);
+    }
+    panel.cloud_fonts_state = CloudState::Loading;
+    panel.font_loading = true;
+    spawn_cloud(panel, || CloudEvent::Fonts(cloud::fetch_fonts()));
+}
+
+/// Download the files for the next page of cloud fonts so their rows can be
+/// drawn in their own font. The scroll position stays where it is.
+fn request_font_page(panel: &mut Panel) {
+    if panel.font_loading {
+        return;
+    }
+    let total = panel.cloud_fonts.len();
+    let start = panel.cloud_fonts_shown;
+    if start >= total {
+        return;
+    }
+    let end = (start + FONT_CLOUD_PAGE).min(total);
+    let catalog = panel.cloud_fonts.clone();
+    panel.font_loading = true;
+    invalidate(panel.hwnd);
+    spawn_cloud(panel, move || {
+        let mut items = Vec::new();
+        let mut settled = start;
+        for idx in start..end {
+            let Some(item) = catalog.get(idx) else {
+                settled = idx + 1;
+                continue;
+            };
+            match cloud::download_font_checked(item) {
+                cloud::Downloaded::Valid(bytes) => {
+                    items.push((idx, bytes));
+                    settled = idx + 1;
+                }
+                // A real file with bad content: skip it for good.
+                cloud::Downloaded::Invalid => settled = idx + 1,
+                // Network failure: keep this index for the next try.
+                cloud::Downloaded::Unavailable => break,
+            }
         }
-        Err(e) => {
-            panel.last_toast = None;
-            say_parts(panel, &["Not reset: ", &e], Tone::Bad);
+        CloudEvent::FontFiles { end: settled, got: settled - start, items }
+    });
+}
+
+/// Endless scroll for Fonts: called when a wheel-down reaches the bottom of the
+/// list. Connects the catalog if needed, then pulls the next page in the
+/// background without moving the scroll position.
+fn fonts_auto_more(panel: &mut Panel) {
+    if matches!(panel.cloud_fonts_state, CloudState::Idle | CloudState::Failed) {
+        start_font_catalog(panel);
+    }
+    if panel.cloud_fonts_state == CloudState::Ready && !panel.font_loading && !panel.cloud_fonts.is_empty() && panel.cloud_fonts_shown < panel.cloud_fonts.len() {
+        request_font_page(panel);
+    }
+}
+
+/// Collect one result from a worker thread (WM_APP_CLOUD).
+fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
+    match ev {
+        CloudEvent::Cursors(Ok(list)) => {
+            if let Ok(mut cache) = CURSOR_CLOUD_CACHE.lock() {
+                *cache = Some(list.clone());
+            }
+            panel.cloud_cursors = list;
+            panel.cloud_cursors_state = CloudState::Ready;
+            refresh_cursor_view(panel);
+            if panel.cloud_cursors_shown == 0 {
+                request_cursor_page(panel);
+            }
+            invalidate(panel.hwnd);
+        }
+        CloudEvent::Cursors(Err(e)) => {
+            panel.cloud_cursors_state = CloudState::Failed;
+            if panel.kind == Kind::Cursors {
+                panel.last_toast = None;
+                say_parts(panel, &["Cloud cursors unavailable: ", &e, "."], Tone::Bad);
+            }
+        }
+        CloudEvent::CursorPreviews { end, got, items } => {
+            panel.cursor_loading = false;
+            let ok = items.len();
+            if end > panel.cloud_cursors_shown {
+                if let Ok(mut cache) = CURSOR_PREVIEW_CACHE.lock() {
+                    let entry = cache.get_or_insert_with(|| (0, HashMap::new()));
+                    for (idx, png) in &items {
+                        entry.1.insert(*idx, png.clone());
+                    }
+                    entry.0 = entry.0.max(end);
+                }
+                for (idx, png) in items {
+                    panel.cloud_previews.insert(idx, png);
+                }
+                panel.cloud_cursors_shown = end;
+                refresh_cursor_view(panel);
+            }
+            if panel.kind == Kind::Cursors {
+                panel.last_toast = None;
+                if got == 0 {
+                    say(panel, "Cloud cursors did not download · scroll to the bottom to retry.", Tone::Bad);
+                } else if ok == got {
+                    say(panel, &format!("Loaded {ok} cloud cursors · {} shown · click one to apply.", panel.cloud_cursors_shown), Tone::Good);
+                } else {
+                    let skipped = got.saturating_sub(ok);
+                    say(panel, &format!("Loaded {ok} cloud cursors · {skipped} skipped as invalid."), Tone::Bad);
+                }
+            }
+            invalidate(panel.hwnd);
+        }
+        CloudEvent::Fonts(Ok(list)) => {
+            if let Ok(mut cache) = FONT_CLOUD_CACHE.lock() {
+                *cache = Some(list.clone());
+            }
+            panel.cloud_fonts = list;
+            panel.cloud_fonts_state = CloudState::Ready;
+            panel.font_loading = false;
+            if !panel.cloud_fonts.is_empty() {
+                request_font_page(panel);
+            } else if panel.kind == Kind::Fonts {
+                say(panel, "The cloud font list is empty.", Tone::Neutral);
+            }
+        }
+        CloudEvent::Fonts(Err(e)) => {
+            panel.cloud_fonts_state = CloudState::Failed;
+            panel.font_loading = false;
+            if panel.kind == Kind::Fonts {
+                panel.last_toast = None;
+                say_parts(panel, &["Cloud fonts unavailable: ", &e, "."], Tone::Bad);
+            }
+            invalidate(panel.hwnd);
+        }
+        CloudEvent::FontFiles { end, got, items } => {
+            panel.font_loading = false;
+            let ok = items.len();
+            if end > panel.cloud_fonts_shown {
+                if let Ok(mut cache) = FONT_FILE_CACHE.lock() {
+                    let entry = cache.get_or_insert_with(|| (0, HashMap::new()));
+                    for (idx, bytes) in &items {
+                        entry.1.insert(*idx, bytes.clone());
+                    }
+                    entry.0 = entry.0.max(end);
+                }
+                for (idx, bytes) in items {
+                    panel.cloud_font_bytes.insert(idx, bytes);
+                }
+                panel.cloud_fonts_shown = end;
+                rebuild_font_rows(panel);
+            }
+            if panel.kind == Kind::Fonts {
+                panel.last_toast = None;
+                if got == 0 {
+                    say(panel, "Cloud fonts did not download · scroll to the bottom to retry.", Tone::Bad);
+                } else if ok == got {
+                    say(panel, &format!("Loaded {ok} cloud fonts · {} shown · click one to save and apply.", panel.cloud_fonts_shown), Tone::Good);
+                } else {
+                    let skipped = got.saturating_sub(ok);
+                    say(panel, &format!("Loaded {ok} cloud fonts · {skipped} skipped as invalid."), Tone::Bad);
+                }
+            }
+            invalidate(panel.hwnd);
         }
     }
 }
 
 // ---------- Fonts actions ----------
 
-/// Load every font preview from memory into private GDI+ collections.
-fn load_font_previews() -> Vec<Option<PrivateFont>> {
-    let install = miden_core::discover::find_latest();
+/// Rebuild the font list: built-in Roblox fonts, saved custom fonts and the
+/// cloud fonts shown so far, each with its own preview face.
+fn rebuild_font_rows(panel: &mut Panel) {
+    panel.font_rows.clear();
+    panel.previews.clear();
+    let install = discover::find_latest();
     let backup = ops::exe_backup_dir();
-    payload::FONTS
-        .iter()
-        .map(|choice| {
-            let bytes = payload::font_preview_bytes(choice.name, install.as_ref(), backup.as_deref())?;
-            PrivateFont::load(bytes)
-        })
-        .collect()
+    for (i, choice) in payload::FONTS.iter().enumerate() {
+        let face = preview_font(format!("b:{}", choice.name), || payload::font_preview_bytes(choice.name, install.as_ref(), backup.as_deref()));
+        panel.font_rows.push(FontRow::Builtin(i));
+        panel.previews.push(face);
+    }
+    for font in payload::custom_fonts() {
+        let bytes = fs::read(&font.path).ok();
+        let key = match &bytes {
+            Some(b) => format!("c:{}:{:x}", font.name, bytes_hash(b)),
+            None => format!("c:{}", font.name),
+        };
+        let face = preview_font(key, || bytes);
+        panel.font_rows.push(FontRow::Custom(font.name.clone()));
+        panel.previews.push(face);
+    }
+    let shown = panel.cloud_fonts_shown.min(panel.cloud_fonts.len());
+    for idx in 0..shown {
+        let bytes = panel.cloud_font_bytes.get(&idx).cloned();
+        let key = format!("y:{}", panel.cloud_fonts.get(idx).map(|c| c.name.as_str()).unwrap_or(""));
+        let face = preview_font(key, || bytes);
+        panel.font_rows.push(FontRow::Cloud(idx));
+        panel.previews.push(face);
+    }
+    let max_scroll = font_rows_count(panel).saturating_sub(FONT_ROWS);
+    panel.f_scroll = panel.f_scroll.min(max_scroll);
 }
 
-/// Pick a Roblox UI font: the click saves, applies and locks it.
-fn fonts_select(panel: &mut Panel, index: usize) {
-    let Some(choice) = payload::FONTS.get(index) else { return };
-    let name = choice.name;
+fn bytes_hash(bytes: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// Loaded preview faces live for the whole session, keyed by font identity.
+/// GDI+ memory-font families must stay valid while they are drawn, and the
+/// cache makes reopening the Fonts panel instant.
+fn preview_font(key: String, load: impl FnOnce() -> Option<Vec<u8>>) -> Option<&'static PrivateFont> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<&'static PrivateFont>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(map) = cache.lock() {
+        if let Some(hit) = map.get(&key) {
+            return *hit;
+        }
+    }
+    let loaded = load().and_then(PrivateFont::load).map(|f| &*Box::leak(Box::new(f)));
+    if let Ok(mut map) = cache.lock() {
+        map.insert(key, loaded);
+    }
+    loaded
+}
+
+fn font_row_name(panel: &Panel, row: usize) -> String {
+    match panel.font_rows.get(row) {
+        Some(FontRow::Builtin(i)) => payload::FONTS[*i].name.to_string(),
+        Some(FontRow::Custom(name)) => name.clone(),
+        Some(FontRow::Cloud(idx)) => panel.cloud_fonts.get(*idx).map(|c| c.name.clone()).unwrap_or_default(),
+        None => String::new(),
+    }
+}
+
+fn fonts_can_remove() -> bool {
+    matches!(payload::font_source(&payload::app_font()), Some(FontSource::Custom(_)))
+}
+
+/// Set the Roblox UI font, apply and lock it; rolls back when Roblox does
+/// not take the change.
+fn font_apply(panel: &mut Panel, name: &str) {
     let previous = payload::app_font();
     if previous == name {
         panel.last_toast = None;
@@ -1157,6 +1970,128 @@ fn fonts_select(panel: &mut Panel, index: usize) {
             say_parts(panel, &["Not applied: ", &e], Tone::Bad);
         }
     }
+    invalidate(panel.hwnd);
+}
+
+/// Pick a font row: a Roblox font, a saved custom font or a cloud font (which
+/// is first saved into the custom font library).
+fn fonts_select(panel: &mut Panel, row: usize) {
+    let Some(kind) = panel.font_rows.get(row).cloned() else { return };
+    match kind {
+        FontRow::Builtin(_) | FontRow::Custom(_) => {
+            let name = font_row_name(panel, row);
+            font_apply(panel, &name);
+        }
+        FontRow::Cloud(idx) => {
+            let Some(item) = panel.cloud_fonts.get(idx).cloned() else { return };
+            let Some(bytes) = panel.cloud_font_bytes.get(&idx).cloned() else {
+                panel.last_toast = None;
+                say(panel, "That cloud font is still downloading.", Tone::Neutral);
+                return;
+            };
+            match payload::add_custom_font(&bytes, &item.name) {
+                Ok(saved) => {
+                    font_apply(panel, &saved);
+                    rebuild_font_rows(panel);
+                    if panel.tone == Tone::Good {
+                        say(panel, &format!("{saved} · saved to your fonts and applied."), Tone::Good);
+                    }
+                }
+                Err(e) => {
+                    panel.last_toast = None;
+                    say_parts(panel, &["Not saved: ", e], Tone::Bad);
+                }
+            }
+        }
+    }
+}
+
+/// Add a TTF or OTF file as a custom font and apply it at once.
+fn fonts_add(panel: &mut Panel) {
+    let Some(path) = pick_file(panel.hwnd, FileKind::FontImport) else { return };
+    let data = match fs::read(&path) {
+        Ok(d) => d,
+        Err(_) => {
+            say(panel, "Could not read the file.", Tone::Bad);
+            return;
+        }
+    };
+    if data.len() as u64 > payload::MAX_FONT_BYTES {
+        say(panel, "Font file is larger than 8 MB.", Tone::Bad);
+        return;
+    }
+    let hint = Path::new(&path).file_stem().and_then(|s| s.to_str()).unwrap_or("Font").to_string();
+    match payload::add_custom_font(&data, &hint) {
+        Ok(name) => {
+            font_apply(panel, &name);
+            rebuild_font_rows(panel);
+            if panel.tone == Tone::Good {
+                say(panel, &format!("{name} · added to your fonts and applied."), Tone::Good);
+            }
+        }
+        Err(e) => {
+            panel.last_toast = None;
+            say_parts(panel, &["Not added: ", e], Tone::Bad);
+        }
+    }
+}
+
+/// Remove one saved custom font from its row (the small "×"). If it was the
+/// active font, Roblox goes back to Minimal; the change is rolled back when
+/// Roblox does not take it.
+fn fonts_remove_at(panel: &mut Panel, row: usize) {
+    let Some(FontRow::Custom(name)) = panel.font_rows.get(row).cloned() else { return };
+    let Some(bytes) = payload::custom_font_bytes(&name) else {
+        rebuild_font_rows(panel);
+        panel.last_toast = None;
+        say(panel, "That font is already gone.", Tone::Neutral);
+        return;
+    };
+    let was_active = matches!(payload::font_source(&payload::app_font()), Some(FontSource::Custom(n)) if n == name);
+    let backup = exe_backup();
+    match payload::remove_custom_font(&name) {
+        Ok(_) => {
+            if was_active {
+                match apply_payload_to(&backup) {
+                    Ok(_) => {
+                        rebuild_font_rows(panel);
+                        panel.last_toast = Some(Toast::temp(&format!("Removed {name}."), Tone::Good));
+                        say(panel, &format!("Removed {name} · Minimal applied and locked."), Tone::Good);
+                    }
+                    Err(e) => {
+                        // Put the font back so the library and Roblox stay in step.
+                        let _ = payload::add_custom_font(&bytes, &name);
+                        let _ = payload::set_app_font(&name);
+                        let _ = apply_payload_to(&backup);
+                        rebuild_font_rows(panel);
+                        panel.last_toast = None;
+                        say_parts(panel, &["Not removed: ", &e], Tone::Bad);
+                    }
+                }
+            } else {
+                rebuild_font_rows(panel);
+                panel.last_toast = Some(Toast::temp(&format!("Removed {name}."), Tone::Good));
+                say(panel, &format!("Removed {name}."), Tone::Good);
+            }
+        }
+        Err(e) => {
+            panel.last_toast = None;
+            say_parts(panel, &["Not removed: ", e], Tone::Bad);
+        }
+    }
+}
+
+/// Remove the active custom font from the library (and from Roblox) and go
+/// back to Minimal. Roblox fonts and Minimal itself cannot be removed.
+fn fonts_remove(panel: &mut Panel) {
+    if let Some(FontSource::Custom(name)) = payload::font_source(&payload::app_font()) {
+        if let Some(row) = panel.font_rows.iter().position(|r| matches!(r, FontRow::Custom(n) if *n == name)) {
+            fonts_remove_at(panel, row);
+            return;
+        }
+    }
+    panel.last_toast = None;
+    say(panel, "Only a saved custom font can be removed · pick one first.", Tone::Neutral);
 }
 
 fn fonts_reset(panel: &mut Panel) {
@@ -1184,13 +2119,14 @@ fn fonts_reset(panel: &mut Panel) {
             say_parts(panel, &["Not reset: ", &e], Tone::Bad);
         }
     }
+    invalidate(panel.hwnd);
 }
 
 // ---------- FPS cap actions ----------
 
 fn fps_value_label(v: u16) -> String {
     if v == payload::FPS_DEFAULT {
-        "9999 (uncapped)".to_string()
+        "1004 (uncapped)".to_string()
     } else {
         format!("{v}")
     }
@@ -1199,11 +2135,80 @@ fn fps_value_label(v: u16) -> String {
 fn fps_state(v: u16) -> &'static str {
     if v == payload::FPS_DEFAULT {
         "Uncapped"
-    } else if v > FPS_SLIDER_MAX {
-        "Custom cap"
     } else {
         "Capped"
     }
+}
+
+// ---------- Text size actions (Roblox PreferredTextSize) ----------
+
+/// The value the Text size slider shows: the saved choice, or Roblox's own
+/// current Text Size when Miden leaves it alone.
+fn text_size_effective() -> u8 {
+    let saved = payload::app_text_size();
+    if saved != payload::TEXT_SIZE_DEFAULT {
+        saved
+    } else {
+        textsize::current_file_value().unwrap_or(payload::TEXT_SIZE_MIN).clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX)
+    }
+}
+
+fn text_size_ratio(v: u8) -> f32 {
+    let v = v.clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX);
+    (v - payload::TEXT_SIZE_MIN) as f32 / (payload::TEXT_SIZE_MAX - payload::TEXT_SIZE_MIN) as f32
+}
+
+fn text_size_slider_to(panel: &mut Panel, x_phys: f32) {
+    let lx = (x_phys / panel.scale).clamp(TS_X0, TS_X1);
+    let t = (lx - TS_X0) / (TS_X1 - TS_X0);
+    let span = (payload::TEXT_SIZE_MAX - payload::TEXT_SIZE_MIN) as f32;
+    let v = payload::TEXT_SIZE_MIN + (t * span).round() as u8;
+    let v = v.clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX);
+    if v != panel.t_size {
+        panel.t_size = v;
+        invalidate(panel.hwnd);
+    }
+}
+
+/// One click on the - or + button beside the Text size slider.
+fn text_size_step(panel: &mut Panel, dir: i16) {
+    let next = (panel.t_size as i16 + dir).clamp(payload::TEXT_SIZE_MIN as i16, payload::TEXT_SIZE_MAX as i16) as u8;
+    if next != panel.t_size {
+        panel.t_size = next;
+        text_size_apply(panel, false);
+    }
+}
+
+/// Save the Text size choice and write it into Roblox's own settings file
+/// (GlobalBasicSettings_13.xml, PreferredTextSize token).
+fn text_size_apply(panel: &mut Panel, reset: bool) {
+    let v = panel.t_size;
+    if let Err(e) = payload::set_app_text_size(v) {
+        panel.last_toast = None;
+        say_parts(panel, &["Not saved: ", e], Tone::Bad);
+        return;
+    }
+    let name = payload::text_size_name(v);
+    match textsize::apply() {
+        fps::Outcome::Applied | fps::Outcome::Already => {
+            let toast = if reset { format!("Text size reset to {name}.") } else { format!("Text size set to {name}.") };
+            panel.last_toast = Some(Toast::temp(&toast, Tone::Good));
+            say(panel, &format!("Roblox text size set to {name}."), Tone::Good);
+        }
+        fps::Outcome::NoFile => {
+            panel.last_toast = Some(Toast::temp(&format!("Text size saved · {name}."), Tone::Good));
+            say(panel, "Applied after Roblox's first run.", Tone::Neutral);
+        }
+        fps::Outcome::RobloxRunning => {
+            panel.last_toast = Some(Toast::temp("Text size saved · restart Roblox to apply.", Tone::Good));
+            say(panel, "Restart Roblox to apply it.", Tone::Neutral);
+        }
+        fps::Outcome::Failed => {
+            panel.last_toast = None;
+            say(panel, "Roblox's settings file could not be written.", Tone::Bad);
+        }
+    }
+    invalidate(panel.hwnd);
 }
 
 fn fps_set_value(panel: &mut Panel, v: u16) {
@@ -1232,6 +2237,18 @@ fn fps_slider_to(panel: &mut Panel, x_phys: f32) {
     let t = (lx - SLIDER_X0) / (SLIDER_X1 - SLIDER_X0);
     let v = FPS_SLIDER_MIN + (t * (FPS_SLIDER_MAX - FPS_SLIDER_MIN) as f32).round() as u16;
     fps_set_value(panel, v.clamp(FPS_SLIDER_MIN, FPS_SLIDER_MAX));
+}
+
+/// One click on the - or + button beside the FPS slider: 5 FPS per step.
+/// The range is 1 to 1004; 1004 is uncapped.
+fn fps_step(panel: &mut Panel, dir: i16) {
+    let cur = panel.value;
+    let step = cur as i32 + dir as i32 * 5;
+    let next = step.clamp(FPS_SLIDER_MIN as i32, FPS_SLIDER_MAX as i32) as u16;
+    if next != cur || payload::app_fps() != next {
+        fps_set_value(panel, next);
+        fps_apply(panel, false);
+    }
 }
 
 fn fps_apply(panel: &mut Panel, reset: bool) {
@@ -1282,7 +2299,7 @@ fn fps_from_text(panel: &mut Panel) {
             set_edit_text(panel.edit_a, &panel.value.to_string());
             panel.syncing = false;
             panel.last_toast = None;
-            say(panel, "Enter a number from 10 to 9999.", Tone::Bad);
+            say(panel, "Enter a number from 1 to 1004.", Tone::Bad);
         }
     }
 }
@@ -1301,23 +2318,85 @@ fn fps_reset(panel: &mut Panel) {
 
 fn refresh_summary(panel: &mut Panel) {
     let n = payload::effective_flags().len();
-    panel.sum_flags = if payload::settings_custom() { format!("Custom · {}", flag_label(n)) } else { format!("Default · {}", flag_label(n)) };
-    panel.sum_cursor = cursor_name();
+    let on = flags_on(&payload::effective_flags());
+    panel.sum_flags = if payload::settings_custom() {
+        format!("Custom · {n} flags · {on} on")
+    } else {
+        format!("Default · {n} flags · {on} on")
+    };
+    let size = payload::cursor_size();
+    let name = cursor_active_name();
+    panel.sum_cursor = if size == payload::default_cursor_size() { name } else { format!("{name} · {size} px") };
     panel.sum_font = payload::app_font();
     let v = payload::app_fps();
-    panel.sum_fps = if v == payload::FPS_DEFAULT { "9999 · Uncapped".to_string() } else { format!("{v} FPS") };
+    panel.sum_fps = if v == payload::FPS_DEFAULT { "1004 · Uncapped".to_string() } else { format!("{v} FPS") };
+    let ts = payload::app_text_size();
+    panel.sum_text = if ts == payload::TEXT_SIZE_DEFAULT {
+        let cur = textsize::current_file_value().unwrap_or(payload::TEXT_SIZE_MIN);
+        format!("{} · Roblox setting", payload::text_size_name(cur))
+    } else {
+        payload::text_size_name(ts).to_string()
+    };
     panel.sum_overlay = payload::app_overlay();
 }
 
+/// One-line description of what an imported bundle carried.
+fn bundle_summary(bundle: &Bundle) -> String {
+    let mut bits: Vec<String> = Vec::new();
+    match &bundle.flags {
+        FlagsPart::Custom(flags) => bits.push(format!("{} flags", flags.len())),
+        FlagsPart::Default => bits.push("default flags".to_string()),
+        FlagsPart::Keep => {}
+    }
+    if !bundle.fonts.is_empty() {
+        bits.push(format!("{} saved fonts", bundle.fonts.len()));
+    }
+    if !bundle.cursor_library.is_empty() {
+        bits.push(format!("{} saved cursors", bundle.cursor_library.len()));
+    }
+    match &bundle.cursor {
+        CursorPart::Png(_) => bits.push("cursor".to_string()),
+        CursorPart::Bundled => bits.push("Aura cursor".to_string()),
+        CursorPart::Keep => {}
+    }
+    if let Some(px) = bundle.cursor_size {
+        bits.push(format!("cursor {px} px"));
+    }
+    match &bundle.font {
+        FontPart::Named(name) => bits.push(format!("font {name}")),
+        FontPart::Default => bits.push("Minimal font".to_string()),
+        FontPart::Keep => {}
+    }
+    if let Some(v) = bundle.fps {
+        bits.push(format!("FPS {}", fps_value_label(v)));
+    }
+    if let Some(on) = bundle.overlay {
+        bits.push(if on { "stats on".to_string() } else { "stats off".to_string() });
+    }
+    if let Some(v) = bundle.text_size {
+        bits.push(format!("text size {}", payload::text_size_name(v)));
+    }
+    if bits.is_empty() {
+        "profile".to_string()
+    } else {
+        bits.join(", ")
+    }
+}
+
+/// Export everything straight into `Downloads\Miden Settings.json` (no file
+/// dialog): flags, saved cursors, saved fonts, active picks, sizes, FPS cap,
+/// text size and the performance stats switch.
 fn app_export(panel: &mut Panel) {
-    let Some(path) = pick_file(panel.hwnd, FileKind::BundleExport) else { return };
-    let text = payload::export_bundle();
-    match fs::write(&path, text.as_bytes()) {
-        Ok(()) => {
-            panel.last_toast = None;
-            say(panel, "Exported · ClientSettings, cursor, font and FPS cap in one file.", Tone::Good);
+    match payload::export_to_downloads() {
+        Ok(path) => {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Miden Settings.json".to_string());
+            panel.last_toast = Some(Toast::temp("Everything exported to Downloads.", Tone::Good));
+            say(panel, &format!("Exported to Downloads\\{name} · flags, cursors, fonts, sizes, FPS cap, text size and stats in one file."), Tone::Good);
         }
-        Err(_) => say(panel, "Could not write the file.", Tone::Bad),
+        Err(e) => {
+            panel.last_toast = None;
+            say_parts(panel, &["Not exported: ", e], Tone::Bad);
+        }
     }
 }
 
@@ -1329,40 +2408,20 @@ fn app_import(panel: &mut Panel) {
     };
     match payload::import_bundle(&text) {
         Ok(bundle) => {
-            let mut bits: Vec<String> = Vec::new();
-            match &bundle.flags {
-                FlagsPart::Custom(flags) => bits.push(format!("ClientSettings ({})", flag_label(flags.len()))),
-                FlagsPart::Default => bits.push("default ClientSettings".to_string()),
-                FlagsPart::Keep => {}
-            }
-            match &bundle.cursor {
-                CursorPart::Png(_) => bits.push("cursor".to_string()),
-                CursorPart::Bundled => bits.push("bundled cursors".to_string()),
-                CursorPart::Keep => {}
-            }
-            match &bundle.font {
-                FontPart::Named(name) => bits.push(format!("font {name}")),
-                FontPart::Default => bits.push("default font".to_string()),
-                FontPart::Keep => {}
-            }
-            if let Some(v) = bundle.fps {
-                bits.push(format!("FPS cap {}", fps_value_label(v)));
-            }
-            if let Some(on) = bundle.overlay {
-                bits.push(if on { "metric overlay on".to_string() } else { "metric overlay off".to_string() });
-            }
+            let summary = bundle_summary(&bundle);
             refresh_summary(panel);
             let backup = exe_backup();
             let applied = apply_payload_to(&backup);
             let fps_out = fps::apply();
+            let ts_out = textsize::apply();
             match applied {
                 Ok(_) => {
-                    if fps_out == fps::Outcome::RobloxRunning {
-                        let msg = format!("Imported {} · restart Roblox to apply the FPS cap.", bits.join(", "));
-                        panel.last_toast = Some(Toast::temp("Settings imported · restart Roblox for FPS.", Tone::Good));
+                    if fps_out == fps::Outcome::RobloxRunning || ts_out == fps::Outcome::RobloxRunning {
+                        let msg = format!("Imported {summary} · restart Roblox to apply the FPS cap and text size.");
+                        panel.last_toast = Some(Toast::temp("Settings imported · restart Roblox to apply.", Tone::Good));
                         say(panel, &msg, Tone::Good);
                     } else {
-                        let msg = format!("Imported {} · applied and locked.", bits.join(", "));
+                        let msg = format!("Imported {summary} · applied and locked.");
                         panel.last_toast = Some(Toast::temp("Settings imported and applied.", Tone::Good));
                         say(panel, &msg, Tone::Good);
                     }
@@ -1387,14 +2446,16 @@ fn app_reset(panel: &mut Panel) {
             let backup = exe_backup();
             let applied = apply_payload_to(&backup);
             let fps_out = fps::apply();
+            // Text size goes back to Roblox's own original value.
+            let _ = textsize::restore(&mut miden_core::model::Report::default());
             match applied {
                 Ok(_) if fps_out == fps::Outcome::RobloxRunning => {
                     panel.last_toast = Some(Toast::temp("All settings reset · restart Roblox for FPS.", Tone::Good));
-                    say(panel, "Reset · defaults restored, FPS 9999 · restart Roblox to apply it.", Tone::Good);
+                    say(panel, "Reset · defaults restored, FPS 1004 · restart Roblox to apply it.", Tone::Good);
                 }
                 Ok(_) => {
                     panel.last_toast = Some(Toast::temp("All settings reset to defaults.", Tone::Good));
-                    say(panel, "Reset · default ClientSettings, Miden Aura cursor, Minimal font, FPS 9999.", Tone::Good);
+                    say(panel, "Reset · default ClientSettings, Miden Aura cursor, Minimal font, FPS 1004, Roblox text size.", Tone::Good);
                 }
                 Err(e) => {
                     panel.last_toast = None;
@@ -1425,23 +2486,34 @@ fn activate(panel: &mut Panel, hot: Hot, x_phys: f32) {
             Hot::B2 => settings_reset(panel),
             Hot::Add => add_flag(panel),
             Hot::Remove => remove_flag(panel),
-            Hot::Row(i) => select_row(panel, i, x_phys),
+            Hot::Row(i) => row_click(panel, i, x_phys),
             _ => {}
         },
         Kind::Cursors => match hot {
             Hot::B0 => cursor_import(panel),
             Hot::B1 => cursor_export(panel),
             Hot::B2 => cursor_reset(panel),
+            Hot::Remove => cursor_remove(panel),
+            Hot::Minus => cursor_try_size(panel, panel.c_size.saturating_sub(1)),
+            Hot::Plus => cursor_try_size(panel, panel.c_size.saturating_add(1)),
             Hot::Tile(i) => cursor_pick(panel, i),
+            Hot::RemoveRow(i) => cursor_remove_at(panel, i),
             _ => {}
         },
         Kind::Fonts => match hot {
             Hot::B0 => fonts_reset(panel),
+            Hot::B1 => fonts_add(panel),
+            Hot::Remove => fonts_remove(panel),
+            Hot::Minus => text_size_step(panel, -1),
+            Hot::Plus => text_size_step(panel, 1),
             Hot::Row(i) => fonts_select(panel, i),
+            Hot::RemoveRow(i) => fonts_remove_at(panel, i),
             _ => {}
         },
         Kind::Fps => match hot {
             Hot::B0 => fps_reset(panel),
+            Hot::Minus => fps_step(panel, -1),
+            Hot::Plus => fps_step(panel, 1),
             Hot::Preset(i) => {
                 if let Some(&v) = FPS_PRESETS.get(i) {
                     if panel.value != v || payload::app_fps() != v {
@@ -1462,9 +2534,9 @@ fn activate(panel: &mut Panel, hot: Hot, x_phys: f32) {
                     Ok(()) => {
                         refresh_summary(panel);
                         if next {
-                            say(panel, "Metric overlay on · shows over Roblox while you play.", Tone::Good);
+                            say(panel, "Performance stats on · shows over Roblox while you play.", Tone::Good);
                         } else {
-                            say(panel, "Metric overlay off.", Tone::Good);
+                            say(panel, "Performance stats off.", Tone::Good);
                         }
                     }
                     Err(e) => say(panel, e, Tone::Bad),
@@ -1474,13 +2546,18 @@ fn activate(panel: &mut Panel, hot: Hot, x_phys: f32) {
         },
     }
 }
-
 // ---------- Painting ----------
 
 fn draw_button(p: &Painter, panel: &Panel, hot: Hot, b: B, label: &str, primary: bool) {
-    let active = panel.hot == hot;
-    let down = panel.down && panel.pressed == hot;
-    let (fill, line, color): (u32, u32, u32) = if primary {
+    draw_button_enabled(p, panel, hot, b, label, primary, true);
+}
+
+fn draw_button_enabled(p: &Painter, panel: &Panel, hot: Hot, b: B, label: &str, primary: bool, enabled: bool) {
+    let active = enabled && panel.hot == hot;
+    let down = enabled && panel.down && panel.pressed == hot;
+    let (fill, line, color): (u32, u32, u32) = if !enabled {
+        (0, 0xFF1E1E1E, 0xFF4E4E4E)
+    } else if primary {
         if down {
             (C_BTN_DOWN, 0, 0xFF0A0A0A)
         } else if active {
@@ -1503,12 +2580,54 @@ fn draw_button(p: &Painter, panel: &Panel, hot: Hot, b: B, label: &str, primary:
     p.text(label, if primary { Weight::SemiLight } else { Weight::Regular }, 11.5, color, b.x, b.y, b.w, b.h, Align::Center);
 }
 
+/// Compact - / + step button beside a slider.
+fn draw_step(p: &Painter, panel: &Panel, hot: Hot, b: B, plus: bool, enabled: bool) {
+    let active = enabled && panel.hot == hot;
+    let down = enabled && panel.down && panel.pressed == hot;
+    let (fill, line): (u32, u32) = if !enabled {
+        (0, 0xFF1E1E1E)
+    } else if down {
+        (0xFF1C1C1C, 0xFF404040)
+    } else if active {
+        (0xFF151515, 0xFF383838)
+    } else {
+        (0xFF0A0A0A, 0xFF2A2A2A)
+    };
+    if fill != 0 {
+        p.fill_round(b.x, b.y, b.w, b.h, 7.0 * p.scale, fill);
+    }
+    p.stroke_round(b.x, b.y, b.w, b.h, 7.0 * p.scale, line, 1.0);
+    let color = if !enabled { 0xFF4A4A4A } else if active { 0xFFF2F2F2 } else { 0xFFB8B8B8 };
+    let cx = b.x + b.w / 2.0;
+    let cy = b.y + b.h / 2.0;
+    let r = 4.2 * p.scale;
+    p.line(cx - r, cy, cx + r, cy, color, 1.3 * p.scale + 0.1);
+    if plus {
+        p.line(cx, cy - r, cx, cy + r, color, 1.3 * p.scale + 0.1);
+    }
+}
+
+/// Slim scrollbar on the right edge of a scrollable list or grid.
+fn draw_scrollbar(p: &Painter, x: f32, top: f32, h: f32, visible: usize, total: usize, scroll: usize) {
+    if total <= visible || total == 0 {
+        return;
+    }
+    let s = p.scale;
+    p.fill_round(x * s, top * s, 2.5 * s, h * s, 1.25 * s, 0xFF1A1A1A);
+    let thumb_h = (h * visible as f32 / total as f32).max(20.0);
+    let max_scroll = total.saturating_sub(visible) as f32;
+    let t = if max_scroll > 0.0 { (scroll as f32 / max_scroll).clamp(0.0, 1.0) } else { 0.0 };
+    let y = top + (h - thumb_h) * t;
+    p.fill_round(x * s, y * s, 2.5 * s, thumb_h * s, 1.25 * s, 0xFF3E3E3E);
+}
+
 /// Shared panel header: title, subtitle, right-hand info and the close button.
 fn draw_header(p: &Painter, panel: &Panel, title: &str, subtitle: &str, info: &str, info_color: u32) {
     let s = p.scale;
     let lw = panel.lw;
     p.text(title, Weight::Light, 17.0, C_TEXT, 18.0 * s, 8.0 * s, 260.0 * s, 24.0 * s, Align::Left);
-    p.text(subtitle, Weight::Regular, 9.5, C_FAINT, 18.0 * s, 32.0 * s, 270.0 * s, 13.0 * s, Align::Left);
+    let subtitle = fit_text(p, subtitle, Weight::Regular, 9.5, 262.0);
+    p.text(&subtitle, Weight::Regular, 9.5, C_FAINT, 18.0 * s, 32.0 * s, 270.0 * s, 13.0 * s, Align::Left);
     let info = fit_text(p, info, Weight::Regular, 9.5, 150.0);
     p.text(&info, Weight::Regular, 9.5, info_color, (lw - 262.0) * s, 32.0 * s, 244.0 * s, 13.0 * s, Align::Right);
     let cb = close_box(s, lw);
@@ -1551,9 +2670,9 @@ fn draw_settings(p: &Painter, panel: &Panel) {
     } else {
         "Custom"
     };
-    let info = format!("{} · {}", flag_label(panel.flags.len()), profile);
+    let info = format!("{} · {} on · {}", flag_label(panel.flags.len()), flags_on(&panel.flags), profile);
     let info_color = if dirty { 0xFFA8A8A8 } else { C_FAINT };
-    draw_header(p, panel, "ClientSettings", "ClientAppSettings.json", &info, info_color);
+    draw_header(p, panel, "ClientSettings", "Click True/False to toggle · click a row to edit", &info, info_color);
 
     // Table frame and column headers.
     p.stroke_round(TABLE_X * s, TABLE_Y * s, TABLE_W * s, TABLE_H * s, 8.0 * s, C_LINE, 1.0);
@@ -1586,65 +2705,100 @@ fn draw_settings(p: &Painter, panel: &Panel) {
             break;
         }
         let y = (row_top + k as f32 * ROW_H) * s;
-        if panel.sel == Some(i) {
+        let selected = panel.sel == Some(i);
+        if selected {
             p.fill_round((TABLE_X + 4.0) * s, y + 1.0 * s, (TABLE_W - 8.0) * s, 23.0 * s, 5.0 * s, 0xFF121212);
         } else if panel.hot == Hot::Row(i) {
             p.fill_round((TABLE_X + 4.0) * s, y + 1.0 * s, (TABLE_W - 8.0) * s, 23.0 * s, 5.0 * s, 0xFF0B0B0B);
         }
-        let selected = panel.sel == Some(i);
         let key = fit_text(p, &panel.flags[i].key, Weight::Regular, 10.5, KEY_MAX_W);
         p.text(&key, Weight::Regular, 10.5, if selected { C_TEXT } else { 0xFFDCDCDC }, KEY_X * s, y, KEY_MAX_W * s, ROW_H * s, Align::Left);
-        let value = fit_text(p, &panel.flags[i].value.text(), Weight::Regular, 10.5, VALUE_MAX_W);
-        p.text(&value, Weight::Regular, 10.5, if selected { 0xFFCFCFCF } else { 0xFFA6A6A6 }, VALUE_X * s, y, VALUE_MAX_W * s, ROW_H * s, Align::Left);
+        let tone = value_tone(&panel.flags[i].value);
+        let value_text = panel.flags[i].value.text();
+        let value = fit_text(p, &value_text, Weight::Regular, 10.5, VALUE_MAX_W);
+        // True / False sit on a soft pill so the one-click toggle is easy to
+        // spot; the editor of a selected row covers this cell anyway.
+        if !selected && matches!(tone, ValTone::On | ValTone::Off) {
+            let tw = p.measure(&value, Weight::Regular, 10.5) / s;
+            let pill = if tone == ValTone::On { 0x1E5A_D98A } else { 0x1EF2_6B6B };
+            p.fill_round((VALUE_X - 7.0) * s, y + 4.0 * s, (tw + 14.0) * s, 17.0 * s, 8.5 * s, pill);
+        }
+        p.text(&value, Weight::Regular, 10.5, value_color(&panel.flags[i].value, selected), VALUE_X * s, y, VALUE_MAX_W * s, ROW_H * s, Align::Left);
     }
 
-    // Thin scrollbar when the list is longer than the table.
-    if panel.flags.len() > VISIBLE_ROWS {
-        let (x, h) = (412.0, 238.0);
-        let track_top = (row_top + 4.0) as f32;
-        p.fill_round(x * s, track_top * s, 2.5 * s, h * s, 1.25 * s, 0xFF1A1A1A);
-        let total = panel.flags.len() as f32;
-        let thumb_h = (h * VISIBLE_ROWS as f32 / total).max(22.0);
-        let max_scroll = (panel.flags.len() - VISIBLE_ROWS) as f32;
-        let t = if max_scroll > 0.0 { panel.scroll as f32 / max_scroll } else { 0.0 };
-        let top = track_top + (h - thumb_h) * t;
-        p.fill_round(x * s, top * s, 2.5 * s, thumb_h * s, 1.25 * s, 0xFF3E3E3E);
-    }
+    draw_scrollbar(p, 412.0, row_top + 4.0, 238.0, VISIBLE_ROWS, panel.flags.len(), panel.scroll);
 
     draw_button(p, panel, Hot::B0, row_btn(s, lw, 338.0, 0), "Import", false);
     draw_button(p, panel, Hot::B1, row_btn(s, lw, 338.0, 1), "Export", false);
     draw_button(p, panel, Hot::B2, row_btn(s, lw, 338.0, 2), "Reset", false);
-    draw_status(p, panel, 382.0, "Click a flag to edit · changes save and apply by themselves · Esc closes");
+    draw_status(p, panel, 382.0, "True/False: click the value to toggle · click the name to edit · saves itself · Esc closes");
 }
 
 fn draw_cursors(p: &Painter, panel: &Panel) {
     let s = p.scale;
     let lw = panel.lw;
-    let active = cursor_active();
-    let index = payload::cursor_variant_index();
-    let name = cursor_name();
-    let info = if index < payload::CURSOR_VARIANTS.len() {
-        format!("{}/{}", index + 1, payload::CURSOR_VARIANTS.len())
-    } else {
-        "Custom".to_string()
+    let src = payload::cursor_source();
+    let name = src.label();
+    let saved = panel.cells.iter().filter(|(c, _)| matches!(c, CursorCell::Library(_))).count();
+    let mut info = match &src {
+        CursorSource::Aura | CursorSource::Variant(_) => format!("{}/{} bundled", payload::cursor_variant_index() + 1, payload::CURSOR_VARIANTS.len()),
+        _ => "your cursor".to_string(),
     };
-    draw_header(p, panel, "Cursors", "osuskinner-style set · click to apply", &info, C_FAINT);
+    if saved > 0 {
+        info = format!("{saved} saved · {info}");
+    }
+    draw_header(p, panel, "Cursors", "Click to apply · every cursor fits the size below", &info, C_FAINT);
 
-    // One preview of the cursor that is in use.
-    p.fill_round(16.0 * s, 56.0 * s, 92.0 * s, 92.0 * s, 12.0 * s, 0xFF0B0B0B);
-    p.stroke_round(16.0 * s, 56.0 * s, 92.0 * s, 92.0 * s, 12.0 * s, 0xFF1F1F1F, 1.0);
-    draw_fit_png(p, &active, 22.0, 62.0, 80.0, 80.0);
+    // Active cursor preview.
+    p.fill_round(16.0 * s, 52.0 * s, 78.0 * s, 78.0 * s, 12.0 * s, 0xFF0B0B0B);
+    p.stroke_round(16.0 * s, 52.0 * s, 78.0 * s, 78.0 * s, 12.0 * s, 0xFF1F1F1F, 1.0);
+    draw_fit_png(p, &panel.cursor_png, 21.0, 57.0, 68.0, 68.0);
 
-    let rx = 124.0;
-    p.text("IN USE", Weight::Light, 8.0, C_HINT, rx * s, 62.0 * s, 120.0 * s, 11.0 * s, Align::Left);
-    p.text(&name, Weight::SemiLight, 16.0, C_TEXT, rx * s, 75.0 * s, 290.0 * s, 22.0 * s, Align::Left);
-    p.text("Replaces the 4 KeyboardMouse slots", Weight::Regular, 9.5, C_FAINT, rx * s, 102.0 * s, 290.0 * s, 13.0 * s, Align::Left);
-    p.text("One PNG for arrow, drag, far and I-beam", Weight::Regular, 9.5, 0xFF525252, rx * s, 117.0 * s, 290.0 * s, 13.0 * s, Align::Left);
+    // Name, source line and the Remove button for saved cursors.
+    p.text("IN USE", Weight::Light, 8.0, C_HINT, CURSOR_INFO_X * s, 53.0 * s, 90.0 * s, 11.0 * s, Align::Left);
+    let shown_name = fit_text(p, &name, Weight::SemiLight, 17.0, 228.0);
+    p.text(&shown_name, Weight::SemiLight, 17.0, C_TEXT, CURSOR_INFO_X * s, 62.0 * s, 230.0 * s, 22.0 * s, Align::Left);
+    let can_remove = !matches!(src, CursorSource::Aura | CursorSource::Variant(_));
+    draw_button_enabled(p, panel, Hot::Remove, cursor_remove_box(s), "Remove", false, can_remove);
+    p.text("One PNG for the arrow, drag, far and I-beam slots", Weight::Regular, 9.0, C_FAINT, CURSOR_INFO_X * s, 83.0 * s, 330.0 * s, 12.0 * s, Align::Left);
 
-    // Variant grid: every bundled cursor, 9 per row.
-    for (i, (_, png)) in payload::CURSOR_VARIANTS.iter().enumerate() {
-        let b = tile_box(s, i);
-        let selected = index == i;
+    // Cursor size: caption, value, [- ] slider [+] strip.
+    let default_px = payload::default_cursor_size();
+    p.text("CURSOR SIZE", Weight::Light, 8.0, C_HINT, CURSOR_INFO_X * s, 98.0 * s, 84.0 * s, 11.0 * s, Align::Left);
+    let size_text = if panel.c_size == default_px {
+        format!("{} px · Miden Aura size", panel.c_size)
+    } else {
+        format!("{} px", panel.c_size)
+    };
+    let size_color = if panel.dragging || panel.c_dragging {
+        0xFFF2F2F2
+    } else if panel.c_size == default_px {
+        C_SOFT
+    } else {
+        C_TEXT
+    };
+    p.text(&size_text, Weight::Regular, 9.5, size_color, 200.0 * s, 96.0 * s, 224.0 * s, 13.0 * s, Align::Right);
+    draw_step(p, panel, Hot::Minus, cursor_minus_box(s), false, panel.c_size > payload::CURSOR_SIZE_MIN);
+    draw_step(p, panel, Hot::Plus, cursor_plus_box(s), true, panel.c_size < payload::CURSOR_SIZE_MAX);
+    let t = cursor_ratio(panel.c_size);
+    p.fill_round(CS_X0 * s, (CS_Y - 1.3) * s, (CS_X1 - CS_X0) * s, 2.6 * s, 1.3 * s, C_LINE);
+    if t > 0.0 {
+        p.fill_round(CS_X0 * s, (CS_Y - 1.3) * s, (CS_X1 - CS_X0) * t * s, 2.6 * s, 1.3 * s, 0xFFF2F2F2);
+    }
+    let kx = (CS_X0 + (CS_X1 - CS_X0) * t) * s;
+    let ky = CS_Y * s;
+    let hot_slider = panel.hot == Hot::Slider || panel.c_dragging;
+    p.circle(kx, ky, 7.6 * s, 0xFF000000);
+    p.circle(kx, ky, if hot_slider { 6.4 * s } else { 5.4 * s }, if hot_slider { 0xFFFFFFFF } else { 0xFFF2F2F2 });
+
+    p.line(16.0 * s, 142.0 * s, (lw - 16.0) * s, 142.0 * s, 0xFF1D1D1D, 1.0);
+
+    // Scrollable grid: bundled variants, saved library cursors, cloud cursors.
+    for k in 0..GRID_ROWS * TILE_COLS {
+        let i = panel.c_scroll * TILE_COLS + k;
+        let Some((cell, png)) = panel.cells.get(i) else { break };
+        let b = tile_box(s, k);
+        let selected = cursor_cell_active(&src, cell);
         let hover = panel.hot == Hot::Tile(i);
         let down = panel.down && panel.pressed == Hot::Tile(i);
         let (fill, line): (u32, u32) = if down {
@@ -1658,27 +2812,49 @@ fn draw_cursors(p: &Painter, panel: &Panel) {
         };
         p.fill_round(b.x, b.y, b.w, b.h, 9.0 * s, fill);
         p.stroke_round(b.x, b.y, b.w, b.h, 9.0 * s, line, 1.0);
-        let pad = b.w / 2.0 - 16.0 * s;
-        p.draw_png(png, b.x + pad, b.y + pad, 32.0 * s, 32.0 * s);
+        if png.is_empty() {
+            p.text("…", Weight::Regular, 11.0, C_HINT, b.x, b.y, b.w, b.h, Align::Center);
+        } else {
+            p.draw_png(png, b.x + 5.0 * s, b.y + 5.0 * s, 32.0 * s, 32.0 * s);
+        }
+        // Saved library cursors carry a small "×" that deletes just that one.
+        if matches!(cell, CursorCell::Library(_)) {
+            let rb = tile_remove_box(s, k);
+            let hot_x = panel.hot == Hot::RemoveRow(i);
+            let x_color = if hot_x { 0xFFFF9A9A } else { C_HINT };
+            p.text("×", Weight::Regular, 10.0, x_color, rb.x, rb.y - 1.0 * s, rb.w, rb.h, Align::Center);
+        }
     }
+    draw_scrollbar(p, 427.5, GRID_Y + 2.0, GRID_H - 4.0, GRID_ROWS, cursor_rows(panel), panel.c_scroll);
 
-    draw_button(p, panel, Hot::B0, row_btn(s, lw, 255.0, 0), "Import PNG", false);
-    draw_button(p, panel, Hot::B1, row_btn(s, lw, 255.0, 1), "Export", false);
-    draw_button(p, panel, Hot::B2, row_btn(s, lw, 255.0, 2), "Reset", false);
-    draw_status(p, panel, 296.0, "Click a cursor to apply it instantly · PNG up to 2 MB · Esc closes");
+    draw_button(p, panel, Hot::B0, cursor_btn(s, 0), "Import", false);
+    draw_button(p, panel, Hot::B1, cursor_btn(s, 1), "Export", false);
+    draw_button(p, panel, Hot::B2, cursor_btn(s, 2), "Reset", false);
+    let cloud_hint = if panel.cursor_loading {
+        "Loading cloud cursors…"
+    } else {
+        match panel.cloud_cursors_state {
+            CloudState::Idle | CloudState::Loading | CloudState::Failed => "Scroll down for cloud cursors · click a tile to apply · Esc closes",
+            _ => "Scroll down for more cloud cursors · × or Remove deletes a saved cursor · Esc closes",
+        }
+    };
+    draw_status(p, panel, 326.0, cloud_hint);
 }
 
 fn draw_fonts(p: &Painter, panel: &Panel) {
     let s = p.scale;
     let lw = panel.lw;
     let current = payload::app_font();
-    let info = format!("{} fonts", payload::FONTS.len());
-    draw_header(p, panel, "Fonts", "Roblox UI font · click to apply", &info, C_FAINT);
+    let info = format!("{} fonts", font_rows_count(panel));
+    draw_header(p, panel, "Fonts", "Click a row to apply · Add or Remove your own", &info, C_FAINT);
 
-    for (i, choice) in payload::FONTS.iter().enumerate() {
-        let y = FONT_LIST_Y + i as f32 * FONT_ROW_H;
+    for k in 0..FONT_ROWS {
+        let i = panel.f_scroll + k;
+        let Some(row) = panel.font_rows.get(i) else { break };
+        let y = FONT_LIST_Y + k as f32 * FONT_ROW_H;
         let b = bx(s, 12.0, y, lw - 24.0, FONT_ROW_H - 2.0);
-        let is_current = choice.name == current;
+        let name = font_row_name(panel, i);
+        let is_current = name == current;
         let row_hot = panel.hot == Hot::Row(i);
         if is_current {
             p.fill_round(b.x, b.y, b.w, b.h, 7.0 * s, 0xFF121212);
@@ -1691,20 +2867,59 @@ fn draw_fonts(p: &Painter, panel: &Panel) {
         match panel.previews.get(i).and_then(|p| p.as_ref()) {
             Some(face) => {
                 // Each row shows its own name and a sample in that font.
-                p.text_face(face.family, choice.name, 14.0, color, 26.0 * s, y * s, 268.0 * s, row_h, Align::Left);
-                p.text_face(face.family, "Roblox 0123", 12.5, if is_current { 0xFF9A9A9A } else { 0xFF6F6F6F }, (lw - 150.0) * s, y * s, 112.0 * s, row_h, Align::Right);
+                p.text_face(face.family, &name, 14.0, color, 26.0 * s, y * s, 240.0 * s, row_h, Align::Left);
+                p.text_face(face.family, "Roblox 0123", 12.0, if is_current { 0xFF9A9A9A } else { 0xFF6F6F6F }, (lw - 194.0) * s, y * s, 92.0 * s, row_h, Align::Right);
             }
             None => {
-                p.text(choice.name, Weight::Regular, 11.0, color, 26.0 * s, y * s, 268.0 * s, row_h, Align::Left);
+                p.text(&name, Weight::Regular, 11.0, color, 26.0 * s, y * s, 240.0 * s, row_h, Align::Left);
             }
         }
+        let tag = match row {
+            FontRow::Custom(_) => Some("saved"),
+            FontRow::Cloud(_) => Some("cloud"),
+            FontRow::Builtin(_) => None,
+        };
+        if let Some(tag) = tag {
+            p.text(tag, Weight::Regular, 7.5, C_HINT, (lw - 98.0) * s, y * s, 38.0 * s, row_h, Align::Right);
+        }
         if is_current {
-            p.circle((lw - 27.0) * s, (y + (FONT_ROW_H - 2.0) / 2.0) * s, 2.4 * s, 0xFFF2F2F2);
+            p.circle((lw - 47.0) * s, (y + (FONT_ROW_H - 2.0) / 2.0) * s, 2.4 * s, 0xFFF2F2F2);
+        }
+        // Saved custom fonts carry a small "×" that deletes just that one.
+        if matches!(row, FontRow::Custom(_)) {
+            let rb = font_remove_box(s, lw, k);
+            let x_color = if panel.hot == Hot::RemoveRow(i) { 0xFFFF9A9A } else { C_HINT };
+            p.text("×", Weight::Regular, 11.0, x_color, rb.x, rb.y, rb.w, rb.h, Align::Center);
         }
     }
+    draw_scrollbar(p, 427.5, FONT_LIST_Y + 2.0, FONT_ROW_H * FONT_ROWS as f32 - 6.0, FONT_ROWS, font_rows_count(panel), panel.f_scroll);
 
-    draw_button(p, panel, Hot::B0, bx(s, 16.0, 426.0, 110.0, 32.0), "Reset", false);
-    draw_status(p, panel, 466.0, "Every row is drawn in its own font · changes save by themselves · Esc closes");
+    // Text size: Roblox's own PreferredTextSize token (Medium .. Largest).
+    p.text("TEXT SIZE", Weight::Light, 8.0, C_HINT, 18.0 * s, 264.0 * s, 90.0 * s, 11.0 * s, Align::Left);
+    let saved_ts = payload::app_text_size();
+    let ts_name = payload::text_size_name(panel.t_size);
+    let ts_text = if saved_ts == payload::TEXT_SIZE_DEFAULT { format!("{ts_name} · Roblox setting") } else { ts_name.to_string() };
+    let ts_color = if panel.t_dragging { 0xFFF2F2F2 } else if saved_ts == payload::TEXT_SIZE_DEFAULT { C_SOFT } else { C_TEXT };
+    p.text(&ts_text, Weight::Regular, 9.5, ts_color, (lw - 242.0) * s, 262.0 * s, 226.0 * s, 13.0 * s, Align::Right);
+    p.line(16.0 * s, 302.5 * s, (lw - 16.0) * s, 302.5 * s, 0xFF1D1D1D, 1.0);
+    draw_step(p, panel, Hot::Minus, text_minus_box(s), false, panel.t_size > payload::TEXT_SIZE_MIN);
+    draw_step(p, panel, Hot::Plus, text_plus_box(s), true, panel.t_size < payload::TEXT_SIZE_MAX);
+    let tt = text_size_ratio(panel.t_size);
+    p.fill_round(TS_X0 * s, (TS_Y - 1.3) * s, (TS_X1 - TS_X0) * s, 2.6 * s, 1.3 * s, C_LINE);
+    if tt > 0.0 {
+        p.fill_round(TS_X0 * s, (TS_Y - 1.3) * s, (TS_X1 - TS_X0) * tt * s, 2.6 * s, 1.3 * s, 0xFFF2F2F2);
+    }
+    let kx = (TS_X0 + (TS_X1 - TS_X0) * tt) * s;
+    let ky = TS_Y * s;
+    let hot_ts = panel.hot == Hot::Slider || panel.t_dragging;
+    p.circle(kx, ky, 7.6 * s, 0xFF000000);
+    p.circle(kx, ky, if hot_ts { 6.4 * s } else { 5.4 * s }, if hot_ts { 0xFFFFFFFF } else { 0xFFF2F2F2 });
+
+    draw_button(p, panel, Hot::B0, font_btn(s, 0), "Reset", false);
+    draw_button(p, panel, Hot::B1, font_btn(s, 1), "Add font", false);
+    draw_button_enabled(p, panel, Hot::Remove, font_btn(s, 2), "Remove", false, fonts_can_remove());
+    let font_hint = if panel.font_loading { "Loading cloud fonts…" } else { "Scroll down for more cloud fonts · Add .ttf or .otf · × deletes a saved font · Esc closes" };
+    draw_status(p, panel, 343.0, font_hint);
 }
 
 fn draw_fps(p: &Painter, panel: &Panel) {
@@ -1712,7 +2927,7 @@ fn draw_fps(p: &Painter, panel: &Panel) {
     let typed = edit_text(panel.edit_a).trim().parse::<u16>().ok().filter(|v| (payload::FPS_MIN..=payload::FPS_MAX).contains(v));
     let (info, info_color) = match typed {
         Some(v) => (fps_state(v), C_FAINT),
-        None => ("Enter 10–9999", C_HINT_BAD),
+        None => ("Enter 1–1004", C_HINT_BAD),
     };
     draw_header(p, panel, "FPS cap", "Roblox Maximum Frame Rate", info, info_color);
 
@@ -1727,7 +2942,7 @@ fn draw_fps(p: &Painter, panel: &Panel) {
     // Typed value.
     p.text("VALUE", Weight::Light, 8.0, C_HINT, 300.0 * s, 62.0 * s, 124.0 * s, 12.0 * s, Align::Left);
 
-    // Slider.
+    // Slider with - / + step buttons on both ends.
     let t = slider_ratio(panel.value);
     let ty = 159.0;
     p.fill_round(SLIDER_X0 * s, ty * s, (SLIDER_X1 - SLIDER_X0) * s, 2.6 * s, 1.3 * s, C_LINE);
@@ -1739,6 +2954,8 @@ fn draw_fps(p: &Painter, panel: &Panel) {
     let hot_slider = panel.hot == Hot::Slider || panel.dragging;
     p.circle(kx, ky, 7.4 * s, 0xFF000000);
     p.circle(kx, ky, if hot_slider { 6.4 * s } else { 5.6 * s }, if hot_slider { 0xFFFFFFFF } else { 0xFFF2F2F2 });
+    draw_step(p, panel, Hot::Minus, fps_minus_box(s), false, panel.value > FPS_SLIDER_MIN);
+    draw_step(p, panel, Hot::Plus, fps_plus_box(s), true, panel.value < FPS_SLIDER_MAX);
 
     // Presets.
     for (i, &v) in FPS_PRESETS.iter().enumerate() {
@@ -1762,9 +2979,9 @@ fn draw_fps(p: &Painter, panel: &Panel) {
 
     draw_button(p, panel, Hot::B0, bx(s, 16.0, 234.0, 110.0, 32.0), "Reset", false);
     let hint = match fps::current_file_cap() {
-        Some(9999) => "Roblox file: 9999 (uncapped) · changes apply automatically · Esc closes".to_string(),
-        Some(c) => format!("Roblox file: {c} · changes apply automatically · Esc closes"),
-        None => "Roblox file not written yet · changes apply automatically · Esc closes".to_string(),
+        Some(1004) => "Roblox file: 1004 (uncapped) · - / + steps 5 FPS · applies itself · Esc closes".to_string(),
+        Some(c) => format!("Roblox file: {c} · - / + steps 5 FPS · applies itself · Esc closes"),
+        None => "Roblox file not written yet · - / + steps 5 FPS · applies itself · Esc closes".to_string(),
     };
     draw_status(p, panel, 276.0, &hint);
 }
@@ -1772,31 +2989,27 @@ fn draw_fps(p: &Painter, panel: &Panel) {
 fn draw_app(p: &Painter, panel: &Panel) {
     let s = p.scale;
     let lw = panel.lw;
-    draw_header(p, panel, "Miden", "App settings", &format!("v{}", install::VERSION), C_FAINT);
+    draw_header(p, panel, "Miden", "App settings · Export saves to Downloads", &format!("v{}", install::VERSION), C_FAINT);
 
     let overlay_value = if panel.sum_overlay { "On" } else { "Off" };
-    let rows = [("ClientSettings", panel.sum_flags.as_str()), ("Cursors", panel.sum_cursor.as_str()), ("Font", panel.sum_font.as_str()), ("FPS cap", panel.sum_fps.as_str()), ("Metric overlay", overlay_value)];
+    let rows = [("ClientSettings", panel.sum_flags.as_str()), ("Cursors", panel.sum_cursor.as_str()), ("Font", panel.sum_font.as_str()), ("FPS cap", panel.sum_fps.as_str()), ("Text size", panel.sum_text.as_str()), ("Performance stats", overlay_value)];
     for (i, (label, value)) in rows.iter().enumerate() {
-        let y = 54.0 + i as f32 * 28.0;
-        let is_overlay = i == 4;
+        let y = 50.0 + i as f32 * 26.0;
+        let is_overlay = i == 5;
         if is_overlay && panel.hot == Hot::Overlay {
-            p.fill_round(12.0 * s, y * s, (lw - 24.0) * s, 28.0 * s, 7.0 * s, 0xFF101010);
+            p.fill_round(12.0 * s, y * s, (lw - 24.0) * s, 26.0 * s, 7.0 * s, 0xFF101010);
         }
-        p.text(label, Weight::Regular, 11.0, C_SOFT, 18.0 * s, y * s, 200.0 * s, 28.0 * s, Align::Left);
-        let value = fit_text(p, value, Weight::SemiLight, 11.5, 220.0);
+        p.text(label, Weight::Regular, 11.0, C_SOFT, 18.0 * s, y * s, 200.0 * s, 26.0 * s, Align::Left);
+        let value = fit_text(p, value, Weight::SemiLight, 11.5, 226.0);
         let value_color = if is_overlay { if panel.sum_overlay { C_GOOD } else { 0xFF8A8A8A } } else { 0xFFF0F0F0 };
-        p.text(&value, Weight::SemiLight, 11.5, value_color, (lw - 248.0) * s, y * s, 230.0 * s, 28.0 * s, Align::Right);
-        p.line(18.0 * s, (y + 28.0) * s, (lw - 18.0) * s, (y + 28.0) * s, 0xFF1B1B1B, 1.0);
+        p.text(&value, Weight::SemiLight, 11.5, value_color, (lw - 252.0) * s, y * s, 236.0 * s, 26.0 * s, Align::Right);
+        p.line(18.0 * s, (y + 26.0) * s, (lw - 18.0) * s, (y + 26.0) * s, 0xFF1B1B1B, 1.0);
     }
 
-    for (i, line) in wrap_two(NOTICE, 88).iter().take(2).enumerate() {
-        p.text(line, Weight::Regular, 9.5, 0xFF8C8C8C, 18.0 * s, (196.0 + i as f32 * 13.5) * s, (lw - 36.0) * s, 13.5 * s, Align::Left);
-    }
-
-    draw_button(p, panel, Hot::B0, row_btn(s, lw, 230.0, 0), "Export all", true);
-    draw_button(p, panel, Hot::B1, row_btn(s, lw, 230.0, 1), "Import all", false);
-    draw_button(p, panel, Hot::B2, row_btn(s, lw, 230.0, 2), "Reset all", false);
-    draw_status(p, panel, 270.0, "Click Metric overlay to switch it · one file holds everything · Esc closes");
+    draw_button(p, panel, Hot::B0, row_btn(s, lw, 238.0, 0), "Export all", true);
+    draw_button(p, panel, Hot::B1, row_btn(s, lw, 238.0, 1), "Import all", false);
+    draw_button(p, panel, Hot::B2, row_btn(s, lw, 238.0, 2), "Reset all", false);
+    draw_status(p, panel, 276.0, "Export all writes Downloads\\Miden Settings.json · Import all reads it back · Esc closes");
 }
 
 fn draw_panel(p: &Painter, panel: &Panel) {
@@ -1867,7 +3080,35 @@ fn make_edit(parent: Hwnd, hinstance: Hinstance, style: u32, hfont: Hfont, limit
     edit
 }
 
+/// Open panels on the main UI thread: (kind, hwnd). Panels are modeless and
+/// several can be open at once; the owner window stays fully usable.
+static OPEN_PANELS: Mutex<Vec<(Kind, isize)>> = Mutex::new(Vec::new());
+
+/// True when `kind` already has an open panel; brings it to the front.
+fn focus_existing(kind: Kind) -> bool {
+    let hwnd = match OPEN_PANELS.lock() {
+        Ok(list) => list.iter().find(|(k, _)| *k == kind).map(|&(_, h)| h as Hwnd),
+        Err(_) => None,
+    };
+    let Some(hwnd) = hwnd else { return false };
+    unsafe {
+        if IsWindow(hwnd) != 0 {
+            ShowWindow(hwnd, SW_SHOW);
+            SetForegroundWindow(hwnd);
+            return true;
+        }
+    }
+    if let Ok(mut list) = OPEN_PANELS.lock() {
+        list.retain(|&(_, h)| h != hwnd as isize);
+    }
+    false
+}
+
 fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
+    // One panel per tool: clicking the same tool again brings it forward.
+    if focus_existing(kind) {
+        return None;
+    }
     let hinstance = ensure_class();
     let lw = PANEL_W;
     let lh = panel_height(kind);
@@ -1875,19 +3116,24 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
     let ph = (lh * scale).round() as i32;
 
     let mut owner_rect = Rect::default();
-    let (ox, oy) = unsafe {
+    let (cx, cy) = unsafe {
         if GetWindowRect(owner, &mut owner_rect) != 0 {
             ((owner_rect.left + owner_rect.right) / 2, (owner_rect.top + owner_rect.bottom) / 2)
         } else {
             (640, 420)
         }
     };
+    // Cascade extra panels a little so several open panels stay readable.
+    let cascade = OPEN_PANELS.lock().map(|l| l.len().min(3)).unwrap_or(0) as i32;
+    let step = (24.0 * scale) as i32 * cascade;
+    let (ox, oy) = (cx + step, cy + step);
 
     let arrow = unsafe { LoadCursorW(ptr::null_mut(), 32512usize as *const u16) };
     let hand = unsafe { LoadCursorW(ptr::null_mut(), 32649usize as *const u16) };
 
     let mut panel = Box::new(Panel {
         hwnd: ptr::null_mut(),
+        owner,
         kind,
         scale,
         pw,
@@ -1913,13 +3159,34 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
         sel: None,
         scroll: 0,
         edit_dirty: false,
+        cursor_png: Vec::new(),
+        c_size: payload::default_cursor_size(),
+        c_dragging: false,
+        c_scroll: 0,
+        cells: Vec::new(),
+        cloud_rx: Arc::new(Mutex::new(Vec::new())),
+        cloud_cursors: Vec::new(),
+        cloud_cursors_state: CloudState::Idle,
+        cloud_cursors_shown: 0,
+        cloud_previews: HashMap::new(),
+        cursor_loading: false,
+        t_size: payload::TEXT_SIZE_MIN,
+        t_dragging: false,
         previews: Vec::new(),
+        font_rows: Vec::new(),
+        f_scroll: 0,
+        cloud_fonts: Vec::new(),
+        cloud_fonts_state: CloudState::Idle,
+        cloud_fonts_shown: 0,
+        cloud_font_bytes: HashMap::new(),
+        font_loading: false,
         value: payload::FPS_DEFAULT,
         fps_pending: false,
         sum_flags: String::new(),
         sum_cursor: String::new(),
         sum_font: String::new(),
         sum_fps: String::new(),
+        sum_text: String::new(),
         sum_overlay: true,
     });
 
@@ -1951,7 +3218,7 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
     // ClientSettings edits use the table's own 10.5 px text size, so clicking a
     // flag marks the row instead of popping a big box. The FPS box stays 12.5 px.
     let edit_px = if matches!(kind, Kind::Settings) { 10.5 } else { 12.5 };
-    let hfont = unsafe { CreateFontW(-(edit_px * scale).round() as i32, 0, 0, 0, 400, 0, 0, 0, 1 /* DEFAULT_CHARSET */, 0, 0, 5 /* CLEARTYPE_QUALITY */, 0, face.as_ptr()) };
+    let hfont = unsafe { CreateFontW(-(edit_px * scale).round().max(1.0) as i32, 0, 0, 0, 400, 0, 0, 0, 1 /* DEFAULT_CHARSET */, 0, 0, 5 /* CLEARTYPE_QUALITY */, 0, face.as_ptr()) };
     panel.hfont = hfont;
     panel.edit_bg = unsafe { CreateSolidBrush(EDIT_BG) };
 
@@ -1963,7 +3230,26 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
             panel.edit_b = make_edit(hwnd, hinstance, ES_AUTOHSCROLL | ES_NOHIDESEL, hfont, 4096, EDIT_VALUE_X, 0.0, EDIT_VALUE_W, 21.0, scale, false);
         }
         Kind::Fonts => {
-            panel.previews = load_font_previews();
+            if let Ok(cache) = FONT_CLOUD_CACHE.lock() {
+                if let Some(list) = cache.as_ref() {
+                    panel.cloud_fonts = list.clone();
+                    panel.cloud_fonts_state = CloudState::Ready;
+                }
+            }
+            if let Ok(files) = FONT_FILE_CACHE.lock() {
+                if let Some((shown, map)) = files.as_ref() {
+                    panel.cloud_fonts_shown = (*shown).min(panel.cloud_fonts.len());
+                    panel.cloud_font_bytes = map.clone();
+                }
+            }
+            panel.t_size = text_size_effective();
+            rebuild_font_rows(&mut panel);
+            // The font list scrolls straight into the cloud library: connect
+            // at once and show the first page.
+            start_font_catalog(&mut panel);
+            if panel.cloud_fonts_state == CloudState::Ready && !panel.cloud_fonts.is_empty() && panel.cloud_fonts_shown == 0 {
+                request_font_page(&mut panel);
+            }
         }
         Kind::Fps => {
             panel.value = payload::app_fps();
@@ -1974,87 +3260,170 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
             panel.syncing = false;
         }
         Kind::App => refresh_summary(&mut panel),
-        Kind::Cursors => {}
+        Kind::Cursors => {
+            start_cursor_catalog(&mut panel);
+            if panel.cloud_cursors_state == CloudState::Ready {
+                // Restore the pages already downloaded in this session.
+                if let Ok(cache) = CURSOR_PREVIEW_CACHE.lock() {
+                    if let Some((shown, map)) = cache.as_ref() {
+                        panel.cloud_cursors_shown = (*shown).min(panel.cloud_cursors.len());
+                        panel.cloud_previews = map.clone();
+                    }
+                }
+            }
+            refresh_cursor_view(&mut panel);
+            if panel.cloud_cursors_state == CloudState::Ready && panel.cloud_cursors_shown == 0 {
+                request_cursor_page(&mut panel);
+            }
+        }
     }
 
+    if let Ok(mut list) = OPEN_PANELS.lock() {
+        list.push((kind, hwnd as isize));
+    }
     unsafe {
-        EnableWindow(owner, 0);
         ShowWindow(hwnd, SW_SHOW);
         UpdateWindow(hwnd);
         SetForegroundWindow(hwnd);
         SetFocus(if kind == Kind::Fps && !panel.edit_a.is_null() { panel.edit_a } else { hwnd });
     }
+    // Modeless: ownership of the panel box moves to its window; WM_DESTROY
+    // frees it. The main UI loop routes Esc, Enter and wheel to open panels.
+    let _ = Box::into_raw(panel);
+    None
+}
 
-    let mut msg: Msg = unsafe { std::mem::zeroed() };
-    loop {
-        let r = unsafe { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) };
-        if r <= 0 {
+/// Find the open panel that owns `hwnd` (the panel itself or a child such as
+/// an EDIT control).
+fn registered_panel(hwnd: Hwnd) -> Option<Hwnd> {
+    if hwnd.is_null() {
+        return None;
+    }
+    let list = OPEN_PANELS.lock().ok()?;
+    let mut cur = hwnd;
+    for _ in 0..8 {
+        if list.iter().any(|&(_, h)| h == cur as isize) {
+            return Some(cur);
+        }
+        cur = unsafe { GetParent(cur) };
+        if cur.is_null() {
             break;
         }
-        // Esc closes the panel from anywhere; WM_CLOSE saves pending edits.
-        if msg.message == WM_KEYDOWN && msg.w_param == 0x1B {
+    }
+    None
+}
+
+/// Route Esc, Enter in editors and the mouse wheel to the open panel that owns
+/// the message. The main UI loop calls this before TranslateMessage; true
+/// means the message was handled here.
+pub fn dispatch_extra(msg: &Msg) -> bool {
+    let hwnd = match registered_panel(msg.hwnd) {
+        Some(h) => h,
+        None => match registered_panel(unsafe { GetFocus() }) {
+            Some(h) => h,
+            None => return false,
+        },
+    };
+    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut Panel;
+    if ptr.is_null() {
+        return false;
+    }
+    let panel = unsafe { &mut *ptr };
+    match msg.message {
+        WM_KEYDOWN if msg.w_param == 0x1B => {
+            // Esc closes the panel from anywhere; WM_CLOSE saves pending edits.
             unsafe {
                 PostMessageW(panel.hwnd, WM_CLOSE, 0, 0);
             }
-            continue;
+            true
         }
-        // Enter confirms the edited row (or the FPS value) at once.
-        if msg.message == WM_KEYDOWN && msg.w_param == 0x0D && (msg.hwnd == panel.edit_a || msg.hwnd == panel.edit_b) {
+        WM_KEYDOWN if msg.w_param == 0x0D && (msg.hwnd == panel.edit_a || msg.hwnd == panel.edit_b) => {
+            // Enter confirms the edited row (or the FPS value) at once.
             match panel.kind {
                 Kind::Settings => {
-                    let _ = settings_commit(&mut panel);
-                    sync_settings_edits(&mut panel);
+                    let _ = settings_commit(panel);
+                    sync_settings_edits(panel);
                     invalidate(panel.hwnd);
                 }
-                Kind::Fps => fps_from_text(&mut panel),
+                Kind::Fps => fps_from_text(panel),
                 _ => {}
             }
-            continue;
+            true
         }
-        // The table has no scrollbar strip: the wheel scrolls it by rows.
-        if msg.message == WM_MOUSEWHEEL && panel.kind == Kind::Settings {
+        // The lists have no scrollbar strip: the wheel scrolls them by rows.
+        WM_MOUSEWHEEL => {
             let delta = (msg.w_param >> 16) as i16;
-            if panel.flags.len() > VISIBLE_ROWS && apply_settings_edits(&mut panel) != Err(()) {
-                let max_scroll = panel.flags.len() - VISIBLE_ROWS;
-                if delta > 0 {
-                    panel.scroll = panel.scroll.saturating_sub(3);
-                } else {
-                    panel.scroll = (panel.scroll + 3).min(max_scroll);
-                }
-                // Keep the selected row in view, or let it scroll out and hide its editors.
-                if let Some(i) = panel.sel {
-                    if i < panel.scroll {
-                        panel.scroll = i;
-                    } else if i >= panel.scroll + VISIBLE_ROWS {
-                        panel.scroll = i + 1 - VISIBLE_ROWS;
+            match panel.kind {
+                Kind::Settings => {
+                    if panel.flags.len() > VISIBLE_ROWS && apply_settings_edits(panel) != Err(()) {
+                        let max_scroll = panel.flags.len() - VISIBLE_ROWS;
+                        if delta > 0 {
+                            panel.scroll = panel.scroll.saturating_sub(3);
+                        } else {
+                            panel.scroll = (panel.scroll + 3).min(max_scroll);
+                        }
+                        // Keep the selected row in view, or let it scroll out and hide its editors.
+                        if let Some(i) = panel.sel {
+                            if i < panel.scroll {
+                                panel.scroll = i;
+                            } else if i >= panel.scroll + VISIBLE_ROWS {
+                                panel.scroll = i + 1 - VISIBLE_ROWS;
+                            }
+                        }
+                        sync_settings_edits(panel);
+                        invalidate(panel.hwnd);
                     }
                 }
-                sync_settings_edits(&mut panel);
-                invalidate(panel.hwnd);
+                Kind::Cursors => {
+                    let rows = cursor_rows(panel);
+                    let max_scroll = rows.saturating_sub(GRID_ROWS);
+                    if delta > 0 {
+                        panel.c_scroll = panel.c_scroll.saturating_sub(1);
+                    } else {
+                        panel.c_scroll = (panel.c_scroll + 1).min(max_scroll);
+                        // Endless scroll: the last row pulls the next cloud
+                        // page; the grid keeps growing as the user scrolls.
+                        if panel.c_scroll >= max_scroll {
+                            cursor_auto_more(panel);
+                        }
+                    }
+                    invalidate(panel.hwnd);
+                }
+                Kind::Fonts => {
+                    let rows = font_rows_count(panel);
+                    let max_scroll = rows.saturating_sub(FONT_ROWS);
+                    if delta > 0 {
+                        panel.f_scroll = panel.f_scroll.saturating_sub(2);
+                    } else {
+                        panel.f_scroll = (panel.f_scroll + 2).min(max_scroll);
+                        if panel.f_scroll >= max_scroll {
+                            fonts_auto_more(panel);
+                        }
+                    }
+                    invalidate(panel.hwnd);
+                }
+                _ => return false,
             }
-            continue;
+            true
         }
-        unsafe {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
+        _ => false,
     }
+}
 
-    unsafe {
-        EnableWindow(owner, 1);
-        SetForegroundWindow(owner);
-    }
-    if !panel.hfont.is_null() {
+/// Close every open panel now (before a main-window action and on exit).
+/// WM_CLOSE saves pending edits and destroys the window, which frees the box.
+pub fn close_all() {
+    let hwnds: Vec<isize> = match OPEN_PANELS.lock() {
+        Ok(list) => list.iter().map(|&(_, h)| h).collect(),
+        Err(_) => Vec::new(),
+    };
+    for h in hwnds {
         unsafe {
-            DeleteObject(panel.hfont);
+            if IsWindow(h as Hwnd) != 0 {
+                SendMessageW(h as Hwnd, WM_CLOSE, 0, 0);
+            }
         }
     }
-    if !panel.edit_bg.is_null() {
-        unsafe {
-            DeleteObject(panel.edit_bg);
-        }
-    }
-    panel.last_toast
 }
 
 unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
@@ -2073,6 +3442,17 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
     }
     let panel = &mut *ptr;
     match msg {
+        WM_APP_CLOUD => {
+            // Collect everything the worker threads finished, then react.
+            let events: Vec<CloudEvent> = match panel.cloud_rx.lock() {
+                Ok(mut queue) => queue.drain(..).collect(),
+                Err(_) => Vec::new(),
+            };
+            for event in events {
+                handle_cloud_event(panel, event);
+            }
+            0
+        }
         WM_COMMAND => {
             if (wparam >> 16) == EN_CHANGE && !panel.syncing && (lparam as Hwnd == panel.edit_a || lparam as Hwnd == panel.edit_b) {
                 match panel.kind {
@@ -2126,6 +3506,14 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                 fps_slider_to(panel, x);
                 return 0;
             }
+            if panel.c_dragging && panel.kind == Kind::Cursors {
+                cursor_slider_to(panel, x);
+                return 0;
+            }
+            if panel.t_dragging && panel.kind == Kind::Fonts {
+                text_size_slider_to(panel, x);
+                return 0;
+            }
             let hot = hit(panel, x, y);
             if hot != panel.hot {
                 panel.hot = hot;
@@ -2158,6 +3546,20 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                 fps_slider_to(panel, x);
                 return 0;
             }
+            if panel.kind == Kind::Cursors && hot == Hot::Slider {
+                panel.c_dragging = true;
+                panel.last_toast = None;
+                SetCapture(hwnd);
+                cursor_slider_to(panel, x);
+                return 0;
+            }
+            if panel.kind == Kind::Fonts && hot == Hot::Slider {
+                panel.t_dragging = true;
+                panel.last_toast = None;
+                SetCapture(hwnd);
+                text_size_slider_to(panel, x);
+                return 0;
+            }
             if hot != Hot::None {
                 panel.pressed = hot;
                 panel.down = true;
@@ -2168,6 +3570,24 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         }
         WM_LBUTTONUP => {
             let (x, y) = lparam_point(lparam);
+            if panel.t_dragging {
+                panel.t_dragging = false;
+                ReleaseCapture();
+                invalidate(hwnd);
+                // Slider released: save and apply the new text size at once.
+                if payload::app_text_size() != panel.t_size {
+                    text_size_apply(panel, false);
+                }
+                return 0;
+            }
+            if panel.c_dragging {
+                panel.c_dragging = false;
+                ReleaseCapture();
+                invalidate(hwnd);
+                // Slider released: save and apply the new cursor size at once.
+                cursor_try_size(panel, panel.c_size);
+                return 0;
+            }
             if panel.dragging {
                 panel.dragging = false;
                 ReleaseCapture();
@@ -2242,37 +3662,56 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             0
         }
         WM_DESTROY => {
-            PostQuitMessage(0);
+            // Detach the box from the window first: WM_NCDESTROY arrives next
+            // and must not see a freed Panel pointer.
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            if let Ok(mut list) = OPEN_PANELS.lock() {
+                list.retain(|&(_, h)| h != hwnd as isize);
+            }
+            // Free the panel box, its editor font and brush. Never quit the UI
+            // loop here: the main window and other panels stay alive.
+            let owner = panel.owner;
+            unsafe {
+                let boxed = Box::from_raw(ptr);
+                if !boxed.hfont.is_null() {
+                    DeleteObject(boxed.hfont);
+                }
+                if !boxed.edit_bg.is_null() {
+                    DeleteObject(boxed.edit_bg);
+                }
+                PostMessageW(owner, crate::WM_APP_PANELS_CHANGED, 0, 0);
+            }
             0
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
 
-/// ClientSettings table: edit, add, remove, import, export and reset. Every
-/// change auto-saves.
+/// ClientSettings table: edit, toggle, add, remove, import, export and reset.
+/// Every change auto-saves.
 pub fn open_settings(owner: Hwnd, scale: f32) -> Option<Toast> {
     open(owner, scale, Kind::Settings)
 }
 
-/// Cursors: one preview, the bundled variant grid, custom PNG import, export
-/// and reset. A click applies at once.
+/// Cursors: active preview, size slider, the scrollable bundled / saved /
+/// cloud grid, import, export, Remove and Reset.
 pub fn open_cursors(owner: Hwnd, scale: f32) -> Option<Toast> {
     open(owner, scale, Kind::Cursors)
 }
 
-/// Fonts: previews of every Roblox UI font, each drawn in that font. A click
-/// applies at once.
+/// Fonts: scrollable previews of every Roblox, saved and cloud font, with
+/// Add font, Remove and Reset.
 pub fn open_fonts(owner: Hwnd, scale: f32) -> Option<Toast> {
     open(owner, scale, Kind::Fonts)
 }
 
-/// FPS cap: slider, presets and typed value for Roblox's frame limit.
+/// FPS cap: slider with - / + steps, presets and typed value for Roblox's
+/// frame limit.
 pub fn open_fps(owner: Hwnd, scale: f32) -> Option<Toast> {
     open(owner, scale, Kind::Fps)
 }
 
-/// Miden profile: summary plus export, import and reset of the whole profile.
+/// Miden profile: summary plus Export (to Downloads), Import and Reset all.
 pub fn open_app(owner: Hwnd, scale: f32) -> Option<Toast> {
     open(owner, scale, Kind::App)
 }

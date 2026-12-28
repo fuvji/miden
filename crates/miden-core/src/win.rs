@@ -159,9 +159,11 @@ extern "system" {
     pub fn GetFileAttributesW(lpFileName: *const u16) -> u32;
     pub fn SetFileAttributesW(lpFileName: *const u16, dwFileAttributes: u32) -> Bool;
     pub fn DeleteFileW(lpFileName: *const u16) -> Bool;
+    pub fn MoveFileExW(lpExistingFileName: *const u16, lpNewFileName: *const u16, dwFlags: u32) -> Bool;
     pub fn CreateDirectoryW(lpPathName: *const u16, lpSecurityAttributes: *const c_void) -> Bool;
     pub fn GetCurrentProcess() -> Handle;
     pub fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: Bool, dwProcessId: u32) -> Handle;
+    pub fn QueryFullProcessImageNameW(hProcess: Handle, dwFlags: u32, lpExeName: *mut u16, lpdwSize: *mut u32) -> Bool;
     pub fn SetPriorityClass(hProcess: Handle, dwPriorityClass: u32) -> Bool;
     pub fn SetProcessInformation(hProcess: Handle, ProcessInformationClass: u32, ProcessInformation: *mut c_void, ProcessInformationSize: u32) -> Bool;
     pub fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> Handle;
@@ -204,6 +206,42 @@ extern "system" {
 extern "system" {
     pub fn ShellExecuteW(hwnd: Hwnd, lpOperation: *const u16, lpFile: *const u16, lpParameters: *const u16, lpDirectory: *const u16, nShowCmd: i32) -> isize;
     fn SHChangeNotify(wEventId: i32, uFlags: u32, lpItem1: *const c_void, lpItem2: *const c_void);
+    fn SHGetKnownFolderPath(rfid: *const Guid, dwFlags: u32, hToken: *mut c_void, ppszPath: *mut *mut u16) -> i32;
+}
+
+#[link(name = "ole32")]
+extern "system" {
+    fn CoTaskMemFree(pv: *mut c_void);
+}
+
+/// A Windows GUID in its C layout.
+#[repr(C)]
+struct Guid {
+    data1: u32,
+    data2: u16,
+    data3: u16,
+    data4: [u8; 8],
+}
+
+/// The user's Downloads folder from the Known Folder API: correct even when
+/// the folder was moved to another drive.
+pub fn downloads_folder() -> Option<std::path::PathBuf> {
+    // FOLDERID_Downloads {374DE290-123F-4565-9164-39C4925E467B}
+    const DOWNLOADS: Guid = Guid { data1: 0x374D_E290, data2: 0x123F, data3: 0x4565, data4: [0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B] };
+    let mut raw: *mut u16 = ptr::null_mut();
+    let ok = unsafe { SHGetKnownFolderPath(&DOWNLOADS, 0, ptr::null_mut(), &mut raw) } == 0 && !raw.is_null();
+    if !ok {
+        return None;
+    }
+    unsafe {
+        let mut len = 0usize;
+        while *raw.add(len) != 0 {
+            len += 1;
+        }
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(raw, len));
+        CoTaskMemFree(raw as *mut c_void);
+        if s.is_empty() { None } else { Some(std::path::PathBuf::from(s)) }
+    }
 }
 
 #[link(name = "winhttp")]
@@ -295,6 +333,13 @@ fn clear_readonly(path: &Path, is_dir: bool) {
 /// Remove the read-only flag from a file or a whole tree.
 pub fn clear_readonly_tree(path: &Path) {
     walk_tree(path, &clear_readonly);
+}
+
+/// Delete a file at the next reboot. Used for a parked copy of a replaced exe
+/// that is still locked by its running process.
+pub fn delete_on_reboot(path: &Path) -> bool {
+    let w = wide_path(path);
+    unsafe { MoveFileExW(w.as_ptr(), std::ptr::null(), 0x4 /* MOVEFILE_DELAY_UNTIL_REBOOT */) != 0 }
 }
 
 fn mark_readonly(path: &Path, is_dir: bool) {
@@ -457,6 +502,27 @@ pub fn processes_named_with_parent(name: &str) -> Vec<(u32, u32)> {
 /// Process ids whose executable name matches (case-insensitive).
 pub fn processes_named(name: &str) -> Vec<u32> {
     processes_named_with_parent(name).into_iter().map(|(pid, _)| pid).collect()
+}
+
+/// Full exe paths of every running process with this image name.
+pub fn process_exe_paths(name: &str) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for (pid, _) in processes_named_with_parent(name) {
+        let handle = unsafe { OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, 0, pid) };
+        if handle.is_null() {
+            continue;
+        }
+        let mut buf = vec![0u16; 32768];
+        let mut len = buf.len() as u32;
+        let ok = unsafe { QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) };
+        unsafe {
+            CloseHandle(handle);
+        }
+        if ok != 0 && len > 0 {
+            out.push(std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])));
+        }
+    }
+    out
 }
 
 /// Release as much of this process's working set as Windows allows. Called
@@ -830,6 +896,82 @@ pub fn download_file(host: &str, path: &str, dest: &Path) -> Result<u64, String>
     let verb = wide("GET");
     let part = dest.with_extension("part");
     unsafe { download_inner(&host_w, &path_w, &verb, &agent, &part, dest) }
+}
+
+/// GET a small file over HTTPS into memory (catalog lists, cursor previews and
+/// fonts from the cloud library). Refuses responses larger than `max_bytes`.
+/// `host_port` may carry a port (used for a local catalog mirror); `secure`
+/// picks HTTPS with port 443 by default.
+pub fn http_get(host_port: &str, path: &str, secure: bool, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let (host, port) = match host_port.rsplit_once(':') {
+        Some((h, p)) => (h, p.parse::<u16>().map_err(|_| "bad cloud address".to_string())?),
+        None => (host_port, if secure { 443 } else { 80 }),
+    };
+    let agent = wide("Miden");
+    let host_w = wide(host);
+    let path_w = wide(path);
+    let verb = wide("GET");
+    unsafe { http_get_inner(&host_w, port, &path_w, &verb, &agent, secure, max_bytes) }
+}
+
+unsafe fn http_get_inner(host_w: &[u16], port: u16, path_w: &[u16], verb: &[u16], agent: &[u16], secure: bool, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let flags: u32 = if secure { 0x0080_0000 } else { 0 };
+    const QUERY_STATUS: u32 = 19 | 0x2000_0000;
+    let mut session = WinHttpOpen(agent.as_ptr(), 4, ptr::null(), ptr::null(), 0);
+    if session.is_null() {
+        session = WinHttpOpen(agent.as_ptr(), 0, ptr::null(), ptr::null(), 0);
+    }
+    if session.is_null() {
+        return Err("WinHTTP could not start".to_string());
+    }
+    let connect = WinHttpConnect(session, host_w.as_ptr(), port, 0);
+    if connect.is_null() {
+        WinHttpCloseHandle(session);
+        return Err("could not reach the cloud server".to_string());
+    }
+    let request = WinHttpOpenRequest(connect, verb.as_ptr(), path_w.as_ptr(), ptr::null(), ptr::null(), ptr::null(), flags);
+    let mut out: Result<Vec<u8>, String> = Err("could not reach the cloud server".to_string());
+    if !request.is_null() {
+        let received = WinHttpSendRequest(request, ptr::null(), 0, ptr::null_mut(), 0, 0, 0) != 0
+            && WinHttpReceiveResponse(request, ptr::null_mut()) != 0;
+        if received {
+            let mut status: u32 = 0;
+            let mut size: u32 = 4;
+            let queried = WinHttpQueryHeaders(request, QUERY_STATUS, ptr::null(), &mut status as *mut u32 as *mut c_void, &mut size, ptr::null_mut()) != 0;
+            if queried && (200..300).contains(&status) {
+                let mut data = Vec::new();
+                let mut buf = [0u8; 32768];
+                let mut failed = false;
+                loop {
+                    let mut read: u32 = 0;
+                    if WinHttpReadData(request, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut read) == 0 {
+                        failed = true;
+                        break;
+                    }
+                    if read == 0 {
+                        break;
+                    }
+                    if data.len() + read as usize > max_bytes {
+                        failed = true;
+                        out = Err("the cloud server sent more data than expected".to_string());
+                        break;
+                    }
+                    data.extend_from_slice(&buf[..read as usize]);
+                }
+                if !failed && !data.is_empty() {
+                    out = Ok(data);
+                } else if !failed {
+                    out = Err("the cloud server sent an empty reply".to_string());
+                }
+            } else {
+                out = Err(format!("the cloud server answered with HTTP {status}"));
+            }
+        }
+        WinHttpCloseHandle(request);
+    }
+    WinHttpCloseHandle(connect);
+    WinHttpCloseHandle(session);
+    out
 }
 
 /// Tell Explorer that icons changed, so shortcuts and the Programs list show

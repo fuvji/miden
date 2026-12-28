@@ -1,7 +1,7 @@
 //! Roblox FPS cap through Roblox's own settings file:
 //! `%LOCALAPPDATA%\Roblox\GlobalBasicSettings_13.xml`. The in-game Maximum
 //! Frame Rate setting saves `<int name="FramerateCap">N</int>` there, and the
-//! client takes any value in that field (9999 = uncapped). Roblox's FastFlag
+//! client takes any value in that field (Miden caps at 1004 = uncapped). Roblox's FastFlag
 //! allowlist no longer carries an FPS flag, so this file is the working knob.
 //! The original value is saved once in `Software\Miden\State` so Uninstall can
 //! put it back.
@@ -120,7 +120,7 @@ mod imp {
     }
 
     /// Write Roblox's settings file, clearing a read-only flag if one is set.
-    fn write_xml(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    pub fn write_settings_xml(path: &std::path::Path, text: &str) -> std::io::Result<()> {
         match fs::write(path, text) {
             Ok(()) => Ok(()),
             Err(_) => {
@@ -152,7 +152,7 @@ mod imp {
         }
         let Some(updated) = xml_with_framerate(&xml, desired) else { return Outcome::Failed };
         save_original(&xml);
-        match write_xml(&path, &updated) {
+        match write_settings_xml(&path, &updated) {
             Ok(()) => Outcome::Applied,
             Err(_) => Outcome::Failed,
         }
@@ -185,7 +185,7 @@ mod imp {
         if updated == xml {
             return false;
         }
-        if write_xml(&path, &updated).is_ok() {
+        if write_settings_xml(&path, &updated).is_ok() {
             report.step("Restored Roblox's original FPS cap");
             return true;
         }
@@ -194,7 +194,7 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{apply, current_file_cap, matches, restore, settings_path};
+pub use imp::{apply, current_file_cap, matches, restore, settings_path, write_settings_xml};
 
 #[cfg(not(windows))]
 pub fn settings_path() -> Option<std::path::PathBuf> {

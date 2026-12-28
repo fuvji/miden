@@ -43,9 +43,48 @@ pub fn update_in_progress() -> bool {
     }
 }
 
+/// True while Roblox Player itself is open. Stripping, rewriting or locking
+/// the files of a running game can break the session, so Miden waits.
+pub fn roblox_running() -> bool {
+    #[cfg(windows)]
+    {
+        !crate::win::processes_named("RobloxPlayerBeta.exe").is_empty()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// True when a running Roblox Player process belongs to this install folder.
+pub fn roblox_running_from(install: &Install) -> bool {
+    #[cfg(windows)]
+    {
+        running_inside(&running_roblox_paths(), &install.root)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = install;
+        false
+    }
+}
+
+/// Full paths (lowercase) of every running Roblox Player exe.
+#[cfg(windows)]
+fn running_roblox_paths() -> Vec<String> {
+    crate::win::process_exe_paths("RobloxPlayerBeta.exe").iter().map(|p| p.to_string_lossy().to_lowercase()).collect()
+}
+
+/// True when one of the running exe paths sits inside `root`.
+fn running_inside(running: &[String], root: &Path) -> bool {
+    let root = root.to_string_lossy().to_lowercase();
+    let prefix = if root.ends_with('\\') { root } else { format!("{root}\\") };
+    running.iter().any(|p| p.starts_with(&prefix))
+}
+
 /// Optimize every detected Roblox install (all version folders on every root),
 /// newest first. Returns the newest install, the combined report and its
-/// verified state.
+/// verified state. A build that Roblox is running from is left alone.
 pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status), String> {
     if update_in_progress() {
         return Err("Roblox is updating. Miden will check again when the update finishes.".to_string());
@@ -56,8 +95,17 @@ pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status
     };
     let opts = OptimizeOptions::new(backup);
     let mut combined = Report::default();
+    #[cfg(windows)]
+    let running = running_roblox_paths();
+    #[cfg(not(windows))]
+    let running: Vec<String> = Vec::new();
+    let mut skipped_running = false;
     for install in &installs {
         if !install.root.is_dir() {
+            continue;
+        }
+        if running_inside(&running, &install.root) {
+            skipped_running = true;
             continue;
         }
         let sub = harden::optimize(install, &opts);
@@ -69,6 +117,17 @@ pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status
         combined.changed |= sub.changed;
     }
     let status = harden::verify(&newest);
+    if combined.steps.is_empty() && combined.notes.is_empty() && skipped_running {
+        // Nothing was done because Roblox runs from the only build. An already
+        // optimized build is fine as it is; otherwise tell the user to wait.
+        if !status.optimized {
+            return Err("Roblox is running.".to_string());
+        }
+        return Ok((newest, combined, status));
+    }
+    if skipped_running {
+        combined.note("Roblox is running; skipped its build");
+    }
     Ok((newest, combined, status))
 }
 
@@ -91,10 +150,15 @@ pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Ins
             let status = harden::verify(&install);
             let others_ok = all.iter().skip(1).all(|i| !i.root.is_dir() || harden::verify(i).optimized);
             if status.optimized && others_ok {
-                // Fast path: keep the Windows tweaks and the FPS cap fresh and
-                // skip the optimize scan entirely.
+                // Fast path: keep the Windows tweaks, the FPS cap and the text
+                // size fresh and skip the optimize scan entirely.
                 crate::tweaks::apply(&mut Report::default());
                 let _ = crate::fps::apply();
+                let _ = crate::textsize::apply();
+                (install, Report::default(), status)
+            } else if roblox_running_from(&install) {
+                // A second launch (for example a browser link while the game is
+                // open): never touch the live install, just hand over the link.
                 (install, Report::default(), status)
             } else {
                 optimize_latest(backup)?
@@ -208,7 +272,7 @@ pub fn keep_locked(backup: Option<&Path>) -> bool {
         let status = harden::verify(install);
         status.optimized && status.locked >= status.lock_total
     });
-    if all_ok && crate::tweaks::matches_all() && crate::fps::matches() {
+    if all_ok && crate::tweaks::matches_all() && crate::fps::matches() && crate::textsize::matches() {
         return false;
     }
     optimize_latest(backup).is_ok()

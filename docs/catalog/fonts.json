@@ -1,0 +1,33 @@
+{
+  "fonts": [
+    {"name": "Bebas Neue", "file": "fonts/bebas-neue/BebasNeue-Regular.ttf"},
+    {"name": "Anton", "file": "fonts/anton/Anton-Regular.ttf"},
+    {"name": "Poppins", "file": "fonts/poppins/Poppins-Regular.ttf"},
+    {"name": "Orbitron", "file": "fonts/orbitron/Orbitron-Variable.ttf"},
+    {"name": "Creepster", "file": "fonts/creepster/Creepster-Regular.ttf"},
+    {"name": "Bangers", "file": "fonts/bangers/Bangers-Regular.ttf"},
+    {"name": "Righteous", "file": "fonts/righteous/Righteous-Regular.ttf"},
+    {"name": "Audiowide", "file": "fonts/audiowide/Audiowide-Regular.ttf"},
+    {"name": "Russo One", "file": "fonts/russo-one/RussoOne-Regular.ttf"},
+    {"name": "Fredoka", "file": "fonts/fredoka/Fredoka-Variable.ttf"},
+    {"name": "Rubik", "file": "fonts/rubik/Rubik-Variable.ttf"},
+    {"name": "Titan One", "file": "fonts/titan-one/TitanOne-Regular.ttf"},
+    {"name": "Black Ops One", "file": "fonts/black-ops-one/BlackOpsOne-Regular.ttf"},
+    {"name": "Silkscreen", "file": "fonts/silkscreen/Silkscreen-Regular.ttf"},
+    {"name": "VT323", "file": "fonts/vt323/VT323-Regular.ttf"},
+    {"name": "Share Tech Mono", "file": "fonts/share-tech-mono/ShareTechMono-Regular.ttf"},
+    {"name": "Cinzel", "file": "fonts/cinzel/Cinzel-Variable.ttf"},
+    {"name": "Comfortaa", "file": "fonts/comfortaa/Comfortaa-Variable.ttf"},
+    {"name": "Dancing Script", "file": "fonts/dancing-script/DancingScript-Variable.ttf"},
+    {"name": "Bungee", "file": "fonts/bungee/Bungee-Regular.ttf"},
+    {"name": "Staatliches", "file": "fonts/staatliches/Staatliches-Regular.ttf"},
+    {"name": "Abril Fatface", "file": "fonts/abril-fatface/AbrilFatface-Regular.ttf"},
+    {"name": "Pixelify Sans", "file": "fonts/pixelify-sans/PixelifySans-Variable.ttf"},
+    {"name": "Sora", "file": "fonts/sora/Sora-Variable.ttf"},
+    {"name": "Outfit", "file": "fonts/outfit/Outfit-Variable.ttf"},
+    {"name": "Luckiest Guy", "file": "fonts/luckiest-guy/LuckiestGuy-Regular.ttf"},
+    {"name": "Permanent Marker", "file": "fonts/permanent-marker/PermanentMarker-Regular.ttf"},
+    {"name": "Special Elite", "file": "fonts/special-elite/SpecialElite-Regular.ttf"},
+    {"name": "Chewy", "file": "fonts/chewy/Chewy-Regular.ttf"}
+  ]
+}

@@ -50,7 +50,7 @@ Usage:
   miden status          Show the newest install and its state
   miden restore         Unlock the folders so Roblox can update again
   miden versions        List every detected Roblox install
-  miden fps [value]     Show or set the Roblox FPS cap (10-9999, 9999 = uncapped)
+  miden fps [value]     Show or set the Roblox FPS cap (1-1004, 1004 = uncapped)
   miden font [name]     List the Roblox UI fonts, or set one (default: Minimal)
   miden cursors [id]    List the cursor variants, or set one by name or index
   miden export <file>   Write the whole Miden profile to one settings file
@@ -163,7 +163,7 @@ fn cmd_fps(rest: &[String]) -> ExitCode {
     match rest.first() {
         Some(text) => {
             let Ok(v) = text.parse::<u16>() else {
-                eprintln!("miden: the FPS cap must be a number from 10 to 9999.");
+                eprintln!("miden: the FPS cap must be a number from 1 to 1004.");
                 return ExitCode::from(1);
             };
             if let Err(e) = payload::set_app_fps(v) {
@@ -193,23 +193,30 @@ fn cmd_font(rest: &[String]) -> ExitCode {
     use miden_core::payload;
     let Some(name) = rest.first() else {
         let current = payload::app_font();
-        for f in payload::FONTS {
-            let tag = if f.name == current { "  (current)" } else { "" };
-            println!("{}{tag}", f.name);
+        for name in payload::font_names() {
+            let tag = if name == current {
+                "  (current)"
+            } else if payload::font_choice(&name).is_none() {
+                "  (custom)"
+            } else {
+                ""
+            };
+            println!("{name}{tag}");
         }
         return ExitCode::SUCCESS;
     };
-    let Some(choice) = payload::font_choice(name) else {
+    let Some(source) = payload::font_source(name) else {
         eprintln!("miden: unknown font. Run 'miden font' to list the fonts.");
         return ExitCode::from(1);
     };
-    if let Err(e) = payload::set_app_font(choice.name) {
+    let font_name = source.name().to_string();
+    if let Err(e) = payload::set_app_font(&font_name) {
         eprintln!("miden: {e}");
         return ExitCode::from(1);
     }
     match ops::apply_payload(backup_folder().as_deref()) {
         Ok(_) => {
-            println!("Roblox UI font set to {}", choice.name);
+            println!("Roblox UI font set to {font_name}");
             if ops::status_latest().is_none() {
                 println!("Roblox Player was not found; the font applies to the next optimize or launch.");
             }
@@ -231,37 +238,59 @@ fn cmd_cursors(rest: &[String]) -> ExitCode {
             let tag = if i == current { "  (current)" } else { "" };
             println!("{i:>2}  {name}{tag}");
         }
+        let source = payload::cursor_source();
+        for entry in payload::cursor_library() {
+            let tag = if matches!(&source, payload::CursorSource::Library(s) if *s == entry.slug) { "  (current)" } else { "" };
+            println!(" l   l:{:<28} {}{tag}", entry.slug, entry.name);
+        }
         return ExitCode::SUCCESS;
     };
-    let index = match text.parse::<usize>() {
-        Ok(i) => Some(i),
-        Err(_) => list.iter().position(|(name, _)| name.eq_ignore_ascii_case(text.trim())),
-    };
-    let Some(index) = index.filter(|&i| i < list.len()) else {
-        eprintln!("miden: unknown cursor. Run 'miden cursors' to list the cursors.");
-        return ExitCode::from(1);
-    };
-    if let Err(e) = payload::select_cursor_variant(index) {
-        eprintln!("miden: {e}");
-        return ExitCode::from(1);
-    }
-    match ops::apply_payload(backup_folder().as_deref()) {
-        Ok(_) => {
-            println!("Roblox cursor set to {}", list[index].0);
-            ExitCode::SUCCESS
+    let trimmed = text.trim();
+    // "l:<slug>" picks a saved library cursor (imported or cloud).
+    let picked: Result<&str, &'static str> = if let Some(slug) = trimmed.strip_prefix("l:") {
+        payload::select_cursor_library(slug).map(|_| "a saved cursor")
+    } else {
+        let index = match trimmed.parse::<usize>() {
+            Ok(i) => Some(i),
+            Err(_) => list.iter().position(|(name, _)| name.eq_ignore_ascii_case(trimmed)),
+        };
+        match index.filter(|&i| i < list.len()) {
+            Some(i) => payload::select_cursor_variant(i).map(|_| list[i].0),
+            None => Err("unknown cursor."),
         }
+    };
+    match picked {
         Err(e) => {
-            eprintln!("miden: cursor saved, not applied: {e}");
+            eprintln!("miden: {e} Run 'miden cursors' to list the cursors.");
             ExitCode::from(1)
         }
+        Ok(name) => match ops::apply_payload(backup_folder().as_deref()) {
+            Ok(_) => {
+                println!("Roblox cursor set to {name}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("miden: cursor saved, not applied: {e}");
+                ExitCode::from(1)
+            }
+        },
     }
 }
 
 fn cmd_export(rest: &[String]) -> ExitCode {
     use miden_core::payload;
     let Some(path) = rest.first() else {
-        eprintln!("miden: usage: miden export <file>");
-        return ExitCode::from(2);
+        // No path: write straight into the Downloads folder.
+        return match payload::export_to_downloads() {
+            Ok(path) => {
+                println!("Exported Miden settings to {}", path.display());
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("miden: not exported: {e}");
+                ExitCode::from(1)
+            }
+        };
     };
     match std::fs::write(path, payload::export_bundle()) {
         Ok(()) => {

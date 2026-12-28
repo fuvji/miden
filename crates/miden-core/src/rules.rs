@@ -77,30 +77,17 @@ pub const STUDIO_TEXTURE_FILES: &[&str] = &[
     "triangle.png",
 ];
 
-/// `content/models` folders used only by the Studio asset importer.
-pub const STUDIO_MODEL_DIRS: &[&str] = &["AssetImporter"];
+/// `content/textures` folders the player does not need on a gaming PC: the
+/// developer console art, VR status icons and the self-view camera icons.
+pub const TEXTURE_JUNK_DIRS: &[&str] = &["DevConsole", "VRStatus", "SelfView"];
 
 /// `content/avatar` editor-only files.
 pub const AVATAR_EDITOR_FILES: &[&str] = &["morpherEditorR15.rbxmx", "morpherEditorR6.rbxmx"];
 
-/// `content/avatar` Studio-only validation templates.
-pub const AVATAR_EDITOR_DIRS: &[&str] = &["ugcValidation"];
-
-/// Default sky, cloud and sun/moon lighting textures. `bn.dds` (the plain sky
-/// box backdrop) stays so places with the default sky still render.
-pub const SKY_BLOAT: &[&str] = &[
-    "clouds.dds",
-    "clouds-bc4.dds",
-    "cloudDetail.dds",
-    "cloudDetail3D.dds",
-    "cloudDetail3D-bc4.dds",
-    "cloudAdvection.dds",
-    "cloudsfb.dds",
-    "moon.jpg",
-    "sun.jpg",
-    "noise.dds",
-    "noisefb.dds",
-];
+/// `content/avatar` folders removed on request: Studio validation templates,
+/// the legacy avatar unification/abilities data, alternate head meshes and the
+/// avatar scripts. Animations, meshes and the character models stay.
+pub const AVATAR_EDITOR_DIRS: &[&str] = &["ugcValidation", "unification", "abilities", "heads", "scripts"];
 
 /// Root folders that only hold an installer for a runtime Windows already has.
 pub const ROOT_JUNK_DIRS: &[&str] = &["WebView2RuntimeInstaller"];
@@ -152,9 +139,60 @@ pub const EXTRA_PLACES_DIR: &str = "places";
 /// Test places shipped with every client.
 pub const JUNK_PLACE_MARKERS: &[&str] = &["Test.rbxl", "UnitTest"];
 
-/// `content` folders that only hold dead weight: thumbnail scene places and a
-/// reflection logger config.
-pub const CONTENT_JUNK_DIRS: &[&str] = &["models/Thumbnails", "configs/ReflectionLoggerConfig"];
+/// `content` folders removed on request: sky and cloud textures, default
+/// sounds, preview models, locale date tables, the Lua profiler and the
+/// gamepad mapping database (plus the old reflection logger config).
+pub const CONTENT_JUNK_DIRS: &[&str] = &[
+    "sky",
+    "sounds",
+    "models",
+    "configs/ReflectionLoggerConfig",
+    "configs/DateTimeLocaleConfigs",
+    "configs/PerformanceConfigs",
+    "configs/GameControllerConfigs",
+];
+
+/// `content/fonts` files that stay: the four Builder Sans UI slots (written
+/// by the font logic) and the Builder Sans family map the engine reads them
+/// through. Every other shipped font is erased; Miden's Fonts menu keeps the
+/// built-in faces it offers in its own `roblox-fonts` folder.
+pub const FONT_SLOTS: [&str; 4] = ["BuilderSans-Regular.otf", "BuilderSans-Medium.otf", "BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf"];
+pub const FONT_FAMILY_KEEP: &str = "families/BuilderSans.json";
+
+/// Every Roblox logo, Robux and Tix icon texture in `content/textures`
+/// (menus, loading screens, top bar, currency icons) replaced with the
+/// transparent Miden mark.
+pub const LOGO_TEXTURES: &[&str] = &[
+    "icon_ROBUX.png",
+    "icon_ROBUX@2x.png",
+    "loading/robloxlogo.png",
+    "loading/robloxTilt.png",
+    "loading/robloxTiltRed.png",
+    "ui/TopBar/coloredlogo.png",
+    "ui/TopBar/coloredlogo@2x.png",
+    "ui/TopBar/coloredlogo@3x.png",
+    "ui/ScreenshotHud/RobloxLogo.png",
+    "ui/ScreenshotHud/RobloxLogo@2x.png",
+    "ui/ScreenshotHud/RobloxLogo@3x.png",
+    "ui/RobloxNameIcon.png",
+    "ui/RobuxIcon.png",
+    "ui/TixIcon.png",
+    "ui/clb_robux_20.png",
+    "ui/clb_robux_20@2x.png",
+    "ui/clb_robux_20@3x.png",
+    "ui/common/robux.png",
+    "ui/common/robux@2x.png",
+    "ui/common/robux@3x.png",
+    "ui/common/robux_color.png",
+    "ui/common/robux_color@2x.png",
+    "ui/common/robux_color@3x.png",
+    "ui/common/robux_small.png",
+    "ui/common/robux_small@2x.png",
+    "ui/common/robux_small@3x.png",
+    "ui/InspectMenu/ico_robux.png",
+    "ui/InspectMenu/ico_robux@2x.png",
+    "ui/InspectMenu/ico_robux@3x.png",
+];
 
 /// Shader packs Roblox ships, grouped by renderer.
 pub const METAL_PACKS: &[&str] = &["shaders_metal_osx.pack", "shaders_metal.pack"];

@@ -291,7 +291,7 @@ fn sync_tracked(tracked: &mut Vec<Tracked>, pids: &[u32], active: bool) {
 /// `backup` is the cursor backup folder; `full_cleanup` runs the full
 /// optimize pass after the cleanup (needs administrator rights; pass
 /// `win::is_elevated()` when the caller may run unelevated). With `overlay`
-/// the metric overlay shows over the Roblox window for the whole session.
+/// the Performance stats overlay shows over the Roblox window for the whole session.
 pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> SessionReport {
     FOREGROUND_CHANGED.store(false, Ordering::Relaxed);
     let hook = unsafe {

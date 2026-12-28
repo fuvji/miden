@@ -8,10 +8,13 @@
 #   assets/logo.png            transparent 256 px light mark for dark surfaces
 #   assets/logo-dark.png       transparent 256 px ink mark for light surfaces (README)
 #   assets/miden.ico           multi-size app icon embedded into every exe
-#   docs/favicon.png           browser favicon
-#   docs/apple-touch-icon.png  touch icon
+#   docs/favicon.png           browser favicon (dark rounded tile, light mark)
+#   docs/favicon.ico           16/32/48 favicon for bookmarks and tabs
+#   docs/apple-touch-icon.png  touch icon (dark rounded tile, light mark)
 #   docs/og.png                1200x630 social preview card
-# Every icon is the bare mark on a transparent background: no tiles, no boxes.
+# The app icon and logo.png stay the bare mark on a transparent background.
+# The browser favicons sit on a dark rounded tile, so the white mark shows on
+# light and dark toolbars alike.
 # Run from the repository root:  powershell -ExecutionPolicy Bypass -File tools/make-icon.ps1
 
 Add-Type -AssemblyName System.Drawing
@@ -76,6 +79,58 @@ function Save-Png($bmp, [string]$path) {
   $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
 }
 
+# Browser favicon: dark rounded tile with the light mark centered. Without the
+# tile the white mark is invisible on a light browser toolbar.
+function New-TileBitmap([int]$size) {
+  $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+  $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+  $g.Clear([System.Drawing.Color]::Transparent)
+  $r = [single]($size * 0.22)
+  $w = [single]$size
+  $tile = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $tile.AddArc(0, 0, 2 * $r, 2 * $r, 180, 90)
+  $tile.AddArc(($w - 2 * $r), 0, 2 * $r, 2 * $r, 270, 90)
+  $tile.AddArc(($w - 2 * $r), ($w - 2 * $r), 2 * $r, 2 * $r, 0, 90)
+  $tile.AddArc(0, ($w - 2 * $r), 2 * $r, 2 * $r, 90, 90)
+  $tile.CloseFigure()
+  $bg = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 11, 11, 11))
+  $g.FillPath($bg, $tile)
+  $bg.Dispose(); $tile.Dispose()
+  $d = if ($size -le 24) { [MidenMark]::Bold } else { [MidenMark]::Normal }
+  $u = [single](($size * 0.76) / 64.0)
+  $off = [single](($size - $size * 0.76) / 2.0)
+  [MidenMark]::Draw($g, $d, $u, $off, $off, [System.Drawing.Color]::FromArgb(255, 243, 243, 243))
+  $g.Dispose()
+  return $bmp
+}
+
+function Write-Ico([string]$path, [int[]]$icoSizes) {
+  $payloads = @()
+  foreach ($s in $icoSizes) {
+    $bmp = New-TileBitmap $s
+    $ms = New-Object System.IO.MemoryStream
+    $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+    $payloads += ,($ms.ToArray())
+    $ms.Dispose(); $bmp.Dispose()
+  }
+  $fs = [System.IO.File]::Create($path)
+  $bw = New-Object System.IO.BinaryWriter($fs)
+  $bw.Write([uint16]0); $bw.Write([uint16]1); $bw.Write([uint16]$icoSizes.Count)
+  $offset = 6 + 16 * $icoSizes.Count
+  for ($i = 0; $i -lt $icoSizes.Count; $i++) {
+    $s = $icoSizes[$i]
+    $b = [byte]$(if ($s -ge 256) { 0 } else { $s })
+    $bw.Write($b); $bw.Write($b); $bw.Write([byte]0); $bw.Write([byte]0)
+    $bw.Write([uint16]1); $bw.Write([uint16]32)
+    $bw.Write([uint32]$payloads[$i].Length); $bw.Write([uint32]$offset)
+    $offset += $payloads[$i].Length
+  }
+  foreach ($p in $payloads) { $bw.Write($p) }
+  $bw.Close(); $fs.Close()
+}
+
 # Transparent logo for the GUI and dark pages, plus an ink one for light pages.
 $logo = New-MarkBitmap 256
 Save-Png $logo (Join-Path $root "assets\logo.png")
@@ -84,9 +139,10 @@ $dark = New-MarkBitmap 256 $true
 Save-Png $dark (Join-Path $root "assets\logo-dark.png")
 $dark.Dispose()
 
-# Icons: the bare mark, transparent background.
-Save-Png (New-MarkBitmap 64) (Join-Path $root "docs\favicon.png")
-Save-Png (New-MarkBitmap 180) (Join-Path $root "docs\apple-touch-icon.png")
+# Browser icons: dark tile with the light mark, plus a multi-size favicon.ico.
+Save-Png (New-TileBitmap 64) (Join-Path $root "docs\favicon.png")
+Save-Png (New-TileBitmap 180) (Join-Path $root "docs\apple-touch-icon.png")
+Write-Ico (Join-Path $root "docs\favicon.ico") @(16, 32, 48)
 
 # The app draws its mark as vectors from the same geometry in ui.rs. Keep the
 # icon set lean: every extra entry is embedded into every Miden exe.
@@ -137,7 +193,7 @@ $mutedBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromA
 $faintBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 110, 110, 110))
 $cg.DrawString("Miden", $lightFont, $ink, (New-Object System.Drawing.RectangleF(316, 214, 800, 100)), $fmt)
 $cg.DrawString("Optimized Roblox client. Zero bloat.", $midFont, $mutedBrush, (New-Object System.Drawing.RectangleF(320, 314, 840, 46)), $fmt)
-$cg.DrawString("fuvji.github.io/miden  /  by @fuvji", $smallFont, $faintBrush, (New-Object System.Drawing.RectangleF(322, 378, 760, 34)), $fmt)
+$cg.DrawString("fuvji.github.io/miden  /  by @epufk", $smallFont, $faintBrush, (New-Object System.Drawing.RectangleF(322, 378, 760, 34)), $fmt)
 $cg.Dispose()
 Save-Png $card (Join-Path $root "docs\og.png")
 $card.Dispose()

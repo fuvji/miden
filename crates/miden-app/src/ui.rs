@@ -4,7 +4,7 @@
 #![allow(non_snake_case, clippy::too_many_arguments)]
 
 use crate::gdiplus::{Gdiplus, RectF, PIXEL_FORMAT_32BPP_PARGB};
-use crate::{console, panels, Action, Info, Outcome, Toast, Tone, WM_APP_DONE};
+use crate::{console, panels, Action, Info, Outcome, Toast, Tone, WM_APP_DONE, WM_APP_PANELS_CHANGED};
 use miden_core::model::human_bytes;
 use miden_core::{install, ops, payload, win};
 use std::ffi::c_void;
@@ -39,6 +39,8 @@ const WM_TIMER: u32 = 0x0113;
 /// Timer that clears the temporary status line.
 const TOAST_TIMER: usize = 1;
 const TOAST_MS: u32 = 6000;
+const STATE_TIMER: usize = 2;
+const STATE_MS: u32 = 1000;
 
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_SYSMENU: u32 = 0x0008_0000;
@@ -205,6 +207,16 @@ extern "system" {
     fn GlobalFree(hMem: *mut c_void) -> *mut c_void;
 }
 
+/// Pixel size from a PNG header, or (0, 0) when the bytes are not a PNG.
+fn png_size(bytes: &[u8]) -> (f32, f32) {
+    if bytes.len() >= 24 && bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        return (w as f32, h as f32);
+    }
+    (0.0, 0.0)
+}
+
 pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -277,7 +289,7 @@ fn init_gdiplus() -> bool {
             ReleaseDC(ptr::null_mut(), screen);
         }
         if !measure_g.is_null() {
-            (gp.set_text_hint)(measure_g, 3);
+            (gp.set_text_hint)(measure_g, 5); // ClearTypeGridFit: same hint as drawing
         }
     }
     let fonts = Fonts {
@@ -457,6 +469,7 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// `size_px` is already in physical pixels (callers multiply by `scale`).
     pub(crate) fn font(&self, weight: Weight, size_px: f32) -> *mut c_void {
         let family = match weight {
             Weight::Light => self.fonts.light,
@@ -464,8 +477,10 @@ impl<'a> Painter<'a> {
             Weight::Regular => self.fonts.regular,
         };
         let mut font: *mut c_void = ptr::null_mut();
+        // Whole physical pixels only: fractional sizes blur glyph stems.
+        let px = size_px.round().max(1.0);
         unsafe {
-            (self.gp.create_font)(family, size_px, 0, 2 /* UnitPixel */, &mut font);
+            (self.gp.create_font)(family, px, 0, 2 /* UnitPixel */, &mut font);
         }
         font
     }
@@ -508,8 +523,9 @@ impl<'a> Painter<'a> {
         }
         let units: Vec<u16> = text.encode_utf16().collect();
         let mut font: *mut c_void = ptr::null_mut();
+        let px = (size * self.scale).round().max(1.0);
         unsafe {
-            (self.gp.create_font)(family, size * self.scale, 0, 2 /* UnitPixel */, &mut font);
+            (self.gp.create_font)(family, px, 0, 2 /* UnitPixel */, &mut font);
             if font.is_null() {
                 return;
             }
@@ -554,7 +570,11 @@ impl<'a> Painter<'a> {
             let mut bitmap: *mut c_void = ptr::null_mut();
             let ok = (self.gp.create_bitmap_from_stream)(stream, &mut bitmap) == 0 && !bitmap.is_null();
             if ok {
-                (self.gp.set_interpolation)(self.g, 7); // HighQualityBicubic
+                // Small pixel-art cursors blown up 2x or more stay crisp with
+                // nearest neighbour; shrinking uses HighQualityBicubic.
+                let (iw, ih) = png_size(bytes);
+                let upscaled = iw > 0.0 && w >= iw * 2.0 && h >= ih * 2.0;
+                (self.gp.set_interpolation)(self.g, if upscaled { 5 } else { 7 });
                 (self.gp.draw_image_rect)(self.g, bitmap, x.round() as i32, y.round() as i32, w.round() as i32, h.round() as i32);
                 (self.gp.dispose_image)(bitmap);
             }
@@ -573,6 +593,11 @@ pub(crate) struct PrivateFont {
     pub(crate) family: *mut c_void,
     _bytes: Vec<u8>,
 }
+
+// SAFETY: GDI+ family/collection objects are immutable after creation; they
+// are only read from the UI thread and kept alive for the whole session.
+unsafe impl Send for PrivateFont {}
+unsafe impl Sync for PrivateFont {}
 
 impl PrivateFont {
     pub(crate) fn load(bytes: Vec<u8>) -> Option<PrivateFont> {
@@ -837,15 +862,18 @@ fn finish_cursor(app: &mut App, result: Result<&'static str, String>) {
 
 /// Shift+click on the cursor icon: drop the saved PNG and go back to the
 /// bundled cursors without opening the panel.
+/// Shift+click on the cursors icon: go back to Miden Aura and push it into
+/// Roblox, rolling the saved state back when Roblox does not take it.
 fn restore_cursors(app: &mut App) {
     let result = (|| -> Result<&'static str, String> {
-        let previous = payload::saved_cursor();
-        payload::restore_cursor(None).map_err(|e| format!("Cursors not changed: {e}"))?;
+        let snap = payload::cursor_snapshot();
+        let changed = payload::cursor_source() != payload::CursorSource::Aura || snap.active.is_some();
+        payload::select_cursor_aura().map_err(|e| format!("Cursors not changed: {e}"))?;
         match ops::apply_payload(ops::exe_backup_dir().as_deref()) {
-            Ok(_) if previous.is_some() => Ok("Bundled cursors restored and locked in."),
-            Ok(_) => Ok("Bundled cursors already active."),
+            Ok(_) if changed => Ok("Miden Aura restored and locked in."),
+            Ok(_) => Ok("Miden Aura is already active."),
             Err(e) => {
-                let _ = payload::restore_cursor(previous.as_deref());
+                let _ = payload::restore_cursor_snapshot(&snap);
                 Err(format!("Cursors not changed: {e}"))
             }
         }
@@ -857,6 +885,8 @@ fn start_action(app: &mut App, action: Action) {
     if app.busy.is_some() {
         return;
     }
+    // Open tool panels would hide a running action; close them first.
+    panels::close_all();
     app.busy = Some(match action {
         Action::Launch => "Launching…",
         Action::Optimize => "Optimizing…",
@@ -925,6 +955,9 @@ fn on_click(app: &mut App, hot: Hot) {
             }
             // Roblox may have been installed or updated after the window opened.
             app.info = Info::gather();
+            if app.info.running {
+                return;
+            }
             // The worker skips the optimize pass on a verified install, installs
             // Roblox when it is missing (auto-reinstall), then starts the game.
             start_action(app, Action::Launch);
@@ -944,18 +977,25 @@ fn on_click(app: &mut App, hot: Hot) {
             if app.busy.is_some() {
                 return;
             }
-            let toast = match hot {
-                Hot::Settings => panels::open_settings(app.hwnd, app.scale),
-                Hot::Fonts => panels::open_fonts(app.hwnd, app.scale),
-                Hot::Fps => panels::open_fps(app.hwnd, app.scale),
-                _ => panels::open_app(app.hwnd, app.scale),
-            };
+            // Panels are modeless: the main window stays usable and several
+            // panels can be open at once. Clicking the same tool focuses it.
+            match hot {
+                Hot::Settings => {
+                    panels::open_settings(app.hwnd, app.scale);
+                }
+                Hot::Fonts => {
+                    panels::open_fonts(app.hwnd, app.scale);
+                }
+                Hot::Fps => {
+                    panels::open_fps(app.hwnd, app.scale);
+                }
+                _ => {
+                    panels::open_app(app.hwnd, app.scale);
+                }
+            }
             app.info = Info::gather();
             app.hot = Hot::None;
-            match toast {
-                Some(toast) => show_toast(app, toast),
-                None => invalidate(app.hwnd),
-            }
+            invalidate(app.hwnd);
         }
         Hot::Cursors => {
             if app.busy.is_some() {
@@ -965,13 +1005,10 @@ fn on_click(app: &mut App, hot: Hot) {
             if (unsafe { GetAsyncKeyState(0x10) } as u16 & 0x8000) != 0 {
                 restore_cursors(app);
             } else {
-                let toast = panels::open_cursors(app.hwnd, app.scale);
+                panels::open_cursors(app.hwnd, app.scale);
                 app.info = Info::gather();
                 app.hot = Hot::None;
-                match toast {
-                    Some(toast) => show_toast(app, toast),
-                    None => invalidate(app.hwnd),
-                }
+                invalidate(app.hwnd);
             }
         }
         Hot::Website => {
@@ -1022,13 +1059,17 @@ pub(crate) fn wrap_two(text: &str, max_chars: usize) -> Vec<String> {
     }
     let mut first = String::new();
     let mut rest = String::new();
+    let mut overflow = false;
     for (i, word) in text.split(' ').enumerate() {
         if i == 0 {
             first.push_str(word);
-        } else if first.chars().count() + 1 + word.chars().count() <= max_chars {
+        } else if !overflow && first.chars().count() + 1 + word.chars().count() <= max_chars {
             first.push(' ');
             first.push_str(word);
         } else {
+            // Once a word no longer fits, every later word stays on line two:
+            // a short word after a long one must not jump back to line one.
+            overflow = true;
             if !rest.is_empty() {
                 rest.push(' ');
             }
@@ -1185,11 +1226,14 @@ fn draw_contents(p: &Painter, app: &App) {
         p.text(&values[i], Weight::SemiLight, 11.5, C_VALUE, col_x[i], c.y + 43.5 * s, col_w[i], 17.0 * s, Align::Left);
     }
 
-    // Launch button.
+    // Launch button. While Roblox runs it shows the state and ignores clicks.
     let b = app.layout.launch;
-    let idle_label = if info.found { "Launch Roblox" } else { "Install Roblox" };
+    let running = info.found && info.running;
+    let idle_label = if !info.found { "Install Roblox" } else if running { "Roblox is running" } else { "Launch Roblox" };
     let (fill, line, label_color, label): (u32, u32, u32, &str) = if busy {
         (0xFF161616, 0xFF262626, 0xFF9A9A9A, app.busy.unwrap_or("Working…"))
+    } else if running {
+        (C_BTN, 0, 0xFF0A0A0A, idle_label)
     } else if app.mouse_down && app.pressed == Hot::Launch {
         (C_BTN_DOWN, 0, 0xFF0A0A0A, idle_label)
     } else if app.hot == Hot::Launch {
@@ -1302,7 +1346,7 @@ pub(crate) fn render(hwnd: Hwnd, w: i32, h: i32, scale: f32, draw: &dyn Fn(&Pain
         (gp.get_graphics)(bitmap, &mut g);
         (gp.set_smoothing)(g, 4); // SmoothingModeAntiAlias
         (gp.set_pixel_offset)(g, 2); // PixelOffsetModeHighQuality
-        (gp.set_text_hint)(g, 3); // TextRenderingHintAntiAliasGridFit
+        (gp.set_text_hint)(g, 5); // TextRenderingHintClearTypeGridFit: sharpest hinted text
         (gp.graphics_clear)(g, 0xFF00_0000);
     }
     {
@@ -1316,6 +1360,8 @@ pub(crate) fn render(hwnd: Hwnd, w: i32, h: i32, scale: f32, draw: &dyn Fn(&Pain
         unsafe {
             (gp.create_from_hdc)(window_dc, &mut screen);
             (gp.set_pixel_offset)(screen, 2);
+            // 1:1 blit of the offscreen bitmap: nearest neighbour, no resampling.
+            (gp.set_interpolation)(screen, 5);
             (gp.draw_image_rect)(screen, bitmap, 0, 0, w, h);
             (gp.delete_graphics)(screen);
             ReleaseDC(hwnd, window_dc);
@@ -1329,6 +1375,13 @@ pub(crate) fn render(hwnd: Hwnd, w: i32, h: i32, scale: f32, draw: &dyn Fn(&Pain
 
 fn paint(app: &App, _hdc: *mut c_void) {
     render(app.hwnd, app.width, app.height, app.scale, &|p| draw_contents(p, app));
+}
+
+/// Hit test with the running state applied: the Launch button is inert while
+/// Roblox is running.
+fn live_hot(app: &App, x: f32, y: f32) -> Hot {
+    let hot = app.layout.hit(x, y);
+    if hot == Hot::Launch && app.info.running { Hot::None } else { hot }
 }
 
 // ---------- Window procedure ----------
@@ -1353,7 +1406,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
     match msg {
         WM_MOUSEMOVE => {
             let (x, y) = lparam_point(lparam);
-            let hot = app.layout.hit(x, y);
+            let hot = live_hot(app, x, y);
             if hot != app.hot {
                 app.hot = hot;
                 invalidate(hwnd);
@@ -1375,7 +1428,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         }
         WM_LBUTTONDOWN => {
             let (x, y) = lparam_point(lparam);
-            let hot = app.layout.hit(x, y);
+            let hot = live_hot(app, x, y);
             if hot != Hot::None {
                 app.pressed = hot;
                 app.mouse_down = true;
@@ -1386,7 +1439,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         }
         WM_LBUTTONUP => {
             let (x, y) = lparam_point(lparam);
-            let hot = app.layout.hit(x, y);
+            let hot = live_hot(app, x, y);
             let pressed = app.pressed;
             app.pressed = Hot::None;
             if app.mouse_down {
@@ -1460,6 +1513,10 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             invalidate(hwnd);
             0
         }
+        WM_APP_PANELS_CHANGED => {
+            invalidate(hwnd);
+            0
+        }
         WM_APP_DONE => {
             let outcome = *Box::from_raw(lparam as *mut Outcome);
             app.busy = None;
@@ -1471,6 +1528,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                 // Roblox is running: hide the window and release its working
                 // set. The window does no idle work while it stays resident.
                 unsafe {
+                    KillTimer(hwnd, STATE_TIMER);
                     ShowWindow(hwnd, SW_HIDE);
                 }
                 miden_core::win::trim_working_set();
@@ -1490,6 +1548,22 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                 if !app.toast.text.is_empty() {
                     app.toast = Toast::none();
                     invalidate(hwnd);
+                }
+            } else if wparam == STATE_TIMER {
+                let running = ops::roblox_running();
+                if running != app.info.running {
+                    app.info.running = running;
+                    if app.hot == Hot::Launch {
+                        // The Launch button is inert while Roblox runs: drop any
+                        // hover state so the hand cursor and highlight go away.
+                        app.hot = Hot::None;
+                    }
+                    if !running && app.info.found && !app.info.optimized && app.busy.is_none() {
+                        // Roblox just closed: clean and lock the build at once.
+                        start_action(app, Action::Optimize);
+                    } else {
+                        invalidate(hwnd);
+                    }
                 }
             }
             0
@@ -1613,12 +1687,14 @@ pub fn run(info: Info) {
         ShowWindow(hwnd, SW_SHOW);
         UpdateWindow(hwnd);
         SetForegroundWindow(hwnd);
+        SetTimer(hwnd, STATE_TIMER, STATE_MS, ptr::null_mut());
     }
     // There is no Optimize button: the window keeps Roblox locked and
     // optimized by itself. A missing Roblox Player is installed right now.
+    // While Roblox runs the button says so; the timer cleans up after it.
     if !app.info.found {
         start_action(&mut app, Action::Install);
-    } else if !app.info.optimized {
+    } else if !app.info.optimized && !app.info.running {
         start_action(&mut app, Action::Optimize);
     }
 
@@ -1628,10 +1704,31 @@ pub fn run(info: Info) {
         if r <= 0 {
             break;
         }
+        // Esc, Enter in editors and the wheel of any open tool panel.
+        if panels::dispatch_extra(&msg) {
+            continue;
+        }
         unsafe {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     }
+    // Owned panels are normally destroyed with the main window; make sure
+    // every panel box is freed before the loop ends.
+    panels::close_all();
     drop(app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wrap_two;
+
+    #[test]
+    fn wrap_two_keeps_the_word_order() {
+        let lines = wrap_two("Cloud cursors did not download. Scroll down to try again.", 31);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], "Cloud cursors did not download.");
+        assert_eq!(lines[1], "Scroll down to try again.");
+        assert_eq!(wrap_two("short text", 62), vec!["short text".to_string()]);
+    }
 }

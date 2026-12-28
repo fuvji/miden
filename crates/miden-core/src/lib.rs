@@ -4,6 +4,7 @@
 //! the operating system interfaces.
 
 pub mod assets;
+pub mod cloud;
 pub mod discover;
 pub mod fps;
 pub mod harden;
@@ -14,8 +15,10 @@ pub mod ops;
 #[cfg(windows)]
 pub mod overlay;
 pub mod payload;
+pub mod png;
 pub mod present;
 pub mod rules;
+pub mod textsize;
 pub mod tweaks;
 
 #[cfg(unix)]

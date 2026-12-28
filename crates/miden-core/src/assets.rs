@@ -8,6 +8,14 @@ pub const CLIENT_APP_SETTINGS: &str = include_str!("../../../ClientSettings/Clie
 /// Default Roblox UI font: Minimal by Rita Escobar (dafont.com/minimal.font).
 pub const FONT_MINIMAL: &[u8] = include_bytes!("../../../Fonts/minimal.otf");
 
+/// Replacement `content/textures/face.png`: the Green Galaxy Gaze face
+/// (dark-green eyes with bright green stars and a smile, transparent decal).
+pub const FACE_PNG: &[u8] = include_bytes!("../../../assets/face.png");
+
+/// Miden mark on a transparent background (256 px). Written over Roblox's
+/// logo textures: no tile, no background, crisp at every size.
+pub const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo.png");
+
 /// Roblox's BuilderIcons.json with all whitespace stripped. Same faces, same
 /// asset IDs, 101 bytes lighter.
 pub const BUILDER_ICONS: &str = "{\"name\":\"Builder Icons\",\"loadStrategy\":\"sameFamilyOnly\",\"faces\":[{\"name\":\"Regular\",\"weight\":400,\"style\":\"normal\",\"assetId\":\"rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf\"},{\"name\":\"Bold\",\"weight\":700,\"style\":\"normal\",\"assetId\":\"rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Filled.ttf\"}]}";
@@ -64,11 +72,12 @@ mod tests {
     fn mark_path_matches_window_icon_tool_and_docs() {
         let normal = "M 39.5 4.5 C 23.5 7.5 7.5 21.5 7.5 37.5 C 7.5 50.5 18.5 59.5 32.5 59.5 C 46.5 59.5 56.5 50.5 56.5 37.5 C 56.5 33.5 55.5 29.5 53.5 26.5 C 53.5 37.5 45.5 46.5 33.5 46.5 C 21.5 46.5 13.5 38.5 13.5 29.5 C 13.5 20.5 25.5 10.5 39.5 4.5 Z M 33.5 19.5 C 34.9 26.3 36.6 28 43 29.5 C 36.6 31 34.9 32.7 33.5 39.5 C 32.1 32.7 30.4 31 24 29.5 C 30.4 28 32.1 26.3 33.5 19.5 Z";
         let bold = "M 36.5 5 C 20.5 9 8.5 22 8.5 37 C 8.5 50 19.5 59 32.5 59 C 46.5 59 55.5 50 55.5 37 C 55.5 33 53.5 28 50.5 24 C 49.5 35 42.5 43 31.5 43 C 21.5 43 15.5 36 15.5 29 C 15.5 20 25.5 11 36.5 5 Z M 32.5 19 C 33.9 25.6 35.5 27.2 41.5 28.5 C 35.5 29.8 33.9 31.4 32.5 38 C 31.1 31.4 29.5 29.8 23.5 28.5 C 29.5 27.2 31.1 25.6 32.5 19 Z";
-        let ui = include_str!("../../miden-app/src/ui.rs");
         let tool = include_str!("../../../tools/make-icon.ps1");
         let logo = include_str!("../../../docs/logo.svg");
         let favicon = include_str!("../../../docs/favicon.svg");
-        assert!(ui.contains(&format!("\"{normal}\"")), "ui.rs MARK_PATH is out of sync");
+        // The favicon is a dark rounded tile with the light mark so it shows on
+        // light and dark browser toolbars alike.
+        assert!(favicon.contains("rx=\"14\"") && favicon.contains("fill=\"#0b0b0b\"") && favicon.contains("fill=\"#f3f3f3\""), "favicon.svg must be a dark tile with the light mark");
         assert!(tool.contains(&format!("\"{normal}\"")), "make-icon.ps1 Normal is out of sync");
         assert!(logo.contains(normal), "docs/logo.svg is out of sync");
         assert!(tool.contains(&format!("\"{bold}\"")), "make-icon.ps1 Bold is out of sync");
@@ -79,6 +88,10 @@ mod tests {
     fn bundled_assets_are_valid() {
         assert!(FONT_MINIMAL.starts_with(b"OTTO"), "minimal.otf must be an OpenType font");
         assert!(BUILDER_ICONS.starts_with('{') && !BUILDER_ICONS.contains('\n'));
+        assert!(FACE_PNG.starts_with(&[0x89, b'P', b'N', b'G']), "face.png must be a PNG");
+        assert!(LOGO_PNG.starts_with(&[0x89, b'P', b'N', b'G']), "logo.png must be a PNG");
+        assert_eq!(crate::png::decode(LOGO_PNG).map(|img| (img.w, img.h)), Some((256, 256)), "logo.png is a 256 px transparent mark");
+        assert_eq!(crate::png::decode(FACE_PNG).map(|img| (img.w, img.h)), Some((128, 128)), "face.png is a 128 px decal");
         assert!(CURSOR_VARIANTS.len() >= 10, "expected a full cursor gallery");
         assert_eq!(CURSOR_VARIANTS[0].1, CURSORS[9].1, "variant 0 is the bundled aura cursor");
         for (name, bytes) in CURSOR_VARIANTS {
