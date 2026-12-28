@@ -176,6 +176,7 @@ Usage:
   Miden --overlay [on|off]  Show or set the Performance stats overlay over Roblox
   Miden --versions      List every detected Roblox install
   Miden --install       Install Miden; install Roblox Player too when it is missing
+  Miden --update        Check GitHub and install a newer Miden silently
   Miden --uninstall     Remove every change Miden made
   Miden --version       Print the version
 
@@ -207,6 +208,18 @@ fn main() {
     }
     if has("--install") {
         cmd_install(&args);
+        return;
+    }
+    if has("--update") {
+        console::attach();
+        match miden_core::install::auto_update_once(true) {
+            Ok(Some(version)) => console::line(&format!("Miden updated silently to {version}; the new version starts next time.")),
+            Ok(None) => console::line(&format!("Miden {} is already the latest version.", miden_core::install::VERSION)),
+            Err(error) => {
+                console::line(&format!("miden: {error}"));
+                std::process::exit(1);
+            }
+        }
         return;
     }
     if has("--uninstall") {
@@ -604,8 +617,11 @@ fn cmd_profile(args: &[String]) -> bool {
 /// Silent pass for the Miden Keep scheduled task.
 #[cfg(windows)]
 fn cmd_keep() {
+    // Keep the scheduled task tiny and silent: repair Roblox, then update
+    // Miden itself in the background when a newer release exists.
     let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(miden_core::ops::backup_dir));
     let _ = miden_core::ops::keep_locked(backup.as_deref());
+    let _ = miden_core::install::auto_update_once(false);
 }
 
 #[cfg(windows)]

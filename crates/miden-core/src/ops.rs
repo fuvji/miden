@@ -278,6 +278,31 @@ pub fn keep_locked(backup: Option<&Path>) -> bool {
     optimize_latest(backup).is_ok()
 }
 
+/// Extract a zip archive into `dest`. Uses Windows' built-in tar.exe (bsdtar)
+/// first and falls back to PowerShell Expand-Archive.
+#[cfg(windows)]
+pub fn extract_zip(zip: &Path, dest: &Path) -> bool {
+    if std::fs::create_dir_all(dest).is_err() {
+        return false;
+    }
+    let tar = "C:\\Windows\\System32\\tar.exe";
+    let command = format!("\"{tar}\" -xf \"{}\" -C \"{}\"", zip.display(), dest.display());
+    if crate::win::run_wait(&command, true, 120_000) == Some(0) {
+        return true;
+    }
+    let ps = format!(
+        "\"powershell.exe\" -NoProfile -Command \"Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force\"",
+        zip.display(),
+        dest.display()
+    );
+    crate::win::run_wait(&ps, true, 180_000) == Some(0)
+}
+
+#[cfg(not(windows))]
+pub fn extract_zip(_zip: &Path, _dest: &Path) -> bool {
+    false
+}
+
 /// Folder of the newest Roblox install, for the open-folder button.
 pub fn latest_root() -> Option<PathBuf> {
     discover::find_latest().map(|install| install.root)

@@ -397,7 +397,117 @@ fn clean_root_junk(install: &Install, report: &mut Report) {
     for name in rules::ROOT_JUNK_DIRS {
         batch.purge(&install.root.join(name));
     }
-    batch.report(report, "Removed runtime installer junk");
+    for name in rules::ROOT_JUNK_FILES {
+        batch.purge(&install.root.join(name));
+    }
+    batch.report(report, "Removed runtime and installer junk");
+}
+
+/// True when the player head meshes are present in `content/avatar/heads`.
+/// The engine reads them in game; an upgraded 1.7.1 install lost them.
+pub fn heads_ready(install: &Install) -> bool {
+    let dir = install.content().join("avatar").join("heads");
+    fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten().any(|e| {
+                let path = e.path();
+                path.is_file() && path.extension().map(|x| x.eq_ignore_ascii_case("mesh")).unwrap_or(false)
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// Copy `*.mesh` files from an extracted `heads` folder into the install as
+/// one all-or-nothing folder swap. Returns how many head files were written.
+/// A partial copy never becomes the live `heads` folder, so `verify` keeps
+/// reporting missing heads until the full set is in place.
+fn restore_heads_from(extracted: &Path, target: &Path) -> usize {
+    let src = extracted.join("heads");
+    let Ok(entries) = fs::read_dir(&src) else { return 0 };
+    let files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().map(|x| x.eq_ignore_ascii_case("mesh")).unwrap_or(false))
+        .collect();
+    if files.is_empty() {
+        return 0;
+    }
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    let stamp = std::process::id();
+    let staging = parent.join(format!("heads.miden-new-{stamp}"));
+    let old = parent.join(format!("heads.miden-old-{stamp}"));
+    let _ = remove_path(&staging);
+    let _ = remove_path(&old);
+    if fs::create_dir_all(&staging).is_err() {
+        return 0;
+    }
+    for path in &files {
+        let Some(name) = path.file_name() else { continue };
+        if fs::copy(path, staging.join(name)).is_err() {
+            let _ = remove_path(&staging);
+            return 0;
+        }
+    }
+    let ready = fs::read_dir(&staging)
+        .map(|rd| {
+            rd.flatten().filter(|e| {
+                let p = e.path();
+                p.is_file() && p.extension().map(|x| x.eq_ignore_ascii_case("mesh")).unwrap_or(false)
+            }).count()
+        })
+        .unwrap_or(0);
+    if ready != files.len() {
+        let _ = remove_path(&staging);
+        return 0;
+    }
+    let had_target = target.exists();
+    if had_target && fs::rename(target, &old).is_err() {
+        let _ = remove_path(&staging);
+        return 0;
+    }
+    if fs::rename(&staging, target).is_err() {
+        if had_target {
+            let _ = fs::rename(&old, target);
+        }
+        let _ = remove_path(&staging);
+        return 0;
+    }
+    if had_target {
+        let _ = remove_path(&old);
+    }
+    ready
+}
+
+/// Restore missing player head meshes for upgraded installs. Downloads the
+/// official avatar content zip for this exact Roblox version from Roblox's
+/// CDN, extracts it and copies `heads/*.mesh` back. Only runs on Windows and
+/// only when the heads folder has no `.mesh` file.
+fn ensure_player_heads(install: &Install, report: &mut Report) {
+    if install.platform != Platform::Windows || heads_ready(install) || !install.version.starts_with("version-") {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let work = std::env::temp_dir().join("Miden").join(format!("heads-{}", std::process::id()));
+        let _ = remove_path(&work);
+        let _ = fs::create_dir_all(&work);
+        let zip = work.join("avatar.zip");
+        let path = format!("/{}-content-avatar.zip", install.version);
+        let downloaded = crate::win::download_file("setup.rbxcdn.com", &path, &zip).is_ok();
+        let extracted = work.join("out");
+        let ok = downloaded && crate::ops::extract_zip(&zip, &extracted);
+        let copied = if ok { restore_heads_from(&extracted, &install.content().join("avatar").join("heads")) } else { 0 };
+        let _ = remove_path(&work);
+        if copied > 0 {
+            report.step(format!("Restored {copied} player head models for in-game heads"));
+        } else {
+            report.note("Could not restore the missing player heads; Miden will try again in the background");
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = report;
+    }
 }
 
 /// Delete older Roblox `version-*` folders next to the newest install. Only
@@ -911,6 +1021,7 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     ensure_font_families(install, &mut report);
     clean_root_junk(install, &mut report);
     clean_dead_files(install, &mut report);
+    ensure_player_heads(install, &mut report);
     purge_old_versions(install, &mut report);
     install_client_settings(install, &mut report);
     install_cursors(install, opts.backup_dir, &mut report);
@@ -1038,7 +1149,13 @@ pub fn verify(install: &Install) -> Status {
     for name in rules::ROOT_JUNK_DIRS {
         add(&install.root.join(name), &mut bytes, &mut items);
     }
+    for name in rules::ROOT_JUNK_FILES {
+        add(&install.root.join(name), &mut bytes, &mut items);
+    }
     if install.platform == Platform::Windows && !install.root.join("RobloxCrashHandler.exe").is_file() {
+        items += 1;
+    }
+    if install.platform == Platform::Windows && !heads_ready(install) {
         items += 1;
     }
 
@@ -1294,6 +1411,7 @@ mod tests {
         fs::write(version.join("ExtraContent/texture/old.tex"), b"x").unwrap();
         fs::write(version.join("ExtraContent/translations/CoreScriptLocalization.csv"), b"loc").unwrap();
         fs::write(version.join("ExtraContent/places/AbuseReportingTest.rbxl"), b"t").unwrap();
+        fs::write(version.join("ExtraContent/places/VRFTUX.rbxl"), b"v").unwrap();
         fs::write(version.join("ExtraContent/places/Maquettes.rbxl"), b"m").unwrap();
         fs::write(version.join("ExtraContent/LuaPackages/keep.lua"), b"k").unwrap();
         fs::write(version.join("ExtraContent/LuaPackages/Packages/_Index/FoundationImages/img.png"), b"img").unwrap();
@@ -1361,6 +1479,7 @@ mod tests {
         fs::write(version.join("ClientSettings/ClientAppSettings.json"), b"{}").unwrap();
         fs::write(version.join("ClientSettings/ClientAppSettings.json.bak"), b"{}").unwrap();
         fs::write(version.join("WebView2RuntimeInstaller/setup.exe"), vec![0u8; 512]).unwrap();
+        fs::write(version.join("RobloxPlayerInstaller.exe"), vec![0u8; 512]).unwrap();
         fs::write(version.join("AppSettings.xml"), b"<Settings/>").unwrap();
 
         let install = Install {
@@ -1373,6 +1492,24 @@ mod tests {
             runner: Runner::Direct,
         };
         (base, install)
+    }
+
+    #[test]
+    fn player_heads_repair_copies_meshes_only() {
+        let base = std::env::temp_dir().join(format!("miden-heads-unit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let extracted = base.join("out");
+        let target = base.join("heads");
+        fs::create_dir_all(extracted.join("heads")).unwrap();
+        fs::write(extracted.join("heads/head.mesh"), b"head").unwrap();
+        fs::write(extracted.join("heads/headA.mesh"), b"head-a").unwrap();
+        fs::write(extracted.join("heads/readme.txt"), b"skip").unwrap();
+        assert!(fs::read_dir(&target).is_err(), "heads folder starts missing");
+        assert_eq!(restore_heads_from(&extracted, &target), 2);
+        assert_eq!(fs::read(target.join("head.mesh")).unwrap(), b"head");
+        assert_eq!(fs::read(target.join("headA.mesh")).unwrap(), b"head-a");
+        assert!(!target.join("readme.txt").exists(), "only head meshes are copied");
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[cfg(windows)]
@@ -1423,10 +1560,12 @@ mod tests {
         assert!(install.extra_content().join("models/UniversalApp/boot.json").exists());
         assert!(install.extra_content().join("models/InExperience/ui.bin").exists());
         assert!(!install.extra_content().join("places/AbuseReportingTest.rbxl").exists());
+        assert!(!install.extra_content().join("places/VRFTUX.rbxl").exists());
         assert!(install.extra_content().join("places/Maquettes.rbxl").exists());
         assert!(!install.content().join("models/Thumbnails").exists());
         assert!(!install.content().join("configs/ReflectionLoggerConfig").exists());
         assert!(!install.root.join("WebView2RuntimeInstaller").exists());
+        assert!(!install.root.join("RobloxPlayerInstaller.exe").exists());
         assert!(!install.content().join("textures/StudioSharedUI").exists());
         assert!(!install.content().join("textures/DevConsole").exists());
         assert!(!install.content().join("textures/VRStatus").exists());

@@ -625,15 +625,41 @@ fn font_remove_box(s: f32, lw: f32, k: usize) -> B {
     bx(s, lw - 36.0, FONT_LIST_Y + k as f32 * FONT_ROW_H + 2.0, 24.0, FONT_ROW_H - 6.0)
 }
 
+/// Smart search rank: lower is better. Every query word must appear in the
+/// name. Exact name (0), name starts with the query (1), a word starts with it
+/// (2), every word starts a word (3), then plain substring matches ordered by
+/// where the first word appears. Empty query = 0.
+fn search_rank(query: &str, name: &str) -> Option<i32> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Some(0);
+    }
+    let lower = name.to_lowercase();
+    let words: Vec<&str> = q.split_whitespace().collect();
+    if !words.iter().all(|word| lower.contains(word)) {
+        return None;
+    }
+    if lower == q {
+        return Some(0);
+    }
+    if lower.starts_with(&q) {
+        return Some(1);
+    }
+    let parts = |text: &str| -> Vec<String> { text.split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()).map(|p| p.to_string()).collect() };
+    let lower_parts = parts(&lower);
+    if lower_parts.iter().any(|p| p.starts_with(&q)) {
+        return Some(2);
+    }
+    if words.iter().all(|word| lower_parts.iter().any(|p| p.starts_with(word))) {
+        return Some(3);
+    }
+    lower.find(words[0]).map(|pos| 100 + pos.min(900) as i32)
+}
+
 /// Case-insensitive search match on an item name. Every word of the query
 /// must appear in the name; an empty query matches every item.
 fn search_matches(query: &str, name: &str) -> bool {
-    let query = query.trim();
-    if query.is_empty() {
-        return true;
-    }
-    let lower = name.to_lowercase();
-    query.split_whitespace().all(|word| lower.contains(&word.to_lowercase()))
+    search_rank(query, name).is_some()
 }
 
 fn cursor_rows(panel: &Panel) -> usize {
@@ -1378,29 +1404,26 @@ fn refresh_cursor_view(panel: &mut Panel) {
     panel.cursor_png = cursor_active_png();
     panel.c_size = payload::cursor_size();
     let query = panel.search.clone();
-    let mut cells: Vec<(CursorCell, Vec<u8>)> = Vec::new();
+    let mut ranked: Vec<(i32, CursorCell, Vec<u8>)> = Vec::new();
     for (i, (name, png)) in payload::CURSOR_VARIANTS.iter().enumerate() {
-        if search_matches(&query, name) {
-            cells.push((CursorCell::Variant(i), png.to_vec()));
+        if let Some(rank) = search_rank(&query, name) {
+            ranked.push((rank, CursorCell::Variant(i), png.to_vec()));
         }
     }
     for entry in payload::cursor_library() {
-        if !search_matches(&query, &entry.name) {
-            continue;
-        }
+        let Some(rank) = search_rank(&query, &entry.name) else { continue };
         let png = payload::library_cursor_bytes(&entry.slug).unwrap_or_default();
-        cells.push((CursorCell::Library(entry.slug), png));
+        ranked.push((rank, CursorCell::Library(entry.slug), png));
     }
     let shown = panel.cloud_cursors_shown.min(panel.cloud_cursors.len());
     for idx in 0..shown {
         let name = panel.cloud_cursors.get(idx).map(|c| c.name.as_str()).unwrap_or("");
-        if !search_matches(&query, name) {
-            continue;
-        }
+        let Some(rank) = search_rank(&query, name) else { continue };
         let png = panel.cloud_previews.get(&idx).cloned().unwrap_or_default();
-        cells.push((CursorCell::Cloud(idx), png));
+        ranked.push((rank, CursorCell::Cloud(idx), png));
     }
-    panel.cells = cells;
+    ranked.sort_by_key(|item| item.0);
+    panel.cells = ranked.into_iter().map(|(_, cell, png)| (cell, png)).collect();
     let max_scroll = cursor_rows(panel).saturating_sub(GRID_ROWS);
     panel.c_scroll = panel.c_scroll.min(max_scroll);
     cursor_search_more(panel);
@@ -2066,37 +2089,34 @@ fn rebuild_font_rows(panel: &mut Panel) {
     let query = panel.search.clone();
     let install = discover::find_latest();
     let backup = ops::exe_backup_dir();
+    let mut ranked: Vec<(i32, FontRow, Option<&'static PrivateFont>)> = Vec::new();
     for (i, choice) in payload::FONTS.iter().enumerate() {
-        if !search_matches(&query, choice.name) {
-            continue;
-        }
+        let Some(rank) = search_rank(&query, choice.name) else { continue };
         let face = preview_font(format!("b:{}", choice.name), || payload::font_preview_bytes(choice.name, install.as_ref(), backup.as_deref()));
-        panel.font_rows.push(FontRow::Builtin(i));
-        panel.previews.push(face);
+        ranked.push((rank, FontRow::Builtin(i), face));
     }
     for font in payload::custom_fonts() {
-        if !search_matches(&query, &font.name) {
-            continue;
-        }
+        let Some(rank) = search_rank(&query, &font.name) else { continue };
         let bytes = fs::read(&font.path).ok();
         let key = match &bytes {
             Some(b) => format!("c:{}:{:x}", font.name, bytes_hash(b)),
             None => format!("c:{}", font.name),
         };
         let face = preview_font(key, || bytes);
-        panel.font_rows.push(FontRow::Custom(font.name.clone()));
-        panel.previews.push(face);
+        ranked.push((rank, FontRow::Custom(font.name.clone()), face));
     }
     let shown = panel.cloud_fonts_shown.min(panel.cloud_fonts.len());
     for idx in 0..shown {
         let name = panel.cloud_fonts.get(idx).map(|c| c.name.as_str()).unwrap_or("");
-        if !search_matches(&query, name) {
-            continue;
-        }
+        let Some(rank) = search_rank(&query, name) else { continue };
         let bytes = panel.cloud_font_bytes.get(&idx).cloned();
         let key = format!("y:{name}");
         let face = preview_font(key, || bytes);
-        panel.font_rows.push(FontRow::Cloud(idx));
+        ranked.push((rank, FontRow::Cloud(idx), face));
+    }
+    ranked.sort_by_key(|item| item.0);
+    for (_, row, face) in ranked {
+        panel.font_rows.push(row);
         panel.previews.push(face);
     }
     let max_scroll = font_rows_count(panel).saturating_sub(FONT_ROWS);
@@ -4231,7 +4251,25 @@ pub fn open_app(owner: Hwnd, scale: f32) -> Option<Toast> {
 
 #[cfg(test)]
 mod tests {
-    use super::search_matches;
+    use super::{search_matches, search_rank};
+
+    #[test]
+    fn search_prefers_start_then_word_then_substring() {
+        let mut names = vec!["Dominant", "Montserrat", "Minecraft", "Roboto Mono", "Minimal", "Miden Sans"];
+        names.sort_by_key(|name| search_rank("M", name).unwrap());
+        let rank = |q: &str, n: &str| search_rank(q, n).unwrap();
+        assert!(rank("Min", "Minimal") < rank("Min", "Dominant"));
+        assert!(rank("Min", "Minecraft") < rank("Min", "Dominant"));
+        assert!(rank("M", "Montserrat") < rank("M", "Roboto Mono"), "names that start with M rank first");
+        assert_eq!(rank("mono", "Roboto Mono"), 2, "word-prefix matches rank above substrings");
+        assert!(rank("M", "Roboto Mono") < rank("M", "Dominant"), "word starts beat plain substrings");
+        assert_eq!(rank("minecraft", "Minecraft"), 0);
+        assert_eq!(rank("min", "Minimal"), 1);
+        assert_eq!(rank("M", "Miden Sans"), 1);
+        assert!(search_rank("zzz", "Minecraft").is_none());
+        assert_eq!(names.last().copied(), Some("Dominant"), "plain substrings sort last");
+        assert!(names[0].starts_with('M'), "first-letter matches come first");
+    }
 
     #[test]
     fn search_matches_is_case_insensitive_and_needs_every_word() {

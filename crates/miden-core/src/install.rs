@@ -752,6 +752,140 @@ unsafe fn write_shortcut_inner(path: &Path, target: &Path, workdir: &Path, argum
     Ok(())
 }
 
+// ---------- Silent auto-update ----------
+
+/// Latest GitHub release API path. The reply carries the tag name and the
+/// Windows zip asset URL for the newest shipped release.
+const RELEASE_API_PATH: &str = "/repos/fuvji/Miden/releases/latest";
+/// How often the background updater asks GitHub (six hours).
+const UPDATE_CHECK_SECS: u64 = 6 * 60 * 60;
+const UPDATE_CHECK_VALUE: &str = "update_check";
+
+/// A newer release found on GitHub: version text (no leading `v`) and the
+/// HTTPS link to its Windows zip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdateRelease {
+    pub version: String,
+    pub url: String,
+}
+
+/// Read `tag_name` and the `miden-windows-x64.zip` asset link from the GitHub
+/// releases/latest JSON. Returns None for an unexpected shape or an unsafe URL.
+pub fn parse_latest_release(text: &str) -> Option<UpdateRelease> {
+    let json = crate::payload::parse_json(text).ok()?;
+    let crate::payload::Json::Obj(pairs) = json else { return None };
+    let mut tag: Option<String> = None;
+    let mut url: Option<String> = None;
+    for (key, value) in pairs {
+        match (key.as_str(), value) {
+            ("tag_name", crate::payload::Json::Str(s)) => tag = Some(s),
+            ("assets", crate::payload::Json::Arr(list)) => {
+                for asset in list {
+                    let crate::payload::Json::Obj(fields) = asset else { continue };
+                    let mut name: Option<String> = None;
+                    let mut link: Option<String> = None;
+                    for (k, v) in fields {
+                        match (k.as_str(), v) {
+                            ("name", crate::payload::Json::Str(s)) => name = Some(s),
+                            ("browser_download_url", crate::payload::Json::Str(s)) => link = Some(s),
+                            _ => {}
+                        }
+                    }
+                    if name.as_deref() == Some("miden-windows-x64.zip") {
+                        url = link;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let version = tag?.trim().trim_start_matches('v').trim().to_string();
+    if version.is_empty() || version.len() > 24 || !version.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        return None;
+    }
+    let url = url?;
+    if !url.starts_with("https://github.com/") || !url.ends_with("/miden-windows-x64.zip") || url.bytes().any(|b| b.is_ascii_whitespace() || b == b'"') {
+        return None;
+    }
+    Some(UpdateRelease { version, url })
+}
+
+fn version_parts(text: &str) -> (u64, u64, u64) {
+    let clean = text.trim().trim_start_matches('v');
+    let mut nums = clean.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse::<u64>().unwrap_or(0));
+    (nums.next().unwrap_or(0), nums.next().unwrap_or(0), nums.next().unwrap_or(0))
+}
+
+/// True when `remote` is a strictly newer major.minor.patch version.
+pub fn is_newer_version(remote: &str, current: &str) -> bool {
+    version_parts(remote) > version_parts(current)
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Update the installed Miden silently to the newest GitHub release. Returns
+/// the version installed, or None when already current or not applicable.
+/// Normally runs from the Miden Keep task and the GUI start; checks GitHub at
+/// most every six hours (forced with `force`). Only the installed copy updates
+/// unless forced, so development builds never overwrite a user install.
+pub fn auto_update_once(force: bool) -> Result<Option<String>, String> {
+    let current = std::env::current_exe().map_err(|e| format!("cannot find Miden.exe: {e}"))?;
+    let installed = install_dir().join("Miden.exe");
+    let is_installed = same_file(&current, &installed) || current.to_string_lossy().eq_ignore_ascii_case(&installed.to_string_lossy());
+    if !is_installed && !force {
+        return Ok(None);
+    }
+    if !win::is_elevated() {
+        if force {
+            return Err("Administrator rights are required to update Miden.".to_string());
+        }
+        return Ok(None);
+    }
+    if !force {
+        if let Some(last) = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_CHECK_VALUE).and_then(|s| s.parse::<u64>().ok()) {
+            if now_secs().saturating_sub(last) < UPDATE_CHECK_SECS {
+                return Ok(None);
+            }
+        }
+    }
+    // Record the attempt before the network call so an offline PC does not
+    // run a failing check every five minutes.
+    win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_CHECK_VALUE, &now_secs().to_string());
+    let body = win::http_get("api.github.com", RELEASE_API_PATH, true, 256 * 1024)
+        .map_err(|e| format!("update check failed: {e}"))?;
+    let text = String::from_utf8_lossy(&body);
+    let release = parse_latest_release(&text).ok_or_else(|| "the update server sent an unexpected reply".to_string())?;
+    let current_version = std::env::var("MIDEN_UPDATE_CURRENT").unwrap_or_else(|_| VERSION.to_string());
+    if !is_newer_version(&release.version, &current_version) {
+        return Ok(None);
+    }
+    let path = release.url.strip_prefix("https://github.com/").ok_or_else(|| "bad update link".to_string())?;
+    let work = std::env::temp_dir().join("Miden").join(format!("update-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work).map_err(|e| format!("cannot create update temp folder: {e}"))?;
+    let zip = work.join("miden-windows-x64.zip");
+    let result = (|| -> Result<String, String> {
+        win::download_file("github.com", &format!("/{path}"), &zip).map_err(|e| format!("update download failed: {e}"))?;
+        let out = work.join("out");
+        if !crate::ops::extract_zip(&zip, &out) {
+            return Err("could not unpack the Miden update".to_string());
+        }
+        let new_exe = out.join("Miden.exe");
+        if !new_exe.is_file() {
+            return Err("the Miden update package is incomplete".to_string());
+        }
+        install_from(&new_exe)?;
+        Ok(release.version.clone())
+    })();
+    let _ = fs::remove_dir_all(&work);
+    result.map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -790,6 +924,21 @@ mod tests {
             };
             (cut(&target), cut(&args), cut(&workdir))
         }
+    }
+
+    #[test]
+    fn parses_latest_release_and_compares_versions() {
+        let sample = r#"{"tag_name":"v1.10.0","assets":[{"name":"miden-linux-x64.tar.gz","browser_download_url":"https://github.com/fuvji/miden/releases/download/v1.10.0/miden-linux-x64.tar.gz"},{"name":"miden-windows-x64.zip","browser_download_url":"https://github.com/fuvji/miden/releases/download/v1.10.0/miden-windows-x64.zip"}]}"#;
+        let release = parse_latest_release(sample).unwrap();
+        assert_eq!(release.version, "1.10.0");
+        assert_eq!(release.url, "https://github.com/fuvji/miden/releases/download/v1.10.0/miden-windows-x64.zip");
+        assert!(is_newer_version(&release.version, "1.9.0"));
+        assert!(!is_newer_version("1.9.0", "1.9.0"));
+        assert!(!is_newer_version("1.8.9", "1.9.0"));
+        assert!(is_newer_version("2.0.0", "1.99.99"));
+        assert!(parse_latest_release("{\"tag_name\":\"v1.9.0\",\"assets\":[]}").is_none());
+        let evil = r#"{"tag_name":"v9.0.0","assets":[{"name":"miden-windows-x64.zip","browser_download_url":"https://evil.example/miden-windows-x64.zip"}]}"#;
+        assert!(parse_latest_release(evil).is_none(), "only GitHub release links are accepted");
     }
 
     #[test]

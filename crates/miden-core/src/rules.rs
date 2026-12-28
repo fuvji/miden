@@ -93,6 +93,9 @@ pub const AVATAR_EDITOR_DIRS: &[&str] = &["ugcValidation", "unification", "abili
 /// Root folders that only hold an installer for a runtime Windows already has.
 pub const ROOT_JUNK_DIRS: &[&str] = &["WebView2RuntimeInstaller"];
 
+/// Loose root files that are installer leftovers and never needed to play.
+pub const ROOT_JUNK_FILES: &[&str] = &["RobloxPlayerInstaller.exe"];
+
 /// `ExtraContent` texture folders removed on request.
 pub const EXTRA_TEXTURE_DIRS: &[&str] = &["texture", "textures"];
 
@@ -118,6 +121,11 @@ pub const EXTRA_LUA_JUNK: &[&str] = &["LuaPackages/Packages/_Index/FoundationIma
 pub const POST_PLAY_PATHS: &[&str] = &[
     "logs",
     "AnalysticsSettings.xml",
+    "AnalyticsSettings.xml",
+    "CrashReports",
+    "Crashpad",
+    "Sentinel",
+    "RobloxCrashReporter",
     "Downloads",
     "RobloxPlayerInstaller",
     "OTAPatchBackups",
@@ -139,8 +147,9 @@ pub const POST_PLAY_PATHS: &[&str] = &[
 /// engine, so no file-name marker is treated as junk.
 pub const EXTRA_PLACES_DIR: &str = "places";
 
-/// Test places shipped with every client.
-pub const JUNK_PLACE_MARKERS: &[&str] = &["Test.rbxl", "UnitTest"];
+/// Test places shipped with every client, plus the VR first-run tutorial
+/// place that desktop players never open.
+pub const JUNK_PLACE_MARKERS: &[&str] = &["Test.rbxl", "UnitTest", "VRFTUX"];
 
 /// `content` folders removed on request: sky and cloud textures, default
 /// sounds, preview models, locale date tables, the Lua profiler and the

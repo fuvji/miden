@@ -253,6 +253,7 @@ extern "system" {
     fn WinHttpReceiveResponse(hRequest: Handle, lpReserved: *mut c_void) -> Bool;
     fn WinHttpReadData(hRequest: Handle, lpBuffer: *mut c_void, dwNumberOfBytesToRead: u32, lpdwNumberOfBytesRead: *mut u32) -> Bool;
     fn WinHttpQueryHeaders(hRequest: Handle, dwInfoLevel: u32, pwszName: *const u16, lpBuffer: *mut c_void, lpdwBufferLength: *mut u32, lpdwIndex: *mut u32) -> Bool;
+    fn WinHttpSetOption(hInternet: Handle, dwOption: u32, lpBuffer: *const c_void, dwBufferLength: u32) -> Bool;
     fn WinHttpCloseHandle(hInternet: Handle) -> Bool;
 }
 
@@ -841,6 +842,11 @@ unsafe fn download_inner(host_w: &[u16], path_w: &[u16], verb: &[u16], agent: &[
     let request = WinHttpOpenRequest(connect, verb.as_ptr(), path_w.as_ptr(), ptr::null(), ptr::null(), ptr::null(), SECURE);
     let mut out: Result<u64, String> = Err("could not connect to the download server".to_string());
     if !request.is_null() {
+        // Follow HTTPS redirects (GitHub release assets redirect to a CDN).
+        const WINHTTP_OPTION_REDIRECT_POLICY: u32 = 114;
+        const DISALLOW_HTTPS_TO_HTTP: u32 = 1;
+        let policy = DISALLOW_HTTPS_TO_HTTP;
+        WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy as *const u32 as *const c_void, 4);
         let received = WinHttpSendRequest(request, ptr::null(), 0, ptr::null_mut(), 0, 0, 0) != 0
             && WinHttpReceiveResponse(request, ptr::null_mut()) != 0;
         if received {

@@ -1,9 +1,10 @@
 //! Performance stats overlay: one slim, flat, translucent horizontal strip
 //! in the top-right corner of the Roblox window: eight label/value pairs in a
 //! single row, Valorant style. It is click-through, never takes focus and is
-//! visible only while Roblox owns the foreground. Because Miden's layer makes
-//! Roblox's fullscreen a borderless topmost window, the overlay stays on top
-//! of the game too.
+//! visible only while Roblox is fullscreen in the foreground. A matching Miden
+//! mark covers the Roblox top-left menu icon in fullscreen. Because Miden's
+//! layer makes Roblox's fullscreen a borderless topmost window, the overlay
+//! stays on top of the game too.
 //!
 //! Values (one straight, scan-friendly list):
 //!   * FPS, FRAME TIME and 1% LOW: ETW present events of the Roblox process
@@ -12,8 +13,8 @@
 //!   * GPU: Roblox's 3D engine utilization from the GPU Engine counter.
 //!   * RAM: working set of the Roblox processes.
 //!   * PING and PACKET LOSS: a worker thread sends ICMP echo probes (8-byte
-//!     payload, 350 ms timeout) to the public Roblox TCP peer the player is
-//!     connected to, or to www.roblox.com when no peer is found. PACKET LOSS
+//!     payload, 160 ms timeout, 250 ms cadence) to the public Roblox TCP peer
+//!     the player is connected to, or to www.roblox.com when no peer is found. PACKET LOSS
 //!     is the share of failed probes in the last 20. This is the latency and
 //!     loss on the network path to Roblox's edge, not the game server's
 //!     in-experience UDP ping. Both values show "—" when there is no target
@@ -71,13 +72,21 @@ const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 const PDH_FMT_DOUBLE: u32 = 0x0000_0200;
 const PDH_MORE_DATA: u32 = 0x8000_07D2;
 const TIMER_ID: usize = 1;
-const TICK_MS: u32 = 100;
+/// 20 Hz: values react at once with no visible delay.
+const TICK_MS: u32 = 50;
 const ALL_PROCESSOR_GROUPS: u16 = 0xFFFF;
 
 /// Logical overlay height (scaled by the Roblox window's DPI): one slim
 /// horizontal strip that sits flush in the top-right corner, with no outer
 /// margin. The width is measured from the text so no cell has spare room.
 const OH: f32 = 20.0;
+/// Size and inset of the Roblox top-left menu icon in fullscreen, matched so
+/// the Miden mark covers it exactly.
+const ESC_SIZE: f32 = 36.0;
+const ESC_INSET: f32 = 8.0;
+/// Minimum share of the monitor the Roblox window must cover to count as
+/// fullscreen. The stats and the Miden icon stay hidden in every windowed mode.
+const FULLSCREEN_PERCENT: i64 = 98;
 /// Window width when the window is created, before the text is measured.
 const OW_GUESS: f32 = 532.0;
 /// Translucent dark strip: flat, no rounded corners, see-through so the game
@@ -90,17 +99,18 @@ const LABELS: [&str; 8] = ["FPS", "FRAME TIME", "1% LOW", "CPU", "GPU", "RAM", "
 /// Longest text each value can show: every cell is measured against its
 /// longest value, so a changing number never moves the row.
 const MAX_VALUES: [&str; 8] = ["1004", "1000.0 ms", "1004", "100%", "100%", "63.9G", "9999 ms", "100.0%"];
-/// One font for labels and values alike: Segoe UI, regular, 10 px.
+/// One font for labels and values alike: Segoe UI Semilight, 10 px.
+/// Weight 350 is a little less bold than regular (400) for a cleaner row.
 const TEXT_PX: f32 = 10.0;
-const TEXT_WEIGHT: i32 = 400;
-const PAD_X: f32 = 9.0;
-const COL_GAP: f32 = 9.0;
+const TEXT_WEIGHT: i32 = 350;
+const PAD_X: f32 = 8.0;
+const COL_GAP: f32 = 8.0;
 const CELL_GAP: f32 = 5.0;
 
 type Rgb = (u32, u32, u32);
 const C_TEXT: Rgb = (242, 244, 248);
-const C_LABEL: Rgb = (184, 192, 204);
-const C_DIM: Rgb = (104, 111, 122);
+const C_LABEL: Rgb = (172, 180, 192);
+const C_DIM: Rgb = (100, 107, 118);
 const C_GOOD: Rgb = (90, 217, 138);
 const C_WARN: Rgb = (245, 196, 81);
 const C_BAD: Rgb = (255, 107, 107);
@@ -129,6 +139,14 @@ struct Rect {
     top: i32,
     right: i32,
     bottom: i32,
+}
+
+#[repr(C)]
+struct MonitorInfo {
+    cb_size: u32,
+    monitor: Rect,
+    work: Rect,
+    flags: u32,
 }
 
 #[repr(C)]
@@ -227,6 +245,8 @@ extern "system" {
     fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
     fn IsWindowVisible(hwnd: Hwnd) -> i32;
     fn IsIconic(hwnd: Hwnd) -> i32;
+    fn MonitorFromWindow(hwnd: Hwnd, flags: u32) -> Hwnd;
+    fn GetMonitorInfoW(monitor: Hwnd, info: *mut MonitorInfo) -> i32;
     fn GetWindowThreadProcessId(hwnd: Hwnd, pid: *mut u32) -> u32;
     fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
     fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
@@ -480,8 +500,8 @@ const IPPROTO_TCP: i32 = 6;
 const TCP_TABLE_OWNER_PID_CONNECTIONS: u32 = 4;
 const MIB_TCP_STATE_ESTAB: u32 = 5;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
-const PROBE_PERIOD_MS: u64 = 500;
-const PROBE_TIMEOUT_MS: u32 = 350;
+const PROBE_PERIOD_MS: u64 = 250;
+const PROBE_TIMEOUT_MS: u32 = 160;
 const PROBE_WINDOW: usize = 20;
 
 type GetExtendedTcpTableFn = unsafe extern "system" fn(*mut c_void, *mut u32, i32, u32, u32, u32) -> u32;
@@ -614,13 +634,13 @@ impl Resolver {
 }
 
 /// Worker that measures latency and packet loss to Roblox's edge. Runs on its
-/// own thread, every 500 ms, and publishes the last RTT (ms, `u32::MAX` =
+/// own thread, every 250 ms, and publishes the last RTT (ms, `u32::MAX` =
 /// none) and the failed share of the last 20 probes (percent * 100, `u32::MAX`
 /// = none).
 struct NetMeter {
     ping: Arc<AtomicU32>,
     loss: Arc<AtomicU32>,
-    /// True only while the panel is on screen over Roblox; the worker sleeps
+    /// True only while the panel is on screen over fullscreen Roblox; the worker sleeps
     /// without probing while it is false.
     active: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
@@ -762,7 +782,7 @@ fn net_worker(pids: Arc<Mutex<Vec<u32>>>, ping: Arc<AtomicU32>, loss: Arc<Atomic
                 }
             }
 
-            // Sleep out the rest of the 500 ms period, waking early on stop.
+            // Sleep out the rest of the 250 ms period, waking early on stop.
             while started.elapsed().as_millis() < PROBE_PERIOD_MS as u128 && !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
@@ -810,6 +830,87 @@ fn premul_bgra(rgb: Rgb, alpha: f32) -> u32 {
     (al << 24) | (r << 16) | (g << 8) | b
 }
 
+/// True when a window of `win_w` x `win_h` covers at least 98% of its monitor
+/// width and height. Borderless F11 fullscreen covers 100%; a normal window
+/// (maximized or not) leaves the taskbar and borders visible and is hidden.
+fn covers_fullscreen(win_w: i64, win_h: i64, mon_w: i64, mon_h: i64) -> bool {
+    win_w > 0 && win_h > 0 && mon_w > 0 && mon_h > 0 && win_w * 100 >= mon_w * FULLSCREEN_PERCENT && win_h * 100 >= mon_h * FULLSCREEN_PERCENT
+}
+
+/// Rounded-square coverage for one pixel center (0..1, anti-aliased edge).
+fn rounded_coverage(px: f32, py: f32, size: f32, radius: f32) -> f32 {
+    let half = size / 2.0;
+    let cx = (px - half).abs();
+    let cy = (py - half).abs();
+    let qx = cx - (half - radius);
+    let qy = cy - (half - radius);
+    let dist = if qx > 0.0 && qy > 0.0 { (qx * qx + qy * qy).sqrt() - radius } else { qx.max(qy) - radius };
+    (0.5 - dist).clamp(0.0, 1.0)
+}
+
+/// Bilinear alpha sample from a straight RGBA logo at normalized (u, v).
+fn logo_alpha(img: &crate::png::Image, u: f32, v: f32) -> f32 {
+    if img.w == 0 || img.h == 0 {
+        return 0.0;
+    }
+    let fx = (u.clamp(0.0, 1.0) * (img.w - 1) as f32).min((img.w - 1) as f32);
+    let fy = (v.clamp(0.0, 1.0) * (img.h - 1) as f32).min((img.h - 1) as f32);
+    let x0 = fx.floor() as u32;
+    let y0 = fy.floor() as u32;
+    let x1 = (x0 + 1).min(img.w - 1);
+    let y1 = (y0 + 1).min(img.h - 1);
+    let tx = fx - x0 as f32;
+    let ty = fy - y0 as f32;
+    let at = |x: u32, y: u32| img.rgba[((y * img.w + x) * 4 + 3) as usize] as f32 / 255.0;
+    let top = at(x0, y0) * (1.0 - tx) + at(x1, y0) * tx;
+    let bot = at(x0, y1) * (1.0 - tx) + at(x1, y1) * tx;
+    (top * (1.0 - ty) + bot * ty).clamp(0.0, 1.0)
+}
+
+/// Draw the Miden mark on a dark rounded square the same size as the Roblox
+/// top-left menu button. Returns premultiplied BGRA pixels for a layered window.
+fn render_esc_icon(size: i32, logo: Option<&crate::png::Image>) -> Vec<u32> {
+    let n = size.max(1);
+    let sf = n as f32;
+    let radius = (10.0 * sf / ESC_SIZE).clamp(2.0, sf / 2.0);
+    let mut out = vec![0u32; (n * n) as usize];
+    let mark_side = sf * 0.62;
+    let mark_origin = (sf - mark_side) / 2.0;
+    let bg = (12.0f32, 13.0f32, 16.0f32);
+    let bg_a = 0.92f32;
+    let fg = (243.0f32, 243.0f32, 243.0f32);
+    for y in 0..n {
+        for x in 0..n {
+            let cov = rounded_coverage(x as f32 + 0.5, y as f32 + 0.5, sf, radius);
+            if cov <= 0.0 {
+                continue;
+            }
+            let mut a = bg_a * cov;
+            let mut r = bg.0 * a;
+            let mut g = bg.1 * a;
+            let mut b = bg.2 * a;
+            if let Some(img) = logo {
+                let u = (x as f32 + 0.5 - mark_origin) / mark_side;
+                let v = (y as f32 + 0.5 - mark_origin) / mark_side;
+                if (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v) {
+                    let la = logo_alpha(img, u, v) * cov;
+                    if la > 0.0 {
+                        r = fg.0 * la + r * (1.0 - la);
+                        g = fg.1 * la + g * (1.0 - la);
+                        b = fg.2 * la + b * (1.0 - la);
+                        a = la + a * (1.0 - la);
+                    }
+                }
+            }
+            out[(y * n + x) as usize] = ((a.clamp(0.0, 1.0) * 255.0).round() as u32) << 24
+                | ((r.clamp(0.0, 255.0)).round() as u32) << 16
+                | ((g.clamp(0.0, 255.0)).round() as u32) << 8
+                | (b.clamp(0.0, 255.0)).round() as u32;
+        }
+    }
+    out
+}
+
 #[derive(Default, Clone, Copy)]
 struct Metrics {
     fps: Option<f64>,
@@ -823,6 +924,14 @@ struct Metrics {
 
 struct Overlay {
     hwnd: Hwnd,
+    esc_hwnd: Hwnd,
+    esc_dc: Hdc,
+    esc_dib: Hbitmap,
+    esc_bits: *mut u32,
+    esc_pixels: Vec<u32>,
+    esc_size: i32,
+    esc_shown: bool,
+    logo: Option<crate::png::Image>,
     pids: Arc<Mutex<Vec<u32>>>,
     watch: Option<PresentWatch>,
     net: NetMeter,
@@ -846,6 +955,9 @@ struct Overlay {
     last_tick: Instant,
     fps_window: VecDeque<(u64, f64)>,
     low_samples: VecDeque<f64>,
+    cpu_smooth: Option<f64>,
+    gpu_smooth: Option<f64>,
+    ram_smooth: Option<f64>,
 }
 
 fn make_dib(_dc: Hdc, w: i32, h: i32, bits: &mut *mut u32) -> (Hbitmap, Hdc) {
@@ -1039,6 +1151,53 @@ impl Overlay {
             }
             self.shown = false;
         }
+        if self.esc_shown && !self.esc_hwnd.is_null() {
+            unsafe {
+                ShowWindow(self.esc_hwnd, SW_HIDE);
+            }
+            self.esc_shown = false;
+        }
+    }
+
+    /// Build the Miden mark surface at the current DPI so it stays sharp.
+    fn ensure_esc(&mut self) {
+        let size = (ESC_SIZE * self.scale).round().max(1.0) as i32;
+        if size == self.esc_size && !self.esc_pixels.is_empty() {
+            return;
+        }
+        unsafe {
+            if !self.esc_dib.is_null() {
+                DeleteObject(self.esc_dib);
+                DeleteDC(self.esc_dc);
+            }
+        }
+        let mut bits: *mut u32 = ptr::null_mut();
+        let (dib, dc) = make_dib(ptr::null_mut(), size, size, &mut bits);
+        self.esc_dib = dib;
+        self.esc_dc = dc;
+        self.esc_bits = bits;
+        self.esc_size = size;
+        self.esc_pixels = render_esc_icon(size, self.logo.as_ref());
+    }
+
+    fn show_esc(&mut self, x: i32, y: i32) {
+        if self.esc_hwnd.is_null() {
+            return;
+        }
+        self.ensure_esc();
+        unsafe {
+            ptr::copy_nonoverlapping(self.esc_pixels.as_ptr(), self.esc_bits, self.esc_pixels.len());
+            GdiFlush();
+            let mut dst = Point { x, y };
+            let mut size = Size { w: self.esc_size, h: self.esc_size };
+            let mut blend = BlendFunction { blend_op: 0, blend_flags: 0, source_constant_alpha: 255, alpha_format: 1 };
+            let mut src = Point { x: 0, y: 0 };
+            UpdateLayeredWindow(self.esc_hwnd, ptr::null_mut(), &mut dst, &mut size, self.esc_dc, &mut src, 0, &mut blend, ULW_ALPHA);
+            if !self.esc_shown {
+                ShowWindow(self.esc_hwnd, SW_SHOWNOACTIVATE);
+                self.esc_shown = true;
+            }
+        }
     }
 
     fn current_pids(&self) -> Vec<u32> {
@@ -1061,6 +1220,9 @@ impl Overlay {
     fn reset_metrics(&mut self) {
         self.fps_window.clear();
         self.low_samples.clear();
+        self.cpu_smooth = None;
+        self.gpu_smooth = None;
+        self.ram_smooth = None;
         for p in &mut self.procs {
             p.last_cpu = None;
         }
@@ -1137,6 +1299,20 @@ impl Overlay {
         out.ping_ms = (p != u32::MAX).then_some(p as f64);
         let l = self.net.loss.load(Ordering::Relaxed);
         out.loss_pct = (l != u32::MAX).then_some(l as f64 / 100.0);
+        // Light smoothing (45% new, 55% last sample) removes single-frame CPU,
+        // GPU and RAM spikes without adding visible delay at 20 Hz.
+        fn smooth(prev: &mut Option<f64>, next: Option<f64>) -> Option<f64> {
+            let value = match (*prev, next) {
+                (Some(old), Some(new)) => Some(old * 0.55 + new * 0.45),
+                (_, Some(new)) => Some(new),
+                _ => None,
+            };
+            *prev = value;
+            value
+        }
+        out.cpu = smooth(&mut self.cpu_smooth, out.cpu);
+        out.gpu = smooth(&mut self.gpu_smooth, out.gpu);
+        out.ram_mb = smooth(&mut self.ram_smooth, out.ram_mb);
         out
     }
 
@@ -1172,7 +1348,8 @@ impl Overlay {
             self.reset_metrics();
             return;
         }
-        // Only on Roblox: visible while a Roblox process owns the foreground.
+        // Only on Roblox fullscreen: the stats and the Miden icon hide in the
+        // Roblox menu and in every windowed or background state.
         let fg = unsafe { GetForegroundWindow() };
         let mut pid = 0u32;
         if fg.is_null() {
@@ -1194,6 +1371,23 @@ impl Overlay {
         let dwm_ok = extended_frame_bounds(fg, &mut rect);
         if !dwm_ok && (unsafe { GetWindowRect(fg, &mut rect) } == 0 || rect.right - rect.left <= 0 || rect.bottom - rect.top <= 0) {
             self.hide();
+            return;
+        }
+        let monitor = unsafe { MonitorFromWindow(fg, 2 /* MONITOR_DEFAULTTONEAREST */) };
+        let mut info: MonitorInfo = unsafe { std::mem::zeroed() };
+        info.cb_size = std::mem::size_of::<MonitorInfo>() as u32;
+        let fullscreen = !monitor.is_null()
+            && unsafe { GetMonitorInfoW(monitor, &mut info) } != 0
+            && covers_fullscreen(
+                (rect.right - rect.left) as i64,
+                (rect.bottom - rect.top) as i64,
+                (info.monitor.right - info.monitor.left) as i64,
+                (info.monitor.bottom - info.monitor.top) as i64,
+            );
+        if !fullscreen {
+            self.hide();
+            self.reset_metrics();
+            self.sync_procs(&pids);
             return;
         }
 
@@ -1219,6 +1413,9 @@ impl Overlay {
             self.shown = true;
         }
         self.present(x, y);
+        // Miden mark over the Roblox top-left menu icon, same size and inset.
+        let inset = (ESC_INSET * scale).round() as i32;
+        self.show_esc(rect.left + inset, rect.top + inset);
     }
 }
 
@@ -1245,12 +1442,23 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
 impl Drop for Overlay {
     fn drop(&mut self) {
         unsafe {
-            KillTimer(self.hwnd, TIMER_ID);
-            DeleteObject(self.font);
+            if !self.hwnd.is_null() {
+                KillTimer(self.hwnd, TIMER_ID);
+            }
+            if !self.esc_hwnd.is_null() {
+                DestroyWindow(self.esc_hwnd);
+            }
+            if !self.font.is_null() {
+                DeleteObject(self.font);
+            }
             DeleteObject(self.dib);
             DeleteDC(self.mem_dc);
             DeleteObject(self.mask_dib);
             DeleteDC(self.mask_dc);
+            if !self.esc_dib.is_null() {
+                DeleteObject(self.esc_dib);
+                DeleteDC(self.esc_dc);
+            }
         }
     }
 }
@@ -1346,6 +1554,22 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
     if hwnd.is_null() {
         return;
     }
+    let esc_hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            class_name.as_ptr(),
+            title.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            ESC_SIZE as i32,
+            ESC_SIZE as i32,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            hinstance,
+            ptr::null_mut(),
+        )
+    };
 
     let mut bits: *mut u32 = ptr::null_mut();
     let (dib, mem_dc) = make_dib(ptr::null_mut(), OW_GUESS as i32, OH as i32, &mut bits);
@@ -1354,6 +1578,14 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
     let net = NetMeter::spawn(Arc::clone(&pids));
     let mut overlay = Box::new(Overlay {
         hwnd,
+        esc_hwnd,
+        esc_dc: ptr::null_mut(),
+        esc_dib: ptr::null_mut(),
+        esc_bits: ptr::null_mut(),
+        esc_pixels: Vec::new(),
+        esc_size: 0,
+        esc_shown: false,
+        logo: crate::png::decode(crate::assets::LOGO_PNG),
         pids,
         watch: PresentWatch::start().ok(),
         net,
@@ -1377,6 +1609,9 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
         last_tick: Instant::now(),
         fps_window: VecDeque::new(),
         low_samples: VecDeque::new(),
+        cpu_smooth: None,
+        gpu_smooth: None,
+        ram_smooth: None,
     });
     overlay.make_fonts();
     unsafe {
@@ -1443,11 +1678,37 @@ mod tests {
         assert_eq!(format_loss(Some(5.26)), "5.3%");
         assert_eq!(format_loss(Some(140.0)), "100.0%");
         assert_eq!(format_loss(None), "—");
-        // Strip geometry: one slim row, both text roles share one small font.
+        // Strip geometry: one slim row, both text roles share one light font.
         assert!((18.0..=22.0).contains(&OH), "strip stays slim");
-        assert!(TEXT_PX <= 10.0 && (TEXT_WEIGHT <= 400), "labels and values share one small regular font");
+        assert!(TEXT_PX <= 10.0 && TEXT_WEIGHT <= 350, "labels and values share one lighter font");
         assert_eq!(LABELS.len(), 8);
         assert_eq!(MAX_VALUES.len(), LABELS.len());
+    }
+
+    #[test]
+    fn fullscreen_needs_full_monitor_cover() {
+        assert!(covers_fullscreen(1920, 1080, 1920, 1080));
+        assert!(covers_fullscreen(2560, 1440, 2560, 1440));
+        assert!(covers_fullscreen(1920, 1080, 1920, 1050));
+        assert!(!covers_fullscreen(1600, 900, 1920, 1080), "windowed 1600x900 hides");
+        assert!(!covers_fullscreen(1920, 1016, 1920, 1080), "taskbar leaves a strip: hides");
+        assert!(!covers_fullscreen(1280, 720, 1920, 1080));
+        assert!(!covers_fullscreen(0, 0, 1920, 1080));
+    }
+
+    #[test]
+    fn esc_mark_draws_center_and_clear_corners() {
+        let logo = crate::png::decode(crate::assets::LOGO_PNG);
+        let px = render_esc_icon(36, logo.as_ref());
+        assert_eq!(px.len(), 36 * 36);
+        assert_eq!(px[0] >> 24, 0, "rounded corner is transparent");
+        assert_eq!(px[35] >> 24, 0, "rounded corner is transparent");
+        let center = px[(18 * 36 + 18) as usize];
+        assert!(center >> 24 > 0, "rounded tile is opaque at the center");
+        let max_alpha = px.iter().map(|p| p >> 24).max().unwrap_or(0);
+        assert!(max_alpha >= 230);
+        let bright = px.iter().filter(|p| ((*p >> 16) & 0xFF) > 180).count();
+        assert!(bright > 20, "Miden mark is visible");
     }
 
     #[test]
@@ -1513,6 +1774,27 @@ mod tests {
         }
     }
 
+    /// Renders the Miden fullscreen icon preview at 2x for visual checks.
+    /// Run: MIDEN_ESC_PNG=preview.png cargo test -p miden-core --lib render_esc_preview_png -- --ignored
+    #[test]
+    #[ignore = "writes the Miden top-left icon preview when MIDEN_ESC_PNG is set"]
+    fn render_esc_preview_png() {
+        let Some(path) = std::env::var_os("MIDEN_ESC_PNG") else { return };
+        let logo = crate::png::decode(crate::assets::LOGO_PNG);
+        let size = 72i32;
+        let px = render_esc_icon(size, logo.as_ref());
+        let mut rgba = Vec::with_capacity(px.len() * 16);
+        for p in &px {
+            let a = (p >> 24) & 0xFF;
+            let up = |c: u32| if a == 0 { 0 } else { ((c * 255 + a / 2) / a).min(255) };
+            for _ in 0..4 {
+                rgba.extend_from_slice(&[up((p >> 16) & 0xFF) as u8, up((p >> 8) & 0xFF) as u8, up(p & 0xFF) as u8, a as u8]);
+            }
+        }
+        let img = crate::png::Image { w: (size * 2) as u32, h: (size * 2) as u32, rgba };
+        std::fs::write(&path, crate::png::encode(&img)).expect("write esc preview");
+    }
+
     /// Renders the docs overlay preview with the real paint path at 2x.
     /// Run: MIDEN_OVERLAY_PNG=docs/shots/overlay.png cargo test -p miden-core --lib render_preview_png -- --ignored
     #[test]
@@ -1525,6 +1807,14 @@ mod tests {
         let (mask_dib, mask_dc) = make_dib(ptr::null_mut(), 1, 1, &mut mbits);
         let mut ov = Box::new(Overlay {
             hwnd: ptr::null_mut(),
+            esc_hwnd: ptr::null_mut(),
+            esc_dc: ptr::null_mut(),
+            esc_dib: ptr::null_mut(),
+            esc_bits: ptr::null_mut(),
+            esc_pixels: Vec::new(),
+            esc_size: 0,
+            esc_shown: false,
+            logo: crate::png::decode(crate::assets::LOGO_PNG),
             pids: Arc::new(Mutex::new(Vec::new())),
             watch: None,
             net: NetMeter { ping: Arc::new(AtomicU32::new(u32::MAX)), loss: Arc::new(AtomicU32::new(u32::MAX)), active: Arc::new(AtomicBool::new(false)), stop: Arc::new(AtomicBool::new(false)), thread: None },
@@ -1548,6 +1838,9 @@ mod tests {
             last_tick: Instant::now(),
             fps_window: VecDeque::new(),
             low_samples: VecDeque::new(),
+            cpu_smooth: None,
+            gpu_smooth: None,
+            ram_smooth: None,
         });
         ov.scale = 2.0;
         ov.make_fonts();

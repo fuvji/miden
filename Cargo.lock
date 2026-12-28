@@ -4,32 +4,32 @@ version = 4
 
 [[package]]
 name = "miden-app"
-version = "1.8.0"
+version = "1.9.0"
 dependencies = [
  "miden-core",
 ]
 
 [[package]]
 name = "miden-cli"
-version = "1.8.0"
+version = "1.9.0"
 dependencies = [
  "miden-core",
 ]
 
 [[package]]
 name = "miden-core"
-version = "1.8.0"
+version = "1.9.0"
 
 [[package]]
 name = "miden-uninstall"
-version = "1.8.0"
+version = "1.9.0"
 dependencies = [
  "miden-core",
 ]
 
 [[package]]
 name = "miden-uri"
-version = "1.8.0"
+version = "1.9.0"
 dependencies = [
  "miden-core",
 ]

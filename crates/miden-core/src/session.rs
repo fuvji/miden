@@ -14,6 +14,7 @@ use crate::win;
 use std::ffi::c_void;
 use std::path::Path;
 use std::ptr;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -73,6 +74,126 @@ struct MonitorInfo {
 }
 
 type WinEventProc = unsafe extern "system" fn(Hook, u32, Hwnd, i32, i32, u32, u32);
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateJobObjectW(lpJobAttributes: *mut c_void, lpName: *const u16) -> Handle;
+    fn SetInformationJobObject(hJob: Handle, infoClass: u32, info: *const c_void, length: u32) -> i32;
+    fn AssignProcessToJobObject(hJob: Handle, hProcess: Handle) -> i32;
+}
+
+const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
+const PROCESS_SET_QUOTA: u32 = 0x0100;
+
+#[repr(C)]
+struct JobBasicLimitInformation {
+    per_process_user_time_limit: i64,
+    per_job_user_time_limit: i64,
+    limit_flags: u32,
+    minimum_working_set_size: usize,
+    maximum_working_set_size: usize,
+    active_process_limit: u32,
+    affinity: usize,
+    priority_class: u32,
+    scheduling_class: u32,
+}
+
+#[repr(C)]
+struct IoCounters {
+    read_operation_count: u64,
+    write_operation_count: u64,
+    other_operation_count: u64,
+    read_transfer_count: u64,
+    write_transfer_count: u64,
+    other_transfer_count: u64,
+}
+
+#[repr(C)]
+struct JobExtendedLimitInformation {
+    basic: JobBasicLimitInformation,
+    io: IoCounters,
+    process_memory_limit: usize,
+    job_memory_limit: usize,
+    peak_process_memory_used: usize,
+    peak_job_memory_used: usize,
+}
+
+/// Windows Job Object with KILL_ON_JOB_CLOSE. Every Roblox process assigned to
+/// it ends the moment Miden exits, crashes or is ended from Task Manager,
+/// because the OS closes the job handle with the Miden process.
+pub struct KillJob {
+    handle: Handle,
+    assigned: HashSet<u32>,
+}
+
+// SAFETY: the handle is an OS job handle; the process list is only touched
+// through &mut self on one thread at a time.
+unsafe impl Send for KillJob {}
+
+impl KillJob {
+    pub fn new() -> Option<Self> {
+        unsafe {
+            let handle = CreateJobObjectW(ptr::null_mut(), ptr::null());
+            if handle.is_null() {
+                return None;
+            }
+            let mut info: JobExtendedLimitInformation = std::mem::zeroed();
+            info.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if SetInformationJobObject(
+                handle,
+                JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                &info as *const JobExtendedLimitInformation as *const c_void,
+                std::mem::size_of::<JobExtendedLimitInformation>() as u32,
+            ) == 0
+            {
+                win::CloseHandle(handle);
+                return None;
+            }
+            Some(Self { handle, assigned: HashSet::new() })
+        }
+    }
+
+    /// Put one process in the job. A failed assignment is not recorded, so
+    /// the next call retries it; a child Roblox process inherits the job
+    /// automatically.
+    pub fn assign(&mut self, pid: u32) {
+        if pid == 0 || self.assigned.contains(&pid) {
+            return;
+        }
+        let mut added = false;
+        unsafe {
+            let process = win::OpenProcess(PROCESS_SET_QUOTA | win::PROCESS_TERMINATE, 0, pid);
+            if !process.is_null() {
+                added = AssignProcessToJobObject(self.handle, process) != 0;
+                win::CloseHandle(process);
+            }
+        }
+        if added {
+            self.assigned.insert(pid);
+        }
+        if self.assigned.len() > 64 {
+            // Keep the set small when many short sessions ran in one Miden life.
+            self.assigned.retain(|p| !win::processes_named("RobloxPlayerBeta.exe").contains(p));
+        }
+    }
+}
+
+impl Drop for KillJob {
+    fn drop(&mut self) {
+        unsafe {
+            win::CloseHandle(self.handle);
+        }
+    }
+}
+
+fn assign_job(job: &mut Option<KillJob>, pids: &[u32]) {
+    if let Some(j) = job.as_mut() {
+        for &pid in pids {
+            j.assign(pid);
+        }
+    }
+}
 
 #[link(name = "user32")]
 extern "system" {
@@ -310,6 +431,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
     self_low_footprint(true);
     let shared_pids: Arc<Mutex<Vec<u32>>> = Arc::new(Mutex::new(Vec::new()));
     let overlay = if overlay { crate::overlay::spawn(Arc::clone(&shared_pids)) } else { None };
+    let mut job = KillJob::new();
     let mut tracked: Vec<Tracked> = Vec::new();
     let mut active = true;
     let mut seen_foreground = false;
@@ -321,6 +443,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
         let pids = roblox_pids();
         if !pids.is_empty() {
             publish_pids(&shared_pids, &pids);
+            assign_job(&mut job, &pids);
             sync_tracked(&mut tracked, &pids, active);
             break;
         }
@@ -341,6 +464,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
                     break;
                 }
                 publish_pids(&shared_pids, &pids);
+                assign_job(&mut job, &pids);
                 let focused = pids.contains(&foreground_pid());
                 if focused {
                     seen_foreground = true;
@@ -364,6 +488,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
                     break;
                 }
                 publish_pids(&shared_pids, &pids);
+                assign_job(&mut job, &pids);
                 sync_tracked(&mut tracked, &pids, active);
                 if tracked.is_empty() {
                     // Processes exist but cannot be opened; poll softly.
@@ -386,6 +511,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
                     break;
                 }
                 publish_pids(&shared_pids, &pids);
+                assign_job(&mut job, &pids);
                 if seen_foreground {
                     let want = in_fullscreen_game(&pids);
                     if want != active {
@@ -417,6 +543,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
                     break;
                 }
                 publish_pids(&shared_pids, &pids);
+                assign_job(&mut job, &pids);
                 sync_tracked(&mut tracked, &pids, active);
             }
             // Messages (including WinEvent callbacks) are delivered here; a
@@ -448,4 +575,34 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
     self_low_footprint(false);
     let report = crate::ops::after_play(backup, full_cleanup);
     SessionReport { cleanup_steps: report.steps, cleanup_bytes: report.removed_bytes, cleanup_items: report.removed_items, pointer_off }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kill_job_ends_assigned_process_when_dropped() {
+        let mut job = KillJob::new().expect("create job object");
+        let mut child = std::process::Command::new("cmd")
+            .args(["/C", "ping -n 30 127.0.0.1 >nul"])
+            .spawn()
+            .expect("spawn helper process");
+        job.assign(child.id());
+        drop(job);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut ended = false;
+        while Instant::now() < deadline {
+            if let Ok(Some(_)) = child.try_wait() {
+                ended = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        if !ended {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert!(ended, "the job object must end the process when its handle closes");
+    }
 }

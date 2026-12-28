@@ -205,6 +205,13 @@ extern "system" {
     fn GlobalLock(hMem: *mut c_void) -> *mut c_void;
     fn GlobalUnlock(hMem: *mut c_void) -> i32;
     fn GlobalFree(hMem: *mut c_void) -> *mut c_void;
+    fn CreateMutexW(lpMutexAttributes: *mut c_void, bInitialOwner: i32, lpName: *const u16) -> *mut c_void;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn FindWindowW(lpClassName: *const u16, lpWindowName: *const u16) -> Hwnd;
+    fn IsWindowVisible(hWnd: Hwnd) -> i32;
 }
 
 /// Pixel size from a PNG header, or (0, 0) when the bytes are not a PNG.
@@ -791,6 +798,8 @@ struct App {
     /// True after an open-window auto-install started, so a failed download
     /// does not restart every second.
     auto_install: bool,
+    /// Kills every assigned Roblox process when Miden exits or is ended.
+    job: Option<miden_core::session::KillJob>,
 }
 
 fn rebuild_layout(app: &mut App) {
@@ -1558,6 +1567,11 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             } else if wparam == STATE_TIMER {
                 let mut repaint = false;
                 let running = ops::roblox_running();
+                if let Some(job) = app.job.as_mut() {
+                    for pid in win::processes_named("RobloxPlayerBeta.exe") {
+                        job.assign(pid);
+                    }
+                }
                 if running != app.info.running {
                     app.info.running = running;
                     repaint = true;
@@ -1610,10 +1624,17 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             0
         }
         WM_CLOSE => {
+            // Closing Miden ends every Roblox process tied to this session.
+            if let Some(job) = app.job.take() {
+                drop(job);
+            }
             DestroyWindow(hwnd);
             0
         }
         WM_DESTROY => {
+            if let Some(job) = app.job.take() {
+                drop(job);
+            }
             PostQuitMessage(0);
             0
         }
@@ -1626,6 +1647,31 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
 /// Open the Miden window and run its message loop until the window closes.
 pub fn run(info: Info) {
     let _ = console::attach; // console is only used by flag driven modes
+    // One Miden window per user session. A second launch focuses the open
+    // window (even when hidden during a game session) and exits at once.
+    let mutex_name = wide("Local\\MidenSingleInstance");
+    let mutex = unsafe { CreateMutexW(ptr::null_mut(), 0, mutex_name.as_ptr()) };
+    // Read the error immediately after CreateMutexW: other Win32 calls can
+    // reset the thread's last-error value.
+    let already_open = if mutex.is_null() { 0 } else { unsafe { miden_core::win::GetLastError() } } == 183;
+    if already_open && std::env::var_os("MIDEN_ALLOW_MULTI").is_none() {
+        let class = wide("MidenWindow");
+        let existing = unsafe { FindWindowW(class.as_ptr(), ptr::null()) };
+        if !existing.is_null() {
+            unsafe {
+                if IsWindowVisible(existing) == 0 {
+                    ShowWindow(existing, 5 /* SW_SHOW */);
+                }
+                SetForegroundWindow(existing);
+            }
+        }
+        return;
+    }
+    // Silent self-update: check GitHub in the background so it never delays
+    // the window. Only the installed copy updates; the next start uses it.
+    std::thread::spawn(|| {
+        let _ = miden_core::install::auto_update_once(false);
+    });
     if !init_gdiplus() {
         eprintln!("miden: could not start GDI+");
         return;
@@ -1694,7 +1740,13 @@ pub fn run(info: Info) {
         cursor_hand,
         root_seen: None,
         auto_install: false,
+        job: miden_core::session::KillJob::new(),
     });
+    if let Some(job) = app.job.as_mut() {
+        for pid in win::processes_named("RobloxPlayerBeta.exe") {
+            job.assign(pid);
+        }
+    }
     {
         let painter = Painter { gp, g: fonts.measure_g, fonts, scale };
         app.layout = Layout::compute(&painter, width as f32, height as f32);
@@ -1764,6 +1816,7 @@ pub fn run(info: Info) {
     // every panel box is freed before the loop ends.
     panels::close_all();
     drop(app);
+    let _ = mutex;
 }
 
 #[cfg(test)]
