@@ -1,18 +1,20 @@
 //! Debloat tables and the per-platform shader policy.
 //!
 //! The lists only name assets that the Roblox Player never needs: Studio-only
-//! editors and tools, dead or test files, and desktop-unused UI textures.
-//! Runtime assets stay lean but complete: the files the app needs to start
-//! (patch configs, place shells, BuilderIcons fonts, the four runtime model
-//! packs), the Avatar preview assets, gameplay UI textures and fonts. Sky,
-//! sounds, thumbnail models, the app texture pack, FoundationImages and the
-//! console-only TenFoot emote art are erased.
+//! editors and tools, dead or test files, Avatar bloat, and desktop-unused UI
+//! textures. The build is stripped to the launch anchors: seven patch configs,
+//! two place shells, BuilderIcons fonts and map, the two runtime model packs,
+//! one UI font slot (`BuilderSans-Regular.otf`), and the three compositing
+//! meshes not named in the eraseremove list. Everything else in
+//! `content/avatar` is erased, as are sky, sounds, thumbnail models, the app
+//! texture pack, FoundationImages, the console-only TenFoot emote art, the
+//! Avatar editor art and every other shipped font. `content/textures/ui`
+//! stays and gets the Miden frosted-glass style.
 
 use crate::model::Platform;
 
 /// `content/textures` folders the player never needs: Roblox Studio tooling
-/// only. Avatar editor art (`AvatarEditorImages`) stays: the in-game Avatar
-/// page uses it.
+/// only.
 pub const STUDIO_TEXTURE_DIRS: &[&str] = &[
     "AssetManager",
     "AvatarImporter",
@@ -78,8 +80,15 @@ pub const STUDIO_TEXTURE_FILES: &[&str] = &[
 
 /// `content/textures` folders wiped for the lightest build: the developer
 /// console art, VR status icons, the self-view camera icons, the huge
-/// skybox cube maps and water maps that the Avatar preview does not draw.
-pub const TEXTURE_JUNK_DIRS: &[&str] = &["DevConsole", "VRStatus", "SelfView", "sky", "water"];
+/// skybox cube maps and water maps, the Avatar editor art and the plastic
+/// material maps. None is needed to start Roblox, and the game builds its
+/// own materials from the cloud.
+pub const TEXTURE_JUNK_DIRS: &[&str] = &["DevConsole", "VRStatus", "SelfView", "sky", "water", "AvatarEditorImages", "plastic"];
+
+/// Loose `content/textures` files that the Player does not need to start:
+/// the BRDF lookup, studs, wang index and noise maps. The custom Miden face
+/// (`face.png`) and ForceField maps stay.
+pub const TEXTURE_JUNK_FILES: &[&str] = &["brdfLUT.dds", "studs.dds", "wangIndex.dds", "noise.dds"];
 
 /// `content` subfolders wiped for the lightest build. The Avatar menu and its
 /// 3D character preview draw from `content/avatar` and `content/textures`
@@ -117,11 +126,11 @@ pub const EXTRA_JUNK_DIRS: &[&str] = &["translations", "textures"];
 /// preview and cost 2.6 MB.
 pub const EXTRA_LUAPACKAGE_KEEP: &[&str] = &["BuilderIcons"];
 
-/// `ExtraContent/models` children that stay: the app shells (Roblox crashes
-/// without UniversalApp and InExperience) and the two small packs the Avatar
-/// menu uses. Everything else inside that folder (licenses, voice patches,
-/// other payloads) is erased.
-pub const EXTRA_MODEL_KEEP: &[&str] = &["UniversalApp", "InExperience", "AvatarContextMenu", "AccessoryAdjustment"];
+/// `ExtraContent/models` children that stay: the two app shells. Roblox
+/// crashes on start without UniversalApp and InExperience. Everything else
+/// inside that folder (licenses, voice patches, the Avatar menu packs and
+/// every other payload) is erased.
+pub const EXTRA_MODEL_KEEP: &[&str] = &["UniversalApp", "InExperience"];
 
 /// Everything Roblox writes into `%LOCALAPPDATA%\Roblox` while a session
 /// runs that only costs space or leaves a trace: logs and crash dumps, the
@@ -158,22 +167,43 @@ pub const POST_PLAY_PATHS: &[&str] = &[
 /// engine, so no file-name marker is treated as junk.
 pub const EXTRA_PLACES_DIR: &str = "places";
 
-/// Test places shipped with every client, plus the VR first-run tutorial
-/// place that desktop players never open.
-pub const JUNK_PLACE_MARKERS: &[&str] = &["Test.rbxl", "UnitTest", "VRFTUX"];
+/// Test places shipped with every client, the VR first-run tutorial place
+/// and the unused Maquettes shell. `Mobile.rbxl` and `MobileChatPlace.rbxl`
+/// stay: the app needs both to start.
+pub const JUNK_PLACE_MARKERS: &[&str] = &["Test.rbxl", "UnitTest", "VRFTUX", "Maquettes"];
 
-/// `content/fonts` files that stay: the four Builder Sans UI slots (written
-/// by the font logic) and the Builder Sans family map the engine reads them
-/// through. Every other shipped font file is erased; Miden's Fonts menu keeps
-/// the built-in faces it offers in its own `roblox-fonts` folder.
-pub const FONT_SLOTS: [&str; 4] = ["BuilderSans-Regular.otf", "BuilderSans-Medium.otf", "BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf"];
+/// `content/fonts` files that stay: one Builder Sans UI slot (written by the
+/// font logic) and the Builder Sans family map the engine reads it through.
+/// Every other shipped font file, including the Bold, ExtraBold and Medium
+/// slots, is erased; Miden's Fonts menu keeps the built-in faces it offers in
+/// its own `roblox-fonts` folder.
+pub const FONT_SLOTS: [&str; 1] = ["BuilderSans-Regular.otf"];
 pub const FONT_FAMILY_KEEP: &str = "families/BuilderSans.json";
+
+/// Extra `content/avatar` folders and loose files erased after the
+/// eraseremove list. The `compositing` folder stays except for the three
+/// meshes listed in [`COMPOSITING_ERASE_FILES`]; no other compositing mesh
+/// is touched.
+pub const AVATAR_JUNK_DIRS: &[&str] = &["abilities", "animations", "heads", "meshes", "scripts", "ugcValidation", "unification"];
+pub const AVATAR_JUNK_FILES: &[&str] = &[
+    "character.rbxm",
+    "characterR15.rbxm",
+    "characterR15DynamicHeadV2.rbxm",
+    "characterR6NoFace.rbxm",
+    "defaultDynamicHead.rbxm",
+    "defaultPants.rbxm",
+    "defaultShirt.rbxm",
+    "morpherEditorR15.rbxmx",
+    "morpherEditorR6.rbxmx",
+];
+pub const COMPOSITING_ERASE_FILES: &[&str] = &["CompositFullAtlasBaseTexture.mesh", "CompositFullAtlasOverlayTexture.mesh", "CompositTShirt.mesh"];
 
 /// Every other built-in Roblox font family the engine can ask for: the
 /// families behind Enum.Font and the built-in Google fonts. Games use these
-/// for in-game text. Each one gets a tiny family map that points at the four
-/// Builder Sans slots, so in-game text draws the active Miden font instead of
-/// turning invisible once Roblox's own font files are erased.
+/// for in-game text. Each one gets a tiny family map that points every face
+/// at the single Builder Sans Regular slot, so in-game text draws the active
+/// Miden font instead of turning invisible once Roblox's own font files are
+/// erased.
 pub const FONT_FAMILIES: &[&str] = &[
     "AccanthisADFStd",
     "AmaticSC",

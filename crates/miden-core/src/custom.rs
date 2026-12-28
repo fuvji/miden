@@ -1,15 +1,19 @@
 //! Miden-styled Roblox assets generated at optimize time: the emote wheel
-//! textures (dark glass, mint and violet, Miden mark in the centre) and the
-//! spawn ForceField bubble textures. Nothing is embedded except the existing
-//! 256 px Miden mark; everything else is drawn and compressed here, so the
-//! textures cost bytes on disk and almost nothing in Miden.exe.
+//! textures (very translucent dark glass, mint and violet hairline art, Miden
+//! mark in the centre), the spawn ForceField bubble textures and the restyled
+//! gameplay UI (frosted translucent Miden palette, sharp shapes kept). Nothing
+//! is embedded except the existing 256 px Miden mark; everything else is drawn,
+//! re-coloured and compressed here, so the textures cost bytes on disk and
+//! almost nothing in Miden.exe.
 
 use crate::assets;
 use crate::png::{self, Image};
 
 /// Text hidden in the PNG `Software` text chunk of every generated emote
 /// texture. `verify` checks it instead of re-rendering the art.
-pub const EMOTE_MARKER: &str = "MidenEmoteV1";
+pub const EMOTE_MARKER: &str = "MidenEmoteV2";
+/// Text hidden in the PNG `Software` text chunk of every restyled UI texture.
+pub const UI_MARKER: &str = "MidenUI1";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EmoteKind {
@@ -78,9 +82,15 @@ pub const EMOTE_JUNK_SUBDIRS: &[&str] = &["TenFoot", "Editor/TenFoot"];
 /// Names of the spawn ForceField bubble textures.
 pub const FORCEFIELD_FILES: &[&str] = &["forcefield_glow_main.dds", "forcefield_vortex_main.dds"];
 
-/// True when a PNG was written by this module.
+/// True when a PNG was written by this module's emote renderer.
 pub fn has_emote_marker(bytes: &[u8]) -> bool {
     let needle = EMOTE_MARKER.as_bytes();
+    bytes.windows(needle.len()).any(|w| w == needle)
+}
+
+/// True when a PNG was restyled by this module's UI pass.
+pub fn has_ui_marker(bytes: &[u8]) -> bool {
+    let needle = UI_MARKER.as_bytes();
     bytes.windows(needle.len()).any(|w| w == needle)
 }
 
@@ -195,32 +205,36 @@ const SPOKES: [(f32, f32); 8] = [
     (0.923_879_5, -0.382_683_43),
 ];
 
-/// Dark glass disc rim shared by the background circle and the editor wheel.
+/// Very translucent dark glass disc with a hairline inset rim, shared by the
+/// background circle and the editor wheel.
 fn draw_disc(layer: &mut Layer, dx: f32, dy: f32, s: f32, radius: f32) {
     let dist = (dx * dx + dy * dy).sqrt();
     let cov = clamp01(radius - dist + 0.5);
     if cov <= 0.0 {
         return;
     }
-    // Flat dark glass base: cheap to compress, calm behind the emotes.
-    layer.over([0.048, 0.058, 0.088], 0.93 * cov);
-    // Rim ring, mint to violet around the circle, with a thin inner glow.
-    let rim_w = (s * 0.013).max(2.0);
-    let rim_cov = clamp01(rim_w * 0.5 + 0.5 - (dist - (radius - rim_w * 0.5)).abs());
+    // A light glass veil: 20-30% alpha keeps the game fully visible behind it.
+    layer.over([0.055, 0.070, 0.105], 0.25 * cov);
+    let inner = clamp01(1.0 - dist / radius);
+    layer.over([0.22, 0.32, 0.40], 0.045 * inner * inner * cov);
     let ang = dy.atan2(dx);
-    let rim_col = mix3([0.353, 0.851, 0.541], [0.761, 0.651, 1.0], 0.5 + 0.5 * (ang - 0.6).sin());
-    layer.over(rim_col, rim_cov * 0.85 * cov);
-    let rim_glow = (-((dist - (radius - rim_w * 2.2)) / (s * 0.018)).powi(2)).exp();
-    layer.over(rim_col, rim_glow * 0.22 * cov);
+    let rim_col = gradient(clamp01(0.5 + 0.5 * (ang - 0.6).sin()));
+    // Thin inset mint-to-violet rim, 1.2 px or less on screen at every scale.
+    let rim_w = (s * 0.0045).max(1.2);
+    let rim_r = radius - (s * 0.012).max(2.5);
+    let rim_cov = clamp01(rim_w * 0.5 + 0.5 - (dist - rim_r).abs());
+    layer.over(mix3(rim_col, [1.0, 1.0, 1.0], 0.16), rim_cov * 0.82 * cov);
+    let rim_glow = (-((dist - rim_r) / (s * 0.012)).powi(2)).exp();
+    layer.over(rim_col, rim_glow * 0.10 * cov);
 }
 
-/// Spokes between the eight emotes: bright at the centre, fading outward.
+/// Hairline spokes between the eight emotes: crisp core, faint glow.
 fn draw_spokes(layer: &mut Layer, dx: f32, dy: f32, s: f32, radius: f32, inner: f32) {
     let dist = (dx * dx + dy * dy).sqrt();
     if dist < inner - 1.0 || dist > radius + 1.0 {
         return;
     }
-    let fade_start = s * 0.30;
+    let fade_start = s * 0.24;
     let fade_end = radius * 0.985;
     let fade = if dist <= fade_start {
         1.0
@@ -230,8 +244,8 @@ fn draw_spokes(layer: &mut Layer, dx: f32, dy: f32, s: f32, radius: f32, inner: 
     if fade <= 0.0 {
         return;
     }
-    let core_w = (s * 0.0032).max(1.3);
-    let glow_w = (s * 0.010).max(3.0);
+    let core_w = (s * 0.0018).max(1.0);
+    let glow_w = (s * 0.0055).max(2.0);
     let col = gradient(clamp01((dist - inner) / (radius - inner)) * 0.8 + 0.1);
     for (ux, uy) in SPOKES {
         let perp = (dx * uy - dy * ux).abs();
@@ -240,33 +254,34 @@ fn draw_spokes(layer: &mut Layer, dx: f32, dy: f32, s: f32, radius: f32, inner: 
         }
         let core = clamp01(core_w * 0.5 + 0.5 - perp);
         let glow = (-(perp / glow_w).powi(2)).exp();
-        layer.glow(col, glow * 0.24 * fade);
-        layer.over(mix3(col, [1.0, 1.0, 1.0], 0.18), core * 0.92 * fade);
+        layer.glow(col, glow * 0.10 * fade);
+        layer.over(mix3(col, [1.0, 1.0, 1.0], 0.22), core * 0.55 * fade);
     }
 }
 
-/// Dark centre medallion with the Miden mark.
+/// Translucent centre medallion with a hairline ring and the Miden mark.
 fn draw_center(layer: &mut Layer, dx: f32, dy: f32, s: f32, hole_r: f32) {
     let dist = (dx * dx + dy * dy).sqrt();
     let cov = clamp01(hole_r - dist + 0.5);
     if cov <= 0.0 {
         return;
     }
-    // Flat dark medallion with a gradient ring and the Miden mark.
-    layer.over([0.030, 0.038, 0.058], 0.97 * cov);
+    layer.over([0.040, 0.052, 0.080], 0.44 * cov);
+    let inner = clamp01(1.0 - dist / hole_r);
+    layer.over([0.16, 0.22, 0.28], 0.05 * inner * inner * cov);
     let ang = dy.atan2(dx);
-    let ring_col = mix3([0.353, 0.851, 0.541], [0.761, 0.651, 1.0], 0.5 + 0.5 * (ang + 0.4).sin());
-    let ring_w = (s * 0.008).max(1.6);
+    let ring_col = gradient(clamp01(0.5 + 0.5 * (ang + 0.4).sin()));
+    let ring_w = (s * 0.0032).max(1.0);
     let ring_cov = clamp01(ring_w * 0.5 + 0.5 - (dist - (hole_r - ring_w * 0.6)).abs());
-    layer.over(ring_col, ring_cov * 0.9 * cov);
+    layer.over(ring_col, ring_cov * 0.62 * cov);
     // Miden mark.
     let logo = logo_image();
-    let l = s * 0.43;
+    let l = s * 0.40;
     let u = (dx + l * 0.5) / l;
     let v = (dy + l * 0.5) / l;
     let a = logo_alpha(logo, u, v);
     if a > 0.0 {
-        layer.over([0.957, 0.985, 0.965], a * 0.98 * cov);
+        layer.over([0.957, 0.985, 0.965], a * 0.94 * cov);
     }
 }
 
@@ -327,7 +342,7 @@ fn render_selected_gradient(w: u32, h: u32) -> Image {
             let nx = xf / wf;
             let col = gradient(nx);
             let radial = ((xf - wf * 0.35).powi(2) / (wf * 0.62).powi(2) + (yf - hf * 0.5).powi(2) / (hf * 0.62).powi(2)).sqrt();
-            let a = (0.34 * (1.0 - radial * 0.75).clamp(0.25, 1.0)) * cov;
+            let a = (0.64 * (1.0 - radial * 0.55).clamp(0.35, 1.0)) * cov;
             let mut layer = Layer::new();
             layer.over(col, a);
             layer.write(&mut img.rgba, ((y * w + x) * 4) as usize);
@@ -352,8 +367,8 @@ fn render_selected_line(w: u32, h: u32) -> Image {
             let glow_w = (wf * 0.30).max(1.2);
             let glow = (-(dx / glow_w).powi(2)).exp();
             let mut layer = Layer::new();
-            layer.glow(col, glow * 0.40 * fade);
-            layer.over(mix3(col, [1.0, 1.0, 1.0], 0.30), core * 0.92 * fade);
+            layer.glow(col, glow * 0.16 * fade);
+            layer.over(mix3(col, [1.0, 1.0, 1.0], 0.34), core * 0.88 * fade);
             layer.write(&mut img.rgba, ((y * w + x) * 4) as usize);
         }
     }
@@ -384,10 +399,14 @@ fn recolor_original(kind: EmoteKind, orig: &[u8]) -> Option<Vec<u8>> {
             out.rgba[i] = (col[0] * 255.0 + 0.5) as u8;
             out.rgba[i + 1] = (col[1] * 255.0 + 0.5) as u8;
             out.rgba[i + 2] = (col[2] * 255.0 + 0.5) as u8;
-            out.rgba[i + 3] = a;
+            // Selected states stay clearly visible but translucent: at most
+            // 70% alpha for the fills and highlights, 92% for the thin line.
+            let cap = if kind == EmoteKind::SelectedLine { 235.0 } else { 178.0 };
+            out.rgba[i + 3] = (a as f32).min(cap) as u8;
         }
     }
-    Some(out.rgba).map(|rgba| encode_png(&Image { w: img.w, h: img.h, rgba }, EMOTE_MARKER))
+    let img = Image { w: img.w, h: img.h, rgba: out.rgba };
+    Some(encode_png_palette(&img, EMOTE_MARKER).unwrap_or_else(|| encode_png(&img, EMOTE_MARKER)))
 }
 
 /// Render one emote texture. `original` is Roblox's PNG when it is still on
@@ -407,14 +426,8 @@ pub fn render_emote(kind: EmoteKind, w: u32, h: u32, original: Option<&[u8]>) ->
         EmoteKind::SelectedLine => render_selected_line(w, h),
         EmoteKind::EditorHighlight => render_selected_gradient(w, h),
     };
-    match kind {
-        // The big wheels are flat glass, gradient rings and the mark: an
-        // indexed palette keeps them tiny with no visible loss.
-        EmoteKind::CircleBackground | EmoteKind::SegmentedCircle | EmoteKind::EditorWheel => {
-            encode_png_palette(&img, EMOTE_MARKER).unwrap_or_else(|| encode_png(&img, EMOTE_MARKER))
-        }
-        _ => encode_png(&img, EMOTE_MARKER),
-    }
+    // Indexed palette output keeps every wheel texture tiny with no visible loss.
+    encode_png_palette(&img, EMOTE_MARKER).unwrap_or_else(|| encode_png(&img, EMOTE_MARKER))
 }
 
 // ---------- PNG writer with a small fixed-Huffman deflate compressor ----------
@@ -839,7 +852,9 @@ fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
     let c = s * 0.5;
     let mint = [0.353, 0.851, 0.541];
     let teal = [0.561, 0.890, 0.816];
+    let sky = [0.50, 0.76, 1.0];
     let violet = [0.761, 0.651, 1.0];
+    let frost = [0.94, 0.99, 0.97];
     for y in 0..size {
         for x in 0..size {
             let dx = x as f32 + 0.5 - c;
@@ -849,33 +864,53 @@ fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
                 continue;
             }
             let ang = dy.atan2(dx);
-            let edge = smooth(1.0, 0.86, dist);
-            let (col, a) = if which == 0 {
-                // forcefield_glow_main: a soft mint-to-violet aura ring with a
-                // faint six-point spark inside.
-                let ring = (-((dist - 0.64) / 0.24).powi(2)).exp();
-                let core = (-(dist / 0.34).powi(2)).exp();
-                let shimmer = 0.86 + 0.14 * (6.0 * ang + 7.0 * dist).sin();
-                let alpha = (ring * 0.82 + core * 0.12) * shimmer * edge;
-                let t = clamp01(0.5 + 0.5 * (ang - 0.5).sin() * 0.7 + (dist - 0.5) * 0.4);
-                let col = if t < 0.5 { mix3(mint, teal, t * 2.0) } else { mix3(teal, violet, (t - 0.5) * 2.0) };
-                (col, clamp01(alpha))
+            // Iridescent mint -> teal -> sky -> violet that drifts around the bubble.
+            let phase = 0.5 + 0.5 * (ang + dist * 1.8).sin();
+            let iris = if phase < 0.34 {
+                mix3(mint, teal, phase / 0.34)
+            } else if phase < 0.68 {
+                mix3(teal, sky, (phase - 0.34) / 0.34)
             } else {
-                // forcefield_vortex_main: swirling bubble streaks that wrap
-                // around the field, with a full base so the bubble stays whole.
-                let swirl = 0.5 + 0.5 * (6.0 * ang + 10.0 * dist + 1.5 * (4.0 * ang - 7.0 * dist).sin()).sin();
-                let bands = (-((dist - 0.62) / 0.36).powi(2)).exp();
-                let rays = 0.25 + 0.75 * swirl.powf(1.3);
-                let alpha = bands * (0.30 + 0.62 * rays) * edge;
-                let t = clamp01(0.55 * dist + 0.45 * (0.5 + 0.5 * (ang * 2.0).sin()));
-                let col = mix3(teal, violet, t);
-                (col, clamp01(alpha * 0.9))
+                mix3(sky, violet, (phase - 0.68) / 0.32)
             };
-            let i = ((y * size + x) * 4) as usize;
-            rgba[i] = (col[0] * 255.0 + 0.5) as u8;
-            rgba[i + 1] = (col[1] * 255.0 + 0.5) as u8;
-            rgba[i + 2] = (col[2] * 255.0 + 0.5) as u8;
-            rgba[i + 3] = (a * 255.0 + 0.5) as u8;
+            // Clean bubble envelope with a crisp rim at 86% radius.
+            let rim_r = 0.86;
+            let rim = (-((dist - rim_r) / 0.022).powi(2)).exp();
+            let rim_halo = (-((dist - rim_r) / 0.085).powi(2)).exp();
+            let outer = smooth(1.0, 0.955, dist);
+            let mut layer = Layer::new();
+            if which == 0 {
+                // forcefield_glow_main: faint glass veil, crisp iridescent rim
+                // and two clean lens highlights.
+                let veil = 0.045 + 0.035 * smooth(0.90, 0.10, dist);
+                let center = (-(dist / 0.16).powi(2)).exp() * 0.07;
+                layer.over(mix3(teal, iris, 0.45), (veil + center) * outer);
+                layer.over(mix3(iris, frost, 0.28), (rim * 0.72 + rim_halo * 0.10) * outer);
+                let lens1 = (-((ang + 2.15) / 0.28).powi(2)).exp() * (-((dist - 0.66) / 0.085).powi(2)).exp();
+                let lens2 = (-((ang + 1.75) / 0.11).powi(2)).exp() * (-((dist - 0.78) / 0.050).powi(2)).exp();
+                layer.over(frost, (lens1 * 0.55 + lens2 * 0.50).min(0.75) * outer);
+            } else {
+                // forcefield_vortex_main: faint base, a smooth three-arm silk
+                // swirl with a quiet counter-swirl and an iris rim.
+                let silk = 0.5 + 0.5 * (3.0 * ang + 15.0 * dist + 1.1 * (2.0 * ang - 8.0 * dist).sin()).sin();
+                let counter = 0.5 + 0.5 * (-2.0 * ang + 10.0 * dist + 0.7 * (3.0 * ang + 6.0 * dist).sin()).sin();
+                let arms = 0.72 * silk.powf(1.9) + 0.28 * counter.powf(2.2);
+                let envelope = smooth(0.05, 0.72, dist) * (1.0 - 0.55 * smooth(0.86, 0.97, dist));
+                let veil = 0.040 + 0.030 * (1.0 - dist);
+                let swirl_col = mix3(mix3(mint, teal, counter), iris, 0.55);
+                layer.over(mix3(teal, violet, 0.5 + 0.5 * ang.sin()), (veil + counter.powf(3.0) * 0.08) * outer);
+                layer.over(swirl_col, arms * 0.42 * envelope * outer);
+                layer.over(mix3(iris, frost, 0.20), (rim * 0.48 + rim_halo * 0.10) * outer);
+            }
+            // Stay a translucent bubble at every point (at most 90% alpha).
+            if layer.a > 0.90 {
+                let k = 0.90 / layer.a;
+                layer.r *= k;
+                layer.g *= k;
+                layer.b *= k;
+                layer.a = 0.90;
+            }
+            layer.write(&mut rgba, ((y * size + x) * 4) as usize);
         }
     }
     rgba
@@ -1034,6 +1069,199 @@ pub fn forcefield_files() -> Vec<(&'static str, Vec<u8>)> {
         .clone()
 }
 
+/// Compress one image as a tight indexed PNG when it fits a palette, else as RGBA.
+pub fn encode_small_png(img: &Image, marker: &str) -> Vec<u8> {
+    encode_png_palette(img, marker).unwrap_or_else(|| encode_png(img, marker))
+}
+
+// ---------- Miden UI style (every PNG under content/textures/ui) ----------
+
+/// Nine-stop cool neutral ramp from deep glass to Miden frost white.
+const UI_NEUTRAL_RAMP: [[f32; 3]; 9] = [
+    [0.031, 0.043, 0.063],
+    [0.063, 0.086, 0.118],
+    [0.118, 0.149, 0.188],
+    [0.204, 0.251, 0.290],
+    [0.337, 0.392, 0.424],
+    [0.494, 0.557, 0.580],
+    [0.659, 0.729, 0.737],
+    [0.831, 0.902, 0.894],
+    [0.949, 0.988, 0.969],
+];
+
+/// Miden accent hues in degrees, in rising order, and their colours.
+const UI_ACCENT_HUES: [f32; 6] = [38.0, 148.0, 172.0, 208.0, 258.0, 342.0];
+const UI_ACCENT_COLS: [[f32; 3]; 6] = [
+    [0.98, 0.78, 0.42], // amber
+    [0.353, 0.851, 0.541], // mint
+    [0.561, 0.890, 0.816], // teal
+    [0.50, 0.76, 1.0],   // sky
+    [0.761, 0.651, 1.0], // violet
+    [0.96, 0.50, 0.62],  // rose
+];
+
+fn rgb_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let mx = r.max(g).max(b);
+    let mn = r.min(g).min(b);
+    let d = mx - mn;
+    let s = if mx > 0.0 { d / mx } else { 0.0 };
+    let mut h = 0.0f32;
+    if d > 0.0 {
+        h = if mx == r {
+            60.0 * ((g - b) / d).rem_euclid(6.0)
+        } else if mx == g {
+            60.0 * (((b - r) / d) + 2.0)
+        } else {
+            60.0 * (((r - g) / d) + 4.0)
+        };
+    }
+    (h.rem_euclid(360.0), s, mx)
+}
+
+/// Map one RGBA pixel into the Miden UI look: cool frosted glass for neutral
+/// pixels, mint/teal/sky/violet/amber/rose accents for colour, and a cap below
+/// full opacity so panels stay translucent while shapes and edges stay sharp.
+fn ui_style_pixel(r: f32, g: f32, b: f32, a: u8) -> [u8; 4] {
+    if a == 0 {
+        return [0, 0, 0, 0];
+    }
+    let (h, s, v) = rgb_hsv(r, g, b);
+    // Near-neutral pixels (low actual colour span, even if they are dark blue-grey)
+    // take the frosted glass ramp; only clearly coloured pixels get accents.
+    let col = if s * v < 0.14 || v < 0.055 {
+        // Neutral: follow the cool deep-glass to frost-white ramp.
+        let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let pos = lum.clamp(0.0, 1.0) * (UI_NEUTRAL_RAMP.len() - 1) as f32;
+        let i = (pos.floor() as usize).min(UI_NEUTRAL_RAMP.len() - 2);
+        let t = pos - i as f32;
+        mix3(UI_NEUTRAL_RAMP[i], UI_NEUTRAL_RAMP[i + 1], t)
+    } else {
+        // Colour: map the hue onto the Miden accent ring, keep source shading.
+        let mut base = UI_ACCENT_COLS[0];
+        for k in 0..6 {
+            let h0 = UI_ACCENT_HUES[k];
+            let h1 = if k == 5 { UI_ACCENT_HUES[0] + 360.0 } else { UI_ACCENT_HUES[k + 1] };
+            let hh = if h < h0 && k == 5 { h + 360.0 } else { h };
+            if hh >= h0 && hh <= h1 {
+                let c0 = UI_ACCENT_COLS[k];
+                let c1 = UI_ACCENT_COLS[(k + 1) % 6];
+                base = mix3(c0, c1, (hh - h0) / (h1 - h0));
+                break;
+            }
+        }
+        let lit = 0.36 + 0.70 * v;
+        let mut c = [base[0] * lit, base[1] * lit, base[2] * lit];
+        let frost = [0.92, 0.98, 0.96];
+        c = mix3(c, frost, ((v - 0.78) / 0.22).clamp(0.0, 1.0) * 0.50);
+        let shadow = [0.045, 0.060, 0.085];
+        c = mix3(c, shadow, (1.0 - v * 2.4).clamp(0.0, 1.0) * 0.45);
+        [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0)]
+    };
+    let lum_out = 0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2];
+    // Dark glass panels sit near 75% alpha, bright glyphs near 88%:
+    // translucent everywhere, still crisp and readable.
+    let cap = 0.74 + 0.14 * lum_out;
+    let alpha = ((a as f32 / 255.0) * cap * 255.0 + 0.5) as u8;
+    [
+        (col[0] * 255.0 + 0.5) as u8,
+        (col[1] * 255.0 + 0.5) as u8,
+        (col[2] * 255.0 + 0.5) as u8,
+        alpha,
+    ]
+}
+
+fn be32(b: &[u8]) -> u32 {
+    u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+}
+
+/// Palette PNGs (most large Roblox UI art) only need their colour table
+/// translated: every pixel index, row filter and compressed IDAT stream stays
+/// untouched, so the restyled texture keeps Roblox's exact pixel data and
+/// stays as small as the original.
+fn style_ui_palette_png(original: &[u8]) -> Option<Vec<u8>> {
+    const SIG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    if original.len() < 33 || original[..8] != SIG {
+        return None;
+    }
+    let mut pos = 8usize;
+    let mut ihdr: Option<&[u8]> = None;
+    let mut plte: Option<&[u8]> = None;
+    let mut trns: Option<&[u8]> = None;
+    let mut idat: Vec<&[u8]> = Vec::new();
+    let mut iend: Option<&[u8]> = None;
+    while pos + 12 <= original.len() {
+        let len = be32(&original[pos..]) as usize;
+        if pos + 12 + len > original.len() {
+            return None;
+        }
+        let kind = &original[pos + 4..pos + 8];
+        let data = &original[pos + 8..pos + 8 + len];
+        match kind {
+            b"IHDR" => {
+                if len != 13 || !matches!(data[8], 1 | 2 | 4 | 8) || data[9] != 3 || data[10] != 0 || data[11] != 0 || data[12] != 0 {
+                    return None;
+                }
+                ihdr = Some(data);
+            }
+            b"PLTE" => plte = Some(data),
+            b"tRNS" => trns = Some(data),
+            b"IDAT" => idat.push(&original[pos..pos + 12 + len]),
+            b"IEND" => {
+                iend = Some(&original[pos..pos + 12]);
+                break;
+            }
+            _ => {}
+        }
+        pos += 12 + len;
+    }
+    let ihdr = ihdr?;
+    let plte = plte?;
+    let entries = plte.len() / 3;
+    if entries == 0 || entries > 256 || plte.len() % 3 != 0 || idat.is_empty() || iend.is_none() {
+        return None;
+    }
+    let mut new_plte = Vec::with_capacity(entries * 3);
+    let mut new_trns = Vec::with_capacity(entries);
+    for i in 0..entries {
+        let a = trns.and_then(|t| t.get(i)).copied().unwrap_or(255);
+        let p = ui_style_pixel(plte[i * 3] as f32 / 255.0, plte[i * 3 + 1] as f32 / 255.0, plte[i * 3 + 2] as f32 / 255.0, a);
+        new_plte.extend_from_slice(&p[..3]);
+        new_trns.push(p[3]);
+    }
+    let mut out = Vec::with_capacity(original.len() + 32);
+    out.extend_from_slice(&SIG);
+    push_chunk(&mut out, b"IHDR", ihdr);
+    push_chunk(&mut out, b"PLTE", &new_plte);
+    push_chunk(&mut out, b"tRNS", &new_trns);
+    let mut text = b"Software\0".to_vec();
+    text.extend_from_slice(UI_MARKER.as_bytes());
+    push_chunk(&mut out, b"tEXt", &text);
+    for chunk in idat {
+        out.extend_from_slice(chunk);
+    }
+    out.extend_from_slice(iend?);
+    Some(out)
+}
+
+/// Restyle one UI texture PNG, keeping its exact size, silhouette and alpha
+/// edges. Returns a compact indexed PNG carrying [`UI_MARKER`].
+pub fn style_ui_png(original: &[u8]) -> Option<Vec<u8>> {
+    if let Some(out) = style_ui_palette_png(original) {
+        return Some(out);
+    }
+    let img = png::decode(original)?;
+    if img.w == 0 || img.h == 0 {
+        return None;
+    }
+    let mut rgba = vec![0u8; img.rgba.len()];
+    for (src, dst) in img.rgba.chunks_exact(4).zip(rgba.chunks_exact_mut(4)) {
+        let out = ui_style_pixel(src[0] as f32 / 255.0, src[1] as f32 / 255.0, src[2] as f32 / 255.0, src[3]);
+        dst.copy_from_slice(&out);
+    }
+    let styled = Image { w: img.w, h: img.h, rgba };
+    Some(encode_small_png(&styled, UI_MARKER))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1063,21 +1291,99 @@ mod tests {
     }
 
     #[test]
-    fn wheel_background_has_mark_in_centre() {
+    fn wheel_background_is_very_translucent_with_mark_in_centre() {
         let img = render_emote(EmoteKind::CircleBackground, 400, 400, None);
         let decoded = png::decode(&img).unwrap();
         assert_eq!((decoded.w, decoded.h), (400, 400));
         let a = |x: u32, y: u32| decoded.rgba[((y * 400 + x) * 4 + 3) as usize];
         assert_eq!(a(0, 0), 0, "corners are transparent outside the circle");
-        assert!(a(200, 200) > 200, "centre medallion is opaque");
+        let disc = a(200, 70);
+        assert!((40..=110).contains(&disc), "disc fill stays very translucent: {disc}");
+        let medallion = a(200, 115);
+        assert!((115..=190).contains(&medallion), "medallion is translucent glass: {medallion}");
+        assert!(a(394, 200) > 140, "hairline rim is crisp: {}", a(394, 200));
         // The mark is bright near the centre; the medallion background is dark.
         let i = ((200 * 400 + 200) * 4) as usize;
-        let bright = decoded.rgba.chunks_exact(4).filter(|p| p[3] > 180 && p[0] > 180).count();
+        let bright = decoded.rgba.chunks_exact(4).filter(|p| p[3] > 220 && p[0] > 180).count();
         assert!(bright > 100, "the Miden mark is drawn in the centre (centre pixel {:?})", &decoded.rgba[i..i + 4]);
     }
 
     #[test]
+    fn selected_and_highlight_textures_are_translucent() {
+        let grad = png::decode(&render_emote(EmoteKind::SelectedGradient, 183, 141, None)).unwrap();
+        let max_a = grad.rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
+        assert!(max_a <= 178 && max_a >= 100, "selected gradient alpha {max_a}");
+        let line = png::decode(&render_emote(EmoteKind::SelectedLine, 22, 134, None)).unwrap();
+        let max_line = line.rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
+        assert!(max_line <= 235 && max_line >= 120, "selected line alpha {max_line}");
+        // Recoloured originals keep their alpha shape but are capped at 70%.
+        let orig = Image { w: 8, h: 8, rgba: [255, 140, 40, 255].repeat(64) };
+        let bytes = render_emote(EmoteKind::EditorHighlight, 8, 8, Some(&encode_png(&orig, "orig")));
+        let back = png::decode(&bytes).unwrap();
+        let max_hl = back.rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
+        assert!(max_hl <= 178 && max_hl >= 150, "highlight alpha {max_hl}");
+    }
+
+    #[test]
+    fn ui_style_is_translucent_miden_palette_and_keeps_shape() {
+        let src = Image {
+            w: 4,
+            h: 1,
+            rgba: vec![255, 255, 255, 255, 18, 22, 30, 255, 230, 60, 60, 255, 0, 0, 0, 0],
+        };
+        let bytes = style_ui_png(&encode_png(&src, "plain")).expect("styled PNG");
+        assert!(has_ui_marker(&bytes));
+        assert!(!has_emote_marker(&bytes));
+        let back = png::decode(&bytes).unwrap();
+        assert_eq!((back.w, back.h), (4, 1));
+        let white = &back.rgba[0..4];
+        let dark = &back.rgba[4..8];
+        let red = &back.rgba[8..12];
+        assert!(white[3] >= 200 && white[3] <= 235, "bright glyph is frosted, not opaque: {white:?}");
+        assert!(white[0] > 180 && white[1] > 200, "bright glyph is Miden frost white: {white:?}");
+        assert!(dark[3] >= 170 && dark[3] <= 200, "dark panel is translucent glass: {dark:?}");
+        assert!(dark[0] < 40 && dark[1] < 50, "dark panel keeps its depth: {dark:?}");
+        assert!(red[0] > red[2] && red[3] >= 190 && red[3] <= 230, "red maps to a Miden rose accent: {red:?}");
+        assert_eq!(&back.rgba[12..16], &[0, 0, 0, 0], "transparent stays transparent");
+    }
+
+    #[test]
+    fn palette_ui_pngs_keep_their_stream_and_restyle_the_palette_only() {
+        let src = Image { w: 4, h: 1, rgba: vec![255, 255, 255, 255, 18, 22, 30, 255, 230, 60, 60, 255, 0, 0, 0, 0] };
+        let original = encode_png_palette(&src, "Roblox").expect("palette PNG");
+        let styled = style_ui_png(&original).expect("styled palette PNG");
+        assert!(has_ui_marker(&styled));
+        // Only the palette/tRNS/marker chunks change: the compressed pixel data
+        // is copied byte for byte, so the file stays as small as Roblox's.
+        let idat = |png_bytes: &[u8]| {
+            let mut pos = 8usize;
+            let mut out = Vec::new();
+            while pos + 12 <= png_bytes.len() {
+                let len = be32(&png_bytes[pos..]) as usize;
+                if &png_bytes[pos + 4..pos + 8] == b"IDAT" {
+                    out.extend_from_slice(&png_bytes[pos..pos + 12 + len]);
+                }
+                pos += 12 + len;
+            }
+            out
+        };
+        assert_eq!(idat(&original), idat(&styled), "palette index stream is untouched");
+        assert!(styled.len() <= original.len() + 40, "palette styling adds only the marker: {} -> {}", original.len(), styled.len());
+        let before = png::decode(&original).unwrap();
+        let after = png::decode(&styled).unwrap();
+        assert_eq!((after.w, after.h), (4, 1));
+        assert_eq!(after.rgba.len(), before.rgba.len());
+        assert_eq!(after.rgba[15], 0, "transparent entries stay transparent");
+    }
+
+    #[test]
     fn forcefield_dds_is_valid_dxt5_header() {
+        for which in [0, 1] {
+            let rgba = forcefield_pixels(which, 256);
+            let max_a = rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
+            assert!(max_a < 240, "bubble {which} alpha must stay translucent: {max_a}");
+            assert!(max_a > 100, "bubble {which} has a visible rim: {max_a}");
+        }
         let rgba = forcefield_pixels(1, 256);
         let max_a = rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
         let min_a = rgba.chunks_exact(4).map(|p| p[3]).min().unwrap();
@@ -1094,4 +1400,5 @@ mod tests {
             assert!(bytes[128..].iter().any(|&b| b != 0));
         }
     }
+
 }

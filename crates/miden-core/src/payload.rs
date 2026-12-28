@@ -881,10 +881,10 @@ pub fn set_font_favorites(names: &[String]) -> Result<(), &'static str> {
 
 // ---------- Fonts: built-in choices, custom fonts, previews ----------
 
-/// One Roblox UI font choice. `faces` names the four weight files in Roblox's
-/// `content/fonts` folder (Regular, Medium, Bold, ExtraBold). They are empty
-/// for the two built-in choices: "Minimal" uses the bundled font and
-/// "Builder Sans" puts Roblox's own files back.
+/// One Roblox UI font choice. `faces` names the built-in font files copied
+/// into Miden's `roblox-fonts` cache before Roblox's font pack is erased. They
+/// are empty for the two built-in choices: "Minimal" uses the bundled font
+/// and "Builder Sans" puts Roblox's own Regular slot back.
 pub struct FontChoice {
     pub name: &'static str,
     pub faces: [&'static str; 4],
@@ -895,37 +895,37 @@ pub const FONT_DEFAULT: &str = "Minimal";
 /// Roblox's own UI font.
 pub const FONT_ORIGINAL: &str = "Builder Sans";
 /// Font files in Roblox's `content/fonts` that carry the UI text.
-pub const FONT_SLOTS: [&str; 4] = ["BuilderSans-Regular.otf", "BuilderSans-Medium.otf", "BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf"];
+pub const FONT_SLOTS: [&str; 1] = ["BuilderSans-Regular.otf"];
 
 /// Compact family map for a non-BuilderSans Roblox font family. Every face
-/// name and style the engine can ask for points at one of the four Builder
-/// Sans slots, so in-game text that uses any font family (SourceSansPro,
-/// GothamSSm, Arimo, ...) draws the active Miden font instead of turning
-/// invisible when Roblox's own font files are erased.
+/// name, weight and style the engine can ask for points at the single UI font
+/// slot (`BuilderSans-Regular.otf`), so in-game text that uses any font family
+/// (SourceSansPro, GothamSSm, Arimo, ...) draws the active Miden font instead
+/// of turning into a missing-font glyph. The Medium, Bold and ExtraBold slots
+/// are erased: one slot keeps `content/fonts` at one font file.
 pub fn mapped_family_json(name: &str) -> String {
-    // (face name, weight, style, Builder Sans slot)
-    const FACES: &[(&str, u16, &str, usize)] = &[
-        ("Thin", 100, "normal", 0),
-        ("Light", 300, "normal", 0),
-        ("Light", 300, "italic", 0),
-        ("Regular", 400, "normal", 0),
-        ("Regular", 400, "italic", 0),
-        ("Medium", 500, "normal", 1),
-        ("Medium", 500, "italic", 1),
-        ("Semi Bold", 600, "normal", 2),
-        ("Bold", 700, "normal", 2),
-        ("Bold", 700, "italic", 2),
-        ("Extra Bold", 800, "normal", 3),
-        ("Heavy", 900, "normal", 3),
+    const FACES: &[(&str, u16, &str)] = &[
+        ("Thin", 100, "normal"),
+        ("Light", 300, "normal"),
+        ("Light", 300, "italic"),
+        ("Regular", 400, "normal"),
+        ("Regular", 400, "italic"),
+        ("Medium", 500, "normal"),
+        ("Medium", 500, "italic"),
+        ("Semi Bold", 600, "normal"),
+        ("Bold", 700, "normal"),
+        ("Bold", 700, "italic"),
+        ("Extra Bold", 800, "normal"),
+        ("Heavy", 900, "normal"),
     ];
     let mut out = format!("{{\"name\":\"{name}\",\"faces\":[");
-    for (i, (face, weight, style, slot)) in FACES.iter().enumerate() {
+    for (i, (face, weight, style)) in FACES.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
         out.push_str(&format!(
             "{{\"name\":\"{face}\",\"weight\":{weight},\"style\":\"{style}\",\"assetId\":\"rbxasset://fonts/{}\"}}",
-            FONT_SLOTS[*slot]
+            FONT_SLOTS[0]
         ));
     }
     out.push_str("]}");
@@ -957,9 +957,9 @@ pub fn font_choice(name: &str) -> Option<&'static FontChoice> {
 /// Where a UI font's bytes come from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FontSource {
-    /// Bundled Minimal, written into all four Builder Sans slots.
+    /// Bundled Minimal, written into the Builder Sans UI slot.
     Minimal,
-    /// Roblox's own Builder Sans files from the backup.
+    /// Roblox's own Builder Sans Regular file from the backup.
     Original,
     /// A family Roblox already ships in `content/fonts`.
     Roblox(&'static str),
@@ -1435,9 +1435,9 @@ pub fn remove_custom_font(name: &str) -> Result<bool, &'static str> {
 }
 
 /// Miden's local copy of the Roblox-shipped fonts that the Fonts panel
-/// offers. Roblox's `content/fonts` is stripped down to the four UI slots, so
-/// these built-in faces live next to Miden.exe instead: no bytes in the .exe
-/// and no default Roblox fonts left on disk.
+/// offers. Roblox's `content/fonts` is stripped down to one UI slot, so these
+/// built-in faces live next to Miden.exe instead: no bytes in the .exe and no
+/// default Roblox fonts left on disk.
 pub fn roblox_fonts_dir_in(data: &Path) -> PathBuf {
     data.join("roblox-fonts")
 }

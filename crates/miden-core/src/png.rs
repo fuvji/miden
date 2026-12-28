@@ -331,7 +331,10 @@ pub fn decode(data: &[u8]) -> Option<Image> {
             let depth = data[start + 8];
             let ctype = data[start + 9];
             let interlace = data[start + 12];
-            if w == 0 || h == 0 || w > 4096 || h > 4096 || depth != 8 || interlace != 0 {
+            if w == 0 || h == 0 || w > 4096 || h > 4096 || interlace != 0 {
+                return None;
+            }
+            if !(depth == 8 || (ctype == 0 && matches!(depth, 1 | 2 | 4))) {
                 return None;
             }
             channels(ctype)?;
@@ -360,7 +363,7 @@ pub fn decode(data: &[u8]) -> Option<Image> {
         }
         i = end + 4;
     }
-    let (w, h, ctype, _) = header?;
+    let (w, h, ctype, depth) = header?;
     if !seen_iend || idat.is_empty() {
         return None;
     }
@@ -368,7 +371,10 @@ pub fn decode(data: &[u8]) -> Option<Image> {
         return None;
     }
     let ch = channels(ctype)?;
-    let stride = w as usize * ch;
+    let bits_per_pixel = ch * depth as usize;
+    let stride = (w as usize * bits_per_pixel + 7) / 8;
+    // Row filters work on whole bytes; sub-byte pixels use a one-byte step.
+    let bpp = bits_per_pixel.div_ceil(8).max(1);
     let raw = zlib_decode(&idat, (stride + 1) * h as usize)?;
     if raw.len() != (stride + 1) * h as usize {
         return None;
@@ -382,9 +388,9 @@ pub fn decode(data: &[u8]) -> Option<Image> {
         let prev: &[u8] = if y > 0 { &before[(y - 1) * stride..y * stride] } else { &[] };
         let row = &mut now[..stride];
         for x in 0..stride {
-            let a = if x >= ch { row[x - ch] as i32 } else { 0 };
+            let a = if x >= bpp { row[x - bpp] as i32 } else { 0 };
             let b = if y > 0 { prev[x] as i32 } else { 0 };
-            let c = if y > 0 && x >= ch { prev[x - ch] as i32 } else { 0 };
+            let c = if y > 0 && x >= bpp { prev[x - bpp] as i32 } else { 0 };
             let v = match f {
                 0 => 0,
                 1 => a,
@@ -399,6 +405,23 @@ pub fn decode(data: &[u8]) -> Option<Image> {
     // Expand to RGBA.
     let mut rgba = vec![0u8; w as usize * h as usize * 4];
     for y in 0..h as usize {
+        if ctype == 0 && depth < 8 {
+            // 1/2/4-bit greyscale: unpack samples and scale to 0..255.
+            let mask = (1u16 << depth) - 1;
+            for x in 0..w as usize {
+                let bit = x * depth as usize;
+                let byte = pixels[y * stride + bit / 8];
+                let shift = 8 - depth as usize - (bit % 8);
+                let sample = (byte as u16 >> shift) & mask;
+                let g = (sample * 255 / mask) as u8;
+                let q = (y * w as usize + x) * 4;
+                rgba[q] = g;
+                rgba[q + 1] = g;
+                rgba[q + 2] = g;
+                rgba[q + 3] = if trns_gray == Some(sample) { 0 } else { 255 };
+            }
+            continue;
+        }
         for x in 0..w as usize {
             let p = &pixels[y * stride + x * ch..y * stride + x * ch + ch];
             let q = (y * w as usize + x) * 4;
@@ -635,6 +658,25 @@ mod tests {
         assert!((ux1 - ux0).max(uy1 - uy0) == 28 && (ux1 - ux0) == (uy1 - uy0));
         assert_eq!(alpha_bbox(&up, 8).is_some(), true);
         let _ = uy0;
+    }
+
+    #[test]
+    fn decodes_sub_byte_greyscale_png() {
+        // 4 x 1, 1-bit greyscale: samples 1, 0, 1, 0 -> white, black, white, black.
+        let raw = vec![0u8, 0b1010_0000];
+        let mut z = vec![0x78, 0x01, 0x01, 0x02, 0x00, 0xFD, 0xFF, 0x00, 0xA0];
+        z.extend_from_slice(&adler32(&raw).to_be_bytes());
+        let mut png = SIG.to_vec();
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&4u32.to_be_bytes());
+        ihdr.extend_from_slice(&1u32.to_be_bytes());
+        ihdr.extend_from_slice(&[1, 0, 0, 0, 0]);
+        push_chunk(&mut png, b"IHDR", &ihdr);
+        push_chunk(&mut png, b"IDAT", &z);
+        push_chunk(&mut png, b"IEND", &[]);
+        let img = decode(&png).expect("1-bit greyscale decodes");
+        assert_eq!((img.w, img.h), (4, 1));
+        assert_eq!(img.rgba, vec![255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255]);
     }
 
     #[test]

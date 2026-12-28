@@ -270,6 +270,9 @@ fn clean_content(install: &Install, report: &mut Report) {
     for name in rules::STUDIO_TEXTURE_FILES {
         batch.purge(&textures.join(name));
     }
+    for name in rules::TEXTURE_JUNK_FILES {
+        batch.purge(&textures.join(name));
+    }
     // Console-only emote wheel art never loads on desktop.
     let emotes = textures.join("ui").join("Emotes");
     for rel in crate::custom::EMOTE_JUNK_SUBDIRS {
@@ -286,6 +289,29 @@ fn clean_content(install: &Install, report: &mut Report) {
         }
     }
     batch.report(report, "Removed Studio, sky, water, particle and unused player files");
+}
+
+/// Strip `content/avatar` as deep as the player allows: everything outside
+/// `content/avatar/compositing` is erased (runtime scripts, heads, meshes,
+/// animations, abilities, unification, UGC rigs, character models and the
+/// dynamic head), and inside `compositing` only the three meshes named in
+/// `eraseremove.zip` go. No other compositing mesh is ever touched.
+fn clean_avatar(install: &Install, report: &mut Report) {
+    let dir = install.content().join("avatar");
+    let mut batch = Batch::default();
+    let Ok(entries) = fs::read_dir(&dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let path = entry.path();
+        if name == "compositing" && path.is_dir() {
+            for erase in rules::COMPOSITING_ERASE_FILES {
+                batch.purge(&path.join(erase));
+            }
+        } else {
+            batch.purge(&path);
+        }
+    }
+    batch.report(report, "Erased Avatar runtime bloat (kept the unlisted compositing meshes)");
 }
 
 /// Erase the font families Roblox ships inside `content/fonts` that the player
@@ -428,100 +454,13 @@ fn clean_root_junk(install: &Install, report: &mut Report) {
     batch.report(report, "Removed runtime and installer junk");
 }
 
-/// True when the player head meshes are present in `content/avatar/heads`.
-/// The engine reads them in game; an upgraded 1.7.1 install lost them.
-pub fn heads_ready(install: &Install) -> bool {
-    let dir = install.content().join("avatar").join("heads");
-    fs::read_dir(dir)
-        .map(|rd| {
-            rd.flatten().any(|e| {
-                let path = e.path();
-                path.is_file() && path.extension().map(|x| x.eq_ignore_ascii_case("mesh")).unwrap_or(false)
-            })
-        })
-        .unwrap_or(false)
-}
-
-/// Copy `*.mesh` files from an extracted `heads` folder into the install as
-/// one all-or-nothing folder swap. Returns how many head files were written.
-/// A partial copy never becomes the live `heads` folder, so `verify` keeps
-/// reporting missing heads until the full set is in place.
-fn restore_heads_from(extracted: &Path, target: &Path) -> usize {
-    let src = extracted.join("heads");
-    let Ok(entries) = fs::read_dir(&src) else { return 0 };
-    let files: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().map(|x| x.eq_ignore_ascii_case("mesh")).unwrap_or(false))
-        .collect();
-    if files.is_empty() {
-        return 0;
-    }
-    let parent = target.parent().unwrap_or_else(|| Path::new("."));
-    let stamp = std::process::id();
-    let staging = parent.join(format!("heads.miden-new-{stamp}"));
-    let old = parent.join(format!("heads.miden-old-{stamp}"));
-    let _ = remove_path(&staging);
-    let _ = remove_path(&old);
-    if fs::create_dir_all(&staging).is_err() {
-        return 0;
-    }
-    for path in &files {
-        let Some(name) = path.file_name() else { continue };
-        if fs::copy(path, staging.join(name)).is_err() {
-            let _ = remove_path(&staging);
-            return 0;
-        }
-    }
-    let ready = fs::read_dir(&staging)
-        .map(|rd| {
-            rd.flatten().filter(|e| {
-                let p = e.path();
-                p.is_file() && p.extension().map(|x| x.eq_ignore_ascii_case("mesh")).unwrap_or(false)
-            }).count()
-        })
-        .unwrap_or(0);
-    if ready != files.len() {
-        let _ = remove_path(&staging);
-        return 0;
-    }
-    let had_target = target.exists();
-    if had_target && fs::rename(target, &old).is_err() {
-        let _ = remove_path(&staging);
-        return 0;
-    }
-    if fs::rename(&staging, target).is_err() {
-        if had_target {
-            let _ = fs::rename(&old, target);
-        }
-        let _ = remove_path(&staging);
-        return 0;
-    }
-    if had_target {
-        let _ = remove_path(&old);
-    }
-    ready
-}
-
-/// Files that must exist for the Avatar menu, the in-game character and its
-/// 3D preview to load. Every one is part of the official Roblox packages.
-/// Upgraded installs that lost them get them back from Roblox's CDN, so the
-/// Avatar menu keeps its editor art, textures and runtime data.
+/// The only files Roblox must have to start. Every one is part of the official
+/// Roblox packages: the seven patch configs, two place shells, the BuilderIcons
+/// map and two fonts, and the UniversalApp / InExperience model packs. Erased
+/// Avatar, texture, editor, compositing, AccessoryAdjustment and
+/// AvatarContextMenu files are never anchors, so no repair or keep pass can
+/// bring them back.
 const AVATAR_RUNTIME_FILES: &[&str] = &[
-    "content/avatar/heads/head.mesh",
-    "content/avatar/character.rbxm",
-    "content/avatar/characterR15.rbxm",
-    "content/avatar/characterR15DynamicHeadV2.rbxm",
-    "content/avatar/defaultDynamicHead.rbxm",
-    "content/avatar/scripts/R15MoodsV2.rbxm",
-    "content/avatar/scripts/humanoidAnimateR15.lua",
-    "content/avatar/unification/AdapterReference.rbxm",
-    "content/avatar/compositing/CompositQuad.mesh",
-    "content/textures/AvatarEditorImages/AvatarEditor.png",
-    "content/textures/plastic/diffuse.dds",
-    "content/textures/brdfLUT.dds",
-    "content/textures/studs.dds",
-    "content/textures/wangIndex.dds",
     "content/configs/CrossExpVoicePatchConfig/CrossExpVoicePatchConfig.json",
     "content/configs/DataModelPatchConfig/DataModelPatchConfig.json",
     "content/configs/InExperiencePatchConfig/InExperiencePatchConfig.json",
@@ -529,7 +468,6 @@ const AVATAR_RUNTIME_FILES: &[&str] = &[
     "content/configs/PlaybackAppPatchConfig/PlaybackAppPatchConfig.json",
     "content/configs/ReflectionLoggerConfig/EphemeralCounterWhitelist.json",
     "content/configs/UniversalAppPatchConfig/UniversalAppPatchConfig.json",
-    "ExtraContent/places/Maquettes.rbxl",
     "ExtraContent/places/Mobile.rbxl",
     "ExtraContent/places/MobileChatPlace.rbxl",
     "ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json",
@@ -537,21 +475,11 @@ const AVATAR_RUNTIME_FILES: &[&str] = &[
     "ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf",
     "ExtraContent/models/UniversalApp/UniversalApp.rbxm",
     "ExtraContent/models/InExperience/InExperience.rbxm",
-    "ExtraContent/models/AvatarContextMenu/AvatarContextArrow.rbxm",
-    "ExtraContent/models/AccessoryAdjustment/Ring.rbxm",
 ];
 
 /// Official package that ships each runtime anchor.
 fn anchor_package(rel: &str) -> Option<&'static str> {
-    if rel.starts_with("content/avatar/") {
-        Some("content-avatar")
-    } else if rel.starts_with("content/textures/AvatarEditorImages/") {
-        Some("content-textures2")
-    } else if rel.starts_with("content/textures/plastic/")
-        || matches!(rel, "content/textures/brdfLUT.dds" | "content/textures/studs.dds" | "content/textures/wangIndex.dds")
-    {
-        Some("content-textures3")
-    } else if rel.starts_with("content/configs/") {
+    if rel.starts_with("content/configs/") {
         Some("content-configs")
     } else if rel.starts_with("ExtraContent/places/") {
         Some("extracontent-places")
@@ -673,23 +601,24 @@ fn copy_missing_tree_filtered(src: &Path, dst: &Path, skip: &dyn Fn(&str) -> boo
     copied
 }
 
-/// Copy loose files from the root of an extracted package into `dst` when they
-/// are missing there.
-fn copy_missing_files(src: &Path, dst: &Path, names: &[&str]) -> usize {
-    let mut copied = 0usize;
-    for name in names {
-        let from = src.join(name);
-        let to = dst.join(name);
-        if from.is_file() && !to.exists() {
-            if let Some(parent) = to.parent() {
-                let _ = fs::create_dir_all(parent);
+/// Find a file by exact name inside an extracted package (up to `depth` levels).
+fn find_file(root: &Path, name: &str, depth: usize) -> Option<PathBuf> {
+    if depth == 0 {
+        return None;
+    }
+    let entries = fs::read_dir(root).ok()?;
+    let mut dirs = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            if entry.file_name().to_string_lossy() == name {
+                return Some(path);
             }
-            if fs::copy(&from, &to).is_ok() {
-                copied += 1;
-            }
+        } else if path.is_dir() {
+            dirs.push(path);
         }
     }
-    copied
+    dirs.into_iter().find_map(|d| find_file(&d, name, depth - 1))
 }
 
 /// True when any missing runtime path starts with `prefix`.
@@ -728,14 +657,12 @@ fn fetch_roblox_package(version: &str, package: &str, work: &Path) -> Option<Pat
     }
 }
 
-/// Restore the lean runtime the app and Avatar preview need: avatar heads,
-/// models, scripts, dynamic heads, unification and compositing data, editor
-/// art, plastic and material textures, the seven patch config folders, the
-/// three place shells, the BuilderIcons package and the four runtime model
-/// packs (UniversalApp, InExperience, AvatarContextMenu, AccessoryAdjustment).
-/// Downloads only the official packages for this exact Roblox version from
-/// Roblox's CDN; existing files are never overwritten. Only runs on Windows
-/// for a real version folder.
+/// Restore the few files Roblox needs to start when one is missing: the seven
+/// patch config folders, the two place shells, the BuilderIcons map and fonts,
+/// and the UniversalApp / InExperience model packs. It never touches anything
+/// Miden erased (Avatar runtime, editor art, textures, compositing meshes,
+/// AccessoryAdjustment, AvatarContextMenu, Maquettes or test places) and never
+/// overwrites an existing file. Only Windows and real version folders.
 fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
     if install.platform != Platform::Windows {
         return;
@@ -748,7 +675,7 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
     {
         let content = install.content();
         let extra = install.extra_content();
-        let work = std::env::temp_dir().join("Miden").join(format!("avatar-runtime-{}", std::process::id()));
+        let work = std::env::temp_dir().join("Miden").join(format!("launch-runtime-{}", std::process::id()));
         let _ = remove_path(&work);
         let _ = fs::create_dir_all(&work);
         let mut restored = 0usize;
@@ -761,51 +688,6 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
             }
             out
         };
-
-        // Heads, character models, dynamic heads, scripts, unification, compositing, abilities.
-        if missing_under(&missing, "content/avatar/") {
-            match fetch("content-avatar") {
-                Some(out) => {
-                    let avatar_dst = content.join("avatar");
-                    if !heads_ready(install) {
-                        restored += restore_heads_from(&out, &avatar_dst.join("heads"));
-                    }
-                    let src = if out.join("heads").is_dir() || out.join("character.rbxm").is_file() {
-                        out.clone()
-                    } else {
-                        find_dir(&out, "avatar", 2).unwrap_or_else(|| out.clone())
-                    };
-                    restored += copy_missing_tree(&src, &avatar_dst);
-                }
-                None => failed = true,
-            }
-        }
-
-        // Avatar editor art used by the Avatar page.
-        let textures = content.join("textures");
-        if missing_under(&missing, "content/textures/AvatarEditorImages/") {
-            match fetch("content-textures2").and_then(|out| find_dir(&out, "AvatarEditorImages", 3)) {
-                Some(src) => restored += copy_missing_tree(&src, &textures.join("AvatarEditorImages")),
-                None => failed = true,
-            }
-        }
-
-        // Plastic material maps used by the avatar preview from textures3.
-        let more_textures = missing_under(&missing, "content/textures/plastic/")
-            || ["content/textures/brdfLUT.dds", "content/textures/studs.dds", "content/textures/wangIndex.dds"]
-                .iter()
-                .any(|rel| missing.contains(rel));
-        if more_textures {
-            match fetch("content-textures3") {
-                Some(out) => {
-                    if let Some(src) = find_dir(&out, "plastic", 3) {
-                        restored += copy_missing_tree(&src, &textures.join("plastic"));
-                    }
-                    restored += copy_missing_files(&out, &textures, &["brdfLUT.dds", "studs.dds", "wangIndex.dds"]);
-                }
-                None => failed = true,
-            }
-        }
 
         // The seven tiny patch config folders the app reads at start.
         if missing_under(&missing, "content/configs/") {
@@ -822,13 +704,29 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
             }
         }
 
-        // The three place shells the app opens before the Lua app starts.
-        // The official package also ships test places; those stay out.
+        // Only the two place shells; Maquettes and every test place are never
+        // copied, even if the official package ships them.
         if missing_under(&missing, "ExtraContent/places/") {
             match fetch("extracontent-places") {
                 Some(out) => {
-                    let src = find_dir(&out, "places", 2).unwrap_or_else(|| out.clone());
-                    restored += copy_missing_tree_filtered(&src, &extra.join("places"), &is_junk_place);
+                    for name in ["Mobile.rbxl", "MobileChatPlace.rbxl"] {
+                        let from = if out.join("places").join(name).is_file() {
+                            out.join("places").join(name)
+                        } else if let Some(found) = find_file(&out, name, 4) {
+                            found
+                        } else {
+                            continue;
+                        };
+                        let to = extra.join("places").join(name);
+                        if !to.exists() {
+                            if let Some(parent) = to.parent() {
+                                let _ = fs::create_dir_all(parent);
+                            }
+                            if fs::copy(&from, &to).is_ok() {
+                                restored += 1;
+                            }
+                        }
+                    }
                 }
                 None => failed = true,
             }
@@ -846,12 +744,12 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
             }
         }
 
-        // The app shells (UniversalApp, InExperience) and the Avatar menu packs.
+        // Only the two app shells; every other model pack stays out.
         let model_missing: Vec<&str> = missing.iter().copied().filter(|rel| rel.starts_with("ExtraContent/models/")).collect();
         if !model_missing.is_empty() {
             match fetch("extracontent-models") {
                 Some(out) => {
-                    for name in ["UniversalApp", "InExperience", "AvatarContextMenu", "AccessoryAdjustment"] {
+                    for name in rules::EXTRA_MODEL_KEEP {
                         let prefix = format!("ExtraContent/models/{name}/");
                         if !model_missing.iter().any(|rel| rel.starts_with(&prefix)) {
                             continue;
@@ -885,11 +783,11 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
 
         let _ = remove_path(&work);
         if restored > 0 {
-            report.step(format!("Restored {restored} Roblox runtime files for the Avatar menu and character"));
+            report.step(format!("Restored {restored} Roblox launch files"));
         }
         let still_missing = avatar_runtime_missing(install);
         if failed || !still_missing.is_empty() {
-            report.note("Could not restore some Avatar menu files; Miden will try again in the background");
+            report.note("Could not restore some Roblox launch files; Miden will try again in the background");
         }
     }
     #[cfg(not(windows))]
@@ -1467,6 +1365,96 @@ fn install_custom_textures(install: &Install, backup_dir: Option<&Path>, report:
     }
 }
 
+// ---------- Miden UI style ----------
+
+/// Every PNG under `content/textures/ui` that gets the Miden look, as (full
+/// path, slash rel path). Left alone: the Miden emote wheel, the cleared
+/// obsolete folders, the Roblox logo slots and the Miden logo itself.
+fn ui_targets(textures: &Path) -> Vec<(PathBuf, String)> {
+    let mut files = Vec::new();
+    walk_files(&textures.join("ui"), &mut files);
+    files.sort();
+    files
+        .into_iter()
+        .filter(|p| is_png_path(p))
+        .filter_map(|path| {
+            let rel = path.strip_prefix(textures).ok()?.to_string_lossy().replace('\\', "/");
+            if rel.starts_with("ui/Emotes/") {
+                return None;
+            }
+            if rules::TRANSPARENT_TEXTURE_DIRS.iter().any(|d| rel == *d || rel.starts_with(&format!("{d}/"))) {
+                return None;
+            }
+            if rules::LOGO_TEXTURES.contains(&rel.as_str()) {
+                return None;
+            }
+            Some((path, rel))
+        })
+        .collect()
+}
+
+/// (bytes, items) of UI textures that still have Roblox's original look.
+fn ui_style_gap(install: &Install) -> (u64, u64) {
+    let textures = install.content().join("textures");
+    let clear = clear_png();
+    let mut bytes = 0u64;
+    let mut items = 0u64;
+    for (path, _) in ui_targets(&textures) {
+        let Ok(data) = fs::read(&path) else {
+            items += 1;
+            continue;
+        };
+        if data == clear
+            || data == assets::LOGO_PNG
+            || crate::custom::has_emote_marker(&data)
+            || crate::custom::has_ui_marker(&data)
+        {
+            continue;
+        }
+        bytes += data.len() as u64;
+        items += 1;
+    }
+    (bytes, items)
+}
+
+/// Restyle every UI PNG to the translucent Miden frosted-glass palette. The
+/// exact dimensions, silhouettes and alpha edges stay; originals are backed up
+/// once under `backup/UI` so Uninstall can put them back.
+fn install_ui_style(install: &Install, backup_dir: Option<&Path>, report: &mut Report) {
+    let textures = install.content().join("textures");
+    let clear = clear_png();
+    let backup_root = backup_dir.map(|d| d.join("UI"));
+    let mut styled = 0u32;
+    let mut saved = 0u64;
+    let mut failed = false;
+    for (path, rel) in ui_targets(&textures) {
+        let Ok(current) = fs::read(&path) else { continue };
+        if crate::custom::has_ui_marker(&current) || crate::custom::has_emote_marker(&current) {
+            continue;
+        }
+        if current == clear || current == assets::LOGO_PNG {
+            continue;
+        }
+        let Some(styled_png) = crate::custom::style_ui_png(&current) else { continue };
+        if let Some(root) = &backup_root {
+            save_backup_once(&root.join(&rel), &current);
+        }
+        clear_readonly(&path);
+        match fs::write(&path, &styled_png) {
+            Ok(()) => {
+                styled += 1;
+                saved += (current.len() as u64).saturating_sub(styled_png.len() as u64);
+            }
+            Err(_) => failed = true,
+        }
+    }
+    if failed {
+        report.note("Could not style some UI textures; run Miden as administrator");
+    } else if styled > 0 {
+        report.step(format!("Styled {styled} UI textures to the translucent Miden look ({} saved)", human_bytes(saved)));
+    }
+}
+
 // ---------- Logs ----------
 
 fn logs_dir(platform: Platform) -> Option<PathBuf> {
@@ -1577,6 +1565,7 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     clean_extra_content(install, &mut report);
     clean_shaders(install, &mut report);
     clean_content(install, &mut report);
+    clean_avatar(install, &mut report);
     let font_cache = opts.font_cache.map(Path::to_path_buf).unwrap_or_else(payload::roblox_fonts_dir);
     clean_content_fonts(install, &font_cache, &mut report);
     ensure_font_families(install, &mut report);
@@ -1592,6 +1581,7 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     clear_bloat_textures(install, opts.backup_dir, &mut report);
     install_custom_textures(install, opts.backup_dir, &mut report);
     install_builder_icons(install, &mut report);
+    install_ui_style(install, opts.backup_dir, &mut report);
     if opts.clean_logs {
         // On Windows clean_post_play already purges the logs folder, so the
         // separate log pass runs on macOS only.
@@ -1714,6 +1704,25 @@ pub fn verify(install: &Install) -> Status {
     for name in rules::STUDIO_TEXTURE_FILES {
         add(&textures.join(name), &mut bytes, &mut items);
     }
+    for name in rules::TEXTURE_JUNK_FILES {
+        add(&textures.join(name), &mut bytes, &mut items);
+    }
+    // Avatar runtime bloat: everything outside compositing, plus the three
+    // erased compositing meshes. No other compositing mesh counts as bloat.
+    let avatar = content.join("avatar");
+    if let Ok(entries) = fs::read_dir(&avatar) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let path = entry.path();
+            if name == "compositing" && path.is_dir() {
+                for erase in rules::COMPOSITING_ERASE_FILES {
+                    add(&path.join(erase), &mut bytes, &mut items);
+                }
+            } else {
+                add(&path, &mut bytes, &mut items);
+            }
+        }
+    }
     for name in rules::ROOT_JUNK_DIRS {
         add(&install.root.join(name), &mut bytes, &mut items);
     }
@@ -1730,6 +1739,9 @@ pub fn verify(install: &Install) -> Status {
     for rel in crate::custom::EMOTE_JUNK_SUBDIRS {
         add(&emotes.join(rel), &mut bytes, &mut items);
     }
+    let (ui_bytes, ui_items) = ui_style_gap(install);
+    bytes += ui_bytes;
+    items += ui_items;
     let particles = textures.join("particles");
     if let Ok(entries) = fs::read_dir(&particles) {
         for entry in entries.flatten() {
@@ -1874,6 +1886,7 @@ pub fn apply_payload(install: &Install, backup_dir: Option<&Path>) -> Report {
     install_logos(install, backup_dir, &mut report);
     install_builder_icons(install, &mut report);
     install_custom_textures(install, backup_dir, &mut report);
+    install_ui_style(install, backup_dir, &mut report);
     #[cfg(windows)]
     if install.platform == Platform::Windows {
         match crate::fps::apply() {
@@ -2021,6 +2034,21 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
         if restored > 0 {
             report.step("Restored Roblox's original spawn bubble textures");
         }
+        let ui_backup = dir.join("UI");
+        if ui_backup.is_dir() {
+            lock::prepare_modify(&install.content());
+            let mut restored = 0u32;
+            for (target, rel) in ui_targets(&install.content().join("textures")) {
+                let Ok(orig) = fs::read(ui_backup.join(&rel)) else { continue };
+                clear_readonly(&target);
+                if fs::write(&target, orig).is_ok() {
+                    restored += 1;
+                }
+            }
+            if restored > 0 {
+                report.step("Restored Roblox's original UI textures");
+            }
+        }
     }
     report
 }
@@ -2141,13 +2169,18 @@ mod tests {
             "content/textures/studs.dds",
             "content/textures/wangIndex.dds",
             "content/textures/water/normal_01.dds",
-            "content/textures/ui/Shell/Icons/PlatformLogo.png",
         ] {
             let path = version.join(rel);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, b"runtime-texture").unwrap();
         }
-        fs::write(version.join("content/textures/ui/health.png"), b"ui").unwrap();
+        let ui_png = |rgba: Vec<u8>| crate::png::encode(&crate::png::Image { w: 1, h: 1, rgba });
+        fs::write(version.join("content/textures/ui/health.png"), ui_png(vec![240, 250, 245, 255])).unwrap();
+        for rel in ["content/textures/ScreenshotHud_keep.png", "content/textures/ui/Settings/panel.png", "content/textures/ui/Shell/Icons/PlatformLogo.png"] {
+            let path = version.join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, ui_png(vec![20, 24, 32, 255])).unwrap();
+        }
         fs::write(version.join("content/textures/ArrowCursor.png"), b"keep").unwrap();
         fs::write(version.join("content/textures/ClassImages.PNG"), b"studio").unwrap();
         fs::write(version.join("content/textures/Cursors/ArrowCursor.png"), b"old-cursor").unwrap();
@@ -2189,8 +2222,16 @@ mod tests {
         for rel in ["animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm", "compositing/CompositTShirt.mesh"] {
             fs::write(version.join("content/avatar").join(rel), b"runtime-extra").unwrap();
         }
+        for rel in [
+            "compositing/CompositFullAtlasBaseTexture.mesh",
+            "compositing/CompositFullAtlasOverlayTexture.mesh",
+        ] {
+            fs::write(version.join("content/avatar").join(rel), b"atlas").unwrap();
+        }
         fs::write(version.join("content/avatar/animations/humanoidR15AnimateChildren.rbxm"), b"keep").unwrap();
         fs::write(version.join("content/avatar/compositing/CompositQuad.mesh"), b"keep").unwrap();
+        fs::write(version.join("content/avatar/compositing/CompositPantsTemplate.mesh"), b"keep-pants").unwrap();
+        fs::write(version.join("content/avatar/compositing/R15CompositTorsoBase.mesh"), b"keep-r15").unwrap();
         fs::write(version.join("content/avatar/ugcValidation/rig.rbxm"), b"u").unwrap();
         for dir in ["unification", "abilities"] {
             fs::write(version.join("content/avatar").join(dir).join("data.rbxm"), b"old").unwrap();
@@ -2220,20 +2261,26 @@ mod tests {
         for slot in payload::FONT_SLOTS {
             fs::write(version.join("content/fonts").join(slot), b"orig-font").unwrap();
         }
+        for extra in ["BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf", "BuilderSans-Medium.otf"] {
+            fs::write(version.join("content/fonts").join(extra), b"orig-extra").unwrap();
+        }
         for rel in ["icon_ROBUX.png", "loading/robloxlogo.png", "ui/TopBar/coloredlogo.png", "ui/RobloxNameIcon.png"] {
             let path = version.join("content/textures").join(rel);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, b"roblox-logo").unwrap();
         }
-        fs::write(version.join("content/textures/ui/ScreenshotHud_keep.png"), b"keep").unwrap();
         // Bloated particle sheets and obsolete UI textures become transparent;
-        // non-PNG files and UI outside the lists stay untouched.
-        for rel in ["explosion.png", "glow.png", "ui/LegacyRbxGui/old.png", "ui/Moments/big_heart.png", "ui/VR/button.png", "ui/TopBar/icon_menu.png", "ui/Moments/readme.txt"] {
+        // non-PNG files and UI outside the lists stay untouched (UI PNGs are
+        // restyled later, so their pixels are valid PNGs).
+        for rel in ["explosion.png", "glow.png", "ui/LegacyRbxGui/old.png", "ui/Moments/big_heart.png", "ui/VR/button.png", "ui/Moments/readme.txt"] {
             let path = version.join("content/textures").join(rel);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             let data: &[u8] = if rel.ends_with(".txt") { b"keep" } else { b"bloated-texture-bytes" };
             fs::write(path, data).unwrap();
         }
+        let icon_menu = version.join("content/textures/ui/TopBar/icon_menu.png");
+        fs::create_dir_all(icon_menu.parent().unwrap()).unwrap();
+        fs::write(&icon_menu, ui_png(vec![250, 250, 250, 255])).unwrap();
         fs::create_dir_all(version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons")).unwrap();
         fs::write(
             version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json"),
@@ -2261,76 +2308,80 @@ mod tests {
     }
 
     #[test]
-    fn player_heads_repair_copies_meshes_only() {
-        let base = std::env::temp_dir().join(format!("miden-heads-unit-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
-        let extracted = base.join("out");
-        let target = base.join("heads");
-        fs::create_dir_all(extracted.join("heads")).unwrap();
-        fs::write(extracted.join("heads/head.mesh"), b"head").unwrap();
-        fs::write(extracted.join("heads/headA.mesh"), b"head-a").unwrap();
-        fs::write(extracted.join("heads/readme.txt"), b"skip").unwrap();
-        assert!(fs::read_dir(&target).is_err(), "heads folder starts missing");
-        assert_eq!(restore_heads_from(&extracted, &target), 2);
-        assert_eq!(fs::read(target.join("head.mesh")).unwrap(), b"head");
-        assert_eq!(fs::read(target.join("headA.mesh")).unwrap(), b"head-a");
-        assert!(!target.join("readme.txt").exists(), "only head meshes are copied");
+    fn clean_avatar_keeps_only_unlisted_compositing_meshes() {
+        let (base, install) = sandbox("avatarclean");
+        let mut report = Report::default();
+        clean_avatar(&install, &mut report);
+        let avatar = install.content().join("avatar");
+        assert!(report.removed_items > 0);
+        for dir in rules::AVATAR_JUNK_DIRS {
+            assert!(!avatar.join(dir).exists(), "avatar/{dir} must be erased");
+        }
+        for rel in rules::AVATAR_JUNK_FILES {
+            assert!(!avatar.join(rel).exists(), "avatar/{rel} must be erased");
+        }
+        for rel in rules::COMPOSITING_ERASE_FILES {
+            assert!(!avatar.join("compositing").join(rel).exists(), "compositing/{rel} must be erased");
+        }
+        assert_eq!(fs::read(avatar.join("compositing/CompositQuad.mesh")).unwrap(), b"keep");
+        assert_eq!(fs::read(avatar.join("compositing/CompositPantsTemplate.mesh")).unwrap(), b"keep-pants");
+        assert_eq!(fs::read(avatar.join("compositing/R15CompositTorsoBase.mesh")).unwrap(), b"keep-r15");
         let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
-    fn avatar_runtime_detection_and_copy_missing_tree() {
+    fn runtime_anchors_are_launch_files_only_and_repair_never_restores_erased_paths() {
         let (base, install) = sandbox("runtimecheck");
         assert!(avatar_runtime_missing(&install).is_empty(), "{:?}", avatar_runtime_missing(&install));
-        fs::remove_file(install.content().join("textures/AvatarEditorImages/AvatarEditor.png")).unwrap();
-        fs::remove_file(install.content().join("avatar/scripts/humanoidAnimateR15.lua")).unwrap();
-        fs::remove_file(install.extra_content().join("models/AccessoryAdjustment/Ring.rbxm")).unwrap();
-        let missing = avatar_runtime_missing(&install);
-        assert_eq!(
-            missing,
-            vec![
-                "content/avatar/scripts/humanoidAnimateR15.lua",
-                "content/textures/AvatarEditorImages/AvatarEditor.png",
-                "ExtraContent/models/AccessoryAdjustment/Ring.rbxm",
-            ]
-        );
-        // The repair copies only missing files and never overwrites a file
-        // that is already there; dynamic head and mood files come back too.
-        let src = base.join("pkg");
-        fs::create_dir_all(src.join("scripts")).unwrap();
-        fs::write(src.join("scripts/humanoidAnimateR15.lua"), b"official").unwrap();
-        fs::write(src.join("scripts/R15MoodsV2.rbxm"), b"dynamic").unwrap();
-        fs::write(src.join("characterR15.rbxm"), b"would-overwrite").unwrap();
-        let dst = base.join("avatar");
-        fs::create_dir_all(dst.join("scripts")).unwrap();
-        fs::write(dst.join("scripts/humanoidAnimateR15.lua"), b"existing").unwrap();
-        fs::write(dst.join("scripts/R15MoodsV2.rbxm"), b"existing-moods").unwrap();
-        fs::write(dst.join("characterR15.rbxm"), b"would-overwrite").unwrap();
-        assert_eq!(copy_missing_tree(&src, &dst), 0, "existing files stay");
-        fs::remove_file(dst.join("scripts/humanoidAnimateR15.lua")).unwrap();
-        fs::remove_file(dst.join("scripts/R15MoodsV2.rbxm")).unwrap();
-        assert_eq!(copy_missing_tree(&src, &dst), 2);
-        assert_eq!(fs::read(dst.join("scripts/humanoidAnimateR15.lua")).unwrap(), b"official");
-        assert_eq!(fs::read(dst.join("scripts/R15MoodsV2.rbxm")).unwrap(), b"dynamic");
-        assert_eq!(fs::read(dst.join("characterR15.rbxm")).unwrap(), b"would-overwrite", "existing file stays untouched");
-        assert!(version_hash("version-52ce6b53b208434f").is_some());
-        assert!(version_hash("version-test0001").is_none(), "test folders skip the CDN repair");
+        // Erased zip folders and files must never be runtime anchors.
+        for forbidden in [
+            "content/avatar/",
+            "AvatarEditorImages",
+            "textures/plastic/",
+            "brdfLUT.dds",
+            "studs.dds",
+            "wangIndex.dds",
+            "noise.dds",
+            "AccessoryAdjustment",
+            "AvatarContextMenu",
+            "Maquettes",
+        ] {
+            assert!(
+                !AVATAR_RUNTIME_FILES.iter().any(|a| a.contains(forbidden)),
+                "erased path {forbidden} must not be restored by the repair"
+            );
+        }
         for rel in AVATAR_RUNTIME_FILES {
             assert!(anchor_package(rel).is_some(), "anchor {rel} must map to an official package");
+            assert!(install.root.join(rel).is_file(), "fixture must provide anchor {rel}");
         }
-        assert_eq!(anchor_package("content/avatar/heads/head.mesh"), Some("content-avatar"));
-        assert_eq!(anchor_package("ExtraContent/models/AccessoryAdjustment/Ring.rbxm"), Some("extracontent-models"));
+        assert_eq!(anchor_package("content/configs/OtaPatchConfigs/DiscoveryOtaPatchConfig.json"), Some("content-configs"));
+        assert_eq!(anchor_package("ExtraContent/places/Mobile.rbxl"), Some("extracontent-places"));
+        assert_eq!(anchor_package("ExtraContent/models/InExperience/InExperience.rbxm"), Some("extracontent-models"));
+        assert_eq!(anchor_package("content/avatar/compositing/CompositQuad.mesh"), None);
         assert_eq!(anchor_package("unmapped/file.bin"), None);
-        // Put the three earlier test removals back, then check that an anchor
-        // the official package does not ship for this version stops counting
-        // once it is marked absent.
-        fs::write(install.content().join("avatar/scripts/humanoidAnimateR15.lua"), b"x").unwrap();
-        fs::write(install.content().join("textures/AvatarEditorImages/AvatarEditor.png"), b"x").unwrap();
-        fs::write(install.extra_content().join("models/AccessoryAdjustment/Ring.rbxm"), b"x").unwrap();
+        // Removing anchors is detected; marking one absent skips only that one.
         fs::remove_file(install.extra_content().join("places/Mobile.rbxl")).unwrap();
-        assert_eq!(avatar_runtime_missing(&install), vec!["ExtraContent/places/Mobile.rbxl"]);
+        fs::remove_file(install.extra_content().join("models/InExperience/InExperience.rbxm")).unwrap();
+        assert_eq!(
+            avatar_runtime_missing(&install),
+            vec!["ExtraContent/places/Mobile.rbxl", "ExtraContent/models/InExperience/InExperience.rbxm"]
+        );
         let absent = vec!["ExtraContent/places/Mobile.rbxl".to_string()];
-        assert!(runtime_missing_except(&install, &absent).is_empty());
+        assert_eq!(runtime_missing_except(&install, &absent), vec!["ExtraContent/models/InExperience/InExperience.rbxm"]);
+        // The copy helpers only add missing files and never overwrite.
+        let src = base.join("pkg");
+        fs::create_dir_all(src.join("places")).unwrap();
+        fs::write(src.join("places/Mobile.rbxl"), b"official").unwrap();
+        fs::write(src.join("places/Maquettes.rbxl"), b"junk").unwrap();
+        let dst = base.join("dst");
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(dst.join("Mobile.rbxl"), b"existing").unwrap();
+        assert_eq!(copy_missing_tree(&src.join("places"), &dst), 1, "existing file stays, missing one is copied");
+        assert_eq!(fs::read(dst.join("Mobile.rbxl")).unwrap(), b"existing");
+        assert_eq!(find_file(&src, "Mobile.rbxl", 3).unwrap(), src.join("places/Mobile.rbxl"));
+        assert!(version_hash("version-52ce6b53b208434f").is_some());
+        assert!(version_hash("version-test0001").is_none(), "test folders skip the CDN repair");
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -2378,13 +2429,13 @@ mod tests {
         assert!(install.extra_content().join("LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf").is_file());
         assert!(!install.extra_content().join("LuaPackages/keep.lua").exists(), "loose LuaPackages files go");
         assert!(!install.extra_content().join("models/Licenses").exists());
-        assert!(install.extra_content().join("models/AvatarContextMenu/AvatarContextArrow.rbxm").exists());
-        assert!(install.extra_content().join("models/AccessoryAdjustment/Ring.rbxm").exists());
+        assert!(!install.extra_content().join("models/AvatarContextMenu").exists(), "AvatarContextMenu is erased");
+        assert!(!install.extra_content().join("models/AccessoryAdjustment").exists(), "AccessoryAdjustment is erased");
         assert!(install.extra_content().join("models/UniversalApp/boot.json").exists());
         assert!(install.extra_content().join("models/InExperience/ui.bin").exists());
         assert!(!install.extra_content().join("places/AbuseReportingTest.rbxl").exists());
         assert!(!install.extra_content().join("places/VRFTUX.rbxl").exists());
-        assert!(install.extra_content().join("places/Maquettes.rbxl").exists());
+        assert!(!install.extra_content().join("places/Maquettes.rbxl").exists(), "Maquettes is erased");
         assert!(install.extra_content().join("places/Mobile.rbxl").exists());
         assert!(install.extra_content().join("places/MobileChatPlace.rbxl").exists());
         assert!(!install.content().join("models").exists(), "thumbnail scenes go");
@@ -2410,30 +2461,31 @@ mod tests {
             assert!(crate::custom::has_emote_marker(&data), "{} carries the Miden marker", spec.rel);
             assert_eq!(fs::read(backup.join("Emotes").join(spec.rel)).unwrap(), b"orig-emote", "{} original backed up", spec.rel);
         }
-        for dir in ["ugcValidation", "unification", "abilities", "scripts"] {
-            assert!(install.content().join("avatar").join(dir).is_dir(), "avatar/{dir} stays for the Avatar menu");
+        // Avatar runtime bloat is erased outside compositing; only the
+        // compositing meshes not named in eraseremove.zip stay.
+        for dir in rules::AVATAR_JUNK_DIRS {
+            assert!(!install.content().join("avatar").join(dir).exists(), "avatar/{dir} must be erased");
         }
-        assert_eq!(fs::read(install.content().join("textures/AvatarEditorImages/AvatarEditor.png")).unwrap(), b"editor");
-        assert_eq!(fs::read(install.content().join("avatar/heads/head.mesh")).unwrap(), b"head");
-        assert_eq!(fs::read(install.content().join("avatar/heads/headA.mesh")).unwrap(), b"head-a");
-        assert!(install.content().join("avatar/scripts/humanoid.lua").exists());
-        assert!(install.content().join("avatar/scripts/humanoid_DEPRECATED_20260101.lua").exists());
-        assert!(install.content().join("avatar/ugcValidation/rig.rbxm").exists());
+        for rel in rules::AVATAR_JUNK_FILES {
+            assert!(!install.content().join("avatar").join(rel).exists(), "avatar/{rel} must be erased");
+        }
+        for rel in rules::COMPOSITING_ERASE_FILES {
+            assert!(!install.content().join("avatar/compositing").join(rel).exists(), "compositing/{rel} must be erased");
+        }
+        assert_eq!(fs::read(install.content().join("avatar/compositing/CompositQuad.mesh")).unwrap(), b"keep");
+        assert_eq!(fs::read(install.content().join("avatar/compositing/CompositPantsTemplate.mesh")).unwrap(), b"keep-pants");
+        assert_eq!(fs::read(install.content().join("avatar/compositing/R15CompositTorsoBase.mesh")).unwrap(), b"keep-r15");
+        assert!(!install.content().join("textures/AvatarEditorImages").exists(), "AvatarEditorImages is erased");
+        assert!(!install.content().join("textures/plastic").exists(), "plastic textures are erased");
+        for rel in rules::TEXTURE_JUNK_FILES {
+            assert!(!install.content().join("textures").join(rel).exists(), "textures/{rel} is erased");
+        }
         for dir in ["DateTimeLocaleConfigs", "PerformanceConfigs", "GameControllerConfigs"] {
             assert!(!install.content().join("configs").join(dir).exists(), "configs/{dir} is bloat");
         }
         for dir in rules::CONFIG_KEEP {
             assert!(install.content().join("configs").join(dir).is_dir(), "configs/{dir} stays for app start");
         }
-        for rel in ["morpherEditorR15.rbxmx", "characterR15DynamicHeadV2.rbxm", "defaultDynamicHead.rbxm", "scripts/R15MoodsV2.rbxm"] {
-            assert!(install.content().join("avatar").join(rel).exists(), "avatar/{rel} stays so the Avatar preview builds the character");
-        }
-        assert!(install.content().join("avatar/animations/humanoidR15.rbxm").exists());
-        for rel in ["animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm", "compositing/CompositTShirt.mesh"] {
-            assert!(install.content().join("avatar").join(rel).exists(), "avatar/{rel} is still read by the engine");
-        }
-        assert!(install.content().join("avatar/animations/humanoidR15AnimateChildren.rbxm").exists());
-        assert!(install.content().join("avatar/compositing/CompositQuad.mesh").exists());
         assert!(!install.settings.join("ClientAppSettings.json.bak").exists());
         // Face decal swapped for Green Galaxy Gaze; the original is backed up.
         assert_eq!(fs::read(install.content().join("textures/face.png")).unwrap(), assets::FACE_PNG);
@@ -2441,29 +2493,35 @@ mod tests {
 
         // Kept: the crash handler is required for the player to start.
         assert!(install.root.join("RobloxCrashHandler.exe").is_file());
-        assert!(install.content().join("textures/ui/health.png").exists());
         assert!(install.content().join("textures/ArrowCursor.png").exists());
         // Bloated textures are now 1x1 transparent PNGs; originals are backed up.
         for rel in ["explosion.png", "glow.png", "ui/LegacyRbxGui/old.png", "ui/Moments/big_heart.png", "ui/VR/button.png"] {
             assert_eq!(fs::read(install.content().join("textures").join(rel)).unwrap(), clear_png(), "{rel} is transparent");
         }
         assert_eq!(fs::read(install.content().join("textures/ui/Moments/readme.txt")).unwrap(), b"keep");
-        assert_eq!(fs::read(install.content().join("textures/ui/TopBar/icon_menu.png")).unwrap(), b"bloated-texture-bytes", "UI outside the lists is not touched");
         assert_eq!(fs::read(backup.join("ClearTextures/explosion.png")).unwrap(), b"bloated-texture-bytes");
         assert_eq!(fs::read(backup.join("ClearTextures/ui_Moments_big_heart.png")).unwrap(), b"bloated-texture-bytes");
         assert!(clear_textures_match(&install));
-        assert!(install.content().join("avatar/character.rbxm").exists());
-        // The engine still loads *_DEPRECATED_* avatar animations; they must stay.
-        assert!(install.content().join("avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm").exists());
+        // Every UI PNG is restyled to the translucent Miden look; originals
+        // are backed up under backup/UI. The Miden logo slots are not restyled.
+        for rel in ["ui/health.png", "ui/Settings/panel.png", "ui/TopBar/icon_menu.png"] {
+            let data = fs::read(install.content().join("textures").join(rel)).unwrap();
+            assert!(crate::custom::has_ui_marker(&data), "{rel} is Miden-styled");
+            assert!(backup.join("UI").join(rel).is_file(), "{rel} original is backed up");
+        }
+        assert!(!crate::custom::has_ui_marker(&fs::read(install.content().join("textures/ui/TopBar/coloredlogo.png")).unwrap()));
+        assert_eq!(ui_style_gap(&install), (0, 0));
         assert!(install.root.join("AppSettings.xml").exists());
 
-        // content/fonts keeps only the four UI slots and BuilderSans.json; the
+        // content/fonts keeps only the single UI slot and BuilderSans.json; the
         // built-in faces Miden's font menu offers move to Miden's own cache.
         let font_files: Vec<String> = fs::read_dir(install.content().join("fonts"))
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
             .collect();
         assert!(!font_files.iter().any(|n| n == "Roboto-Regular.ttf" || n == "Roboto-Bold.ttf" || n == "Montserrat-Regular.ttf"), "unused fonts are erased: {font_files:?}");
+        assert!(!font_files.iter().any(|n| n == "BuilderSans-Bold.otf" || n == "BuilderSans-ExtraBold.otf" || n == "BuilderSans-Medium.otf"), "extra Builder Sans slots are erased: {font_files:?}");
+        assert!(font_files.iter().any(|n| n == "BuilderSans-Regular.otf"));
         assert_eq!(fs::read_to_string(install.content().join("fonts/families/BuilderSans.json")).unwrap(), "{\"name\":\"Builder Sans\"}");
         assert_eq!(fs::read_to_string(install.content().join("fonts/families/Roboto.json")).unwrap(), payload::mapped_family_json("Roboto"));
         assert!(!install.content().join("fonts/families/Junk.json").exists(), "unknown family files are erased");
@@ -2486,8 +2544,8 @@ mod tests {
         // ClientSettings payload installed byte for byte.
         assert_eq!(fs::read_to_string(install.settings.join("ClientAppSettings.json")).unwrap(), assets::CLIENT_APP_SETTINGS);
 
-        // Default font: the bundled Minimal fills all four Builder Sans slots;
-        // Roblox's originals are backed up. BuilderIcons.json is compacted.
+        // Default font: the bundled Minimal fills the single Builder Sans slot;
+        // Roblox's original is backed up. BuilderIcons.json is compacted.
         for slot in payload::FONT_SLOTS {
             assert_eq!(fs::read(install.content().join("fonts").join(slot)).unwrap(), assets::FONT_MINIMAL);
             assert_eq!(fs::read(backup.join("Fonts").join(slot)).unwrap(), b"orig-font");
@@ -2552,6 +2610,21 @@ mod tests {
         optimize(&install, &opts);
         assert!(verify(&install).optimized);
 
+        // A restored UI texture and restored Avatar runtime files count as
+        // bloat and the next pass restyles and erases them again.
+        release_locks(&install);
+        let old_ui = crate::png::encode(&crate::png::Image { w: 1, h: 1, rgba: vec![10, 20, 30, 255] });
+        fs::write(install.content().join("textures/ui/health.png"), &old_ui).unwrap();
+        fs::create_dir_all(install.content().join("avatar/heads")).unwrap();
+        fs::write(install.content().join("avatar/heads/head.mesh"), b"restored-head").unwrap();
+        let restored = verify(&install);
+        assert!(!restored.optimized);
+        assert!(restored.bloat_items >= 2, "{restored:?}");
+        optimize(&install, &opts);
+        assert!(crate::custom::has_ui_marker(&fs::read(install.content().join("textures/ui/health.png")).unwrap()));
+        assert!(!install.content().join("avatar/heads").exists(), "the repair must not bring avatar heads back");
+        assert!(verify(&install).optimized);
+
         release_locks(&install);
         let _ = fs::remove_dir_all(&base);
     }
@@ -2588,8 +2661,10 @@ mod tests {
         let json = payload::mapped_family_json("SourceSansPro");
         assert!(json.contains("\"name\":\"Semi Bold\",\"weight\":600"));
         assert!(json.contains("rbxasset://fonts/BuilderSans-Regular.otf"));
-        assert!(json.contains("rbxasset://fonts/BuilderSans-Bold.otf"));
-        assert!(json.contains("rbxasset://fonts/BuilderSans-ExtraBold.otf"));
+        assert!(!json.contains("BuilderSans-Bold.otf"));
+        assert!(!json.contains("BuilderSans-ExtraBold.otf"));
+        assert!(!json.contains("BuilderSans-Medium.otf"));
+        assert_eq!(json.matches("rbxasset://fonts/BuilderSans-Regular.otf").count(), 12, "every face points at the single slot");
         assert!(json.contains("\"style\":\"italic\""));
         let unique: std::collections::HashSet<&str> = rules::FONT_FAMILIES.iter().copied().collect();
         assert_eq!(unique.len(), rules::FONT_FAMILIES.len(), "no duplicate family names");
@@ -2629,14 +2704,13 @@ mod tests {
         assert!(!target.join("Roboto-Regular.ttf").exists());
         assert!(cache.join("Roboto-Regular.ttf").is_file());
 
-        // Roboto is one of Roblox's own families: all four slots take its faces
-        // and Roblox's Builder Sans originals are backed up once.
+        // Roboto is one of Roblox's own families: the single UI slot takes its
+        // Regular face and Roblox's Builder Sans Regular is backed up once.
         let mut report = Report::default();
         install_fonts_with(&install, &roboto, Some(&backup), &cache, &mut report);
         assert!(report.changed && report.notes.is_empty());
         assert_eq!(fs::read(target.join("BuilderSans-Regular.otf")).unwrap(), b"font");
-        assert_eq!(fs::read(target.join("BuilderSans-Bold.otf")).unwrap(), b"bold");
-        assert_eq!(fs::read(backup.join("Fonts/BuilderSans-Bold.otf")).unwrap(), b"orig-font");
+        assert_eq!(fs::read(backup.join("Fonts/BuilderSans-Regular.otf")).unwrap(), b"orig-font");
         assert!(fonts_match_with(&install, &roboto, Some(&backup), &cache));
         assert!(!fonts_match_with(&install, &original, Some(&backup), &cache));
 
@@ -2659,8 +2733,8 @@ mod tests {
             assert_eq!(fs::read(target.join(slot)).unwrap(), b"orig-font");
         }
 
-        // A custom font saved by Miden fills all four slots; removing it from
-        // disk makes the install report the custom font as not applied.
+        // A custom font saved by Miden fills the slot; removing it from disk
+        // makes the install report the custom font as not applied.
         let slug = payload::add_custom_font(assets::FONT_MINIMAL, "My Display").unwrap();
         let custom = payload::FontSource::Custom(slug.clone());
         let mut report = Report::default();
@@ -2750,6 +2824,9 @@ mod tests {
         assert_eq!(fs::read(install.content().join("textures/ui/Emotes/Large/CircleBackground.png")).unwrap(), b"orig-emote");
         assert_eq!(fs::read(install.content().join("textures/ui/Emotes/Editor/Large/OrangeHighlight.png")).unwrap(), b"orig-emote");
         assert_eq!(fs::read(backup.join("Emotes/Large/CircleBackground.png")).unwrap(), b"orig-emote");
+        assert_eq!(fs::read(backup.join("UI/ui/health.png")).unwrap(), crate::png::encode(&crate::png::Image { w: 1, h: 1, rgba: vec![240, 250, 245, 255] }));
+        assert!(!crate::custom::has_ui_marker(&fs::read(install.content().join("textures/ui/health.png")).unwrap()), "UI textures return to Roblox's originals on revert");
+        assert!(!crate::custom::has_ui_marker(&fs::read(install.content().join("textures/ui/TopBar/icon_menu.png")).unwrap()));
         assert!(!install.content().join("textures/particles/forcefield_glow_main.dds").exists(), "generated bubble map is removed when no original exists");
         let status = verify(&install);
         assert_eq!(status.locked, 0);
@@ -2774,11 +2851,10 @@ mod tests {
             fs::write(src.join(name), b"place").unwrap();
         }
         let copied = copy_missing_tree_filtered(&src, &dst, &is_junk_place);
-        assert_eq!(copied, 3, "only the three place shells are copied");
-        assert!(dst.join("Maquettes.rbxl").is_file());
+        assert_eq!(copied, 2, "only Mobile.rbxl and MobileChatPlace.rbxl are copied");
         assert!(dst.join("Mobile.rbxl").is_file());
         assert!(dst.join("MobileChatPlace.rbxl").is_file());
-        for junk in ["AbuseReportingTest.rbxl", "RhodiumUnitTest.rbxl", "VRFTUX.rbxl"] {
+        for junk in ["Maquettes.rbxl", "AbuseReportingTest.rbxl", "RhodiumUnitTest.rbxl", "VRFTUX.rbxl"] {
             assert!(!dst.join(junk).exists(), "{junk} must stay out of the install");
         }
         let _ = fs::remove_dir_all(&base);

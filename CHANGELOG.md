@@ -2,6 +2,18 @@
 
 All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag and the GitHub release.
 
+## 1.10.0 — 2026-12-28
+
+- **Deep strip to launch anchors:** every `content/avatar` folder and loose file is erased except `content/avatar/compositing`; inside compositing only `CompositFullAtlasBaseTexture.mesh`, `CompositFullAtlasOverlayTexture.mesh` and `CompositTShirt.mesh` are erased and every other compositing mesh stays. `AvatarEditorImages`, `plastic`, the Bold/ExtraBold/Medium Builder Sans slots, `AvatarContextMenu`, `AccessoryAdjustment`, `Maquettes`, extra model packs, test places and the rest of the old runtime junk are gone. `content/fonts` keeps one slot (`BuilderSans-Regular.otf`) and 42 family maps point every face at it.
+- **Repair and lock can never undo the strip:** runtime repair is reduced to launch-only anchors (seven patch configs, `Mobile.rbxl`, `MobileChatPlace.rbxl`, BuilderIcons map and fonts, `UniversalApp`, `InExperience`). It never restores `content/avatar`, `AvatarEditorImages`, plastic, AccessoryAdjustment, AvatarContextMenu, Maquettes or any other erased path. Verify counts restored avatar files, unstyled UI textures, junk textures and launch anchors; `keep_locked` runs optimize whenever verify reports anything left.
+- **Miden UI style:** every PNG under `content/textures/ui` (except the custom emote wheel, cleared obsolete folders and logo slots) is restyled to a cool frosted-glass Miden palette with translucent dark panels, frost-white glyphs and mint, teal, sky, violet, amber and rose accents, capped below full opacity while keeping exact dimensions, silhouettes and alpha edges. Indexed PNGs translate only their palette and tRNS chunks and keep Roblox's compressed pixel stream byte for byte, so the pass saves space instead of adding it; originals are saved under `backup/UI` and Uninstall restores them.
+- **Emote wheel v2 and ForceField v2:** the emote wheel is cleaner and very translucent (faint glass disc, thin hairline rim, subtle spokes, compact dark-glass medallion with the Miden mark; selected and highlight layers capped translucent). The spawn bubble is a faint veil with a crisp iridescent rim and lens highlights, plus a smooth three-arm silk swirl in mint, teal, sky and violet, stored as 256 px BC3/DXT5 under 90% alpha.
+- **Performance stats fixed:** frame rates come from kernel present timestamps with a real session GUID so the event-id filter works, accepting `PresentHistoryDetailed_Start` (event 215) on Windows 11 with `Present_Info` (184) and Windows 10 DXGI fallbacks. FPS is measured over the last second of frame intervals, 1% LOW is the true average of the slowest 1% of up to 2400 frames, traces flush every 100 ms and restart automatically when silent or dead, so FPS, FRM and 1% LOW keep showing live values.
+- **Smallest Miden yet:** embedded PNG assets are losslessly recompressed with every pixel identical (`face.png` 65,737 to 2,891 bytes; three cursor variants shrunk), cutting `Miden.exe` below 1.10 MB.
+- **Lean runtime and docs:** all docs, README, site metadata and the installed app are updated to 1.10.0; the local Roblox install is verified at 0 B bloat with every erased path gone, the Keep task re-enabled, and the 1.9.6 to 1.10.0 silent auto-update tested end to end.
+
+Built size: `Miden.exe` 1,085,440 bytes (1.09 MB).
+
 ## 1.9.6 — 2026-12-28
 
 - **Place repair stays clean:** restoring `ExtraContent/places` from Roblox's official package now skips the test places and VR tutorial (`*Test.rbxl`, `*UnitTest*`, `VRFTUX`) that cleanup and verify treat as junk. One shared filter owns the rule for clean, verify and repair, so a repair pass can no longer leave the install unoptimized.

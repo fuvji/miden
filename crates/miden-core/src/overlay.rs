@@ -29,7 +29,7 @@
 
 #![cfg(windows)]
 
-use crate::present::{one_percent_low, PresentWatch};
+use crate::present::PresentWatch;
 use crate::win;
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -977,8 +977,6 @@ struct Overlay {
     ncpu: f64,
     gpu: GpuMeter,
     last_tick: Instant,
-    fps_window: VecDeque<(u64, f64)>,
-    low_samples: VecDeque<f64>,
     cpu_smooth: Option<f64>,
     gpu_smooth: Option<f64>,
     ram_smooth: Option<f64>,
@@ -1252,20 +1250,18 @@ impl Overlay {
     }
 
     fn reset_metrics(&mut self) {
-        self.fps_window.clear();
-        self.low_samples.clear();
         self.cpu_smooth = None;
         self.gpu_smooth = None;
         self.ram_smooth = None;
         for p in &mut self.procs {
             p.last_cpu = None;
         }
-        // Drop presents that arrived while the overlay was hidden, so the first
-        // visible sample never inherits a backlog. A trace that was never
-        // silent gets a fresh grace period, so it is not restarted on show.
+        // Drop presents that arrived while the overlay was hidden. A trace
+        // that was never silent gets a fresh grace period, so it is not
+        // restarted on show.
         if let Some(watch) = &self.watch {
             watch.set_pids(&[]);
-            let _ = watch.take_frames();
+            watch.clear();
         }
         self.watch_started = Instant::now();
         self.last_frame_at = None;
@@ -1278,71 +1274,40 @@ impl Overlay {
         self.last_tick = now;
         let mut out = Metrics::default();
 
-        // FPS from ETW presents, over a sliding time window of one second.
-        // The trace starts again when Windows refused it or when it went
-        // silent (stopped session, lost real-time buffers), so FPS, FRM and
-        // 1% LOW never stay blank for the rest of a session.
+        // FPS, FRM and 1% LOW come from ETW present events with kernel frame
+        // timestamps. The trace starts again when Windows refused it or when
+        // its reader stopped, so the three readings never stay blank for the
+        // rest of a session after a trace error.
         const WATCH_RETRY: Duration = Duration::from_secs(2);
         const WATCH_SILENT: Duration = Duration::from_secs(3);
-        const FPS_WINDOW_SECS: f64 = 1.0;
         if self.watch.is_none() && now.duration_since(self.last_watch_retry) >= WATCH_RETRY {
             self.last_watch_retry = now;
             if let Ok(watch) = PresentWatch::start() {
                 self.watch = Some(watch);
                 self.watch_started = now;
                 self.last_frame_at = None;
-                self.fps_window.clear();
             }
         }
         if let Some(watch) = &self.watch {
             watch.set_pids(pids);
-            let frames = watch.take_frames();
-            if frames > 0 {
+            let rates = watch.sample();
+            if rates.fps.is_some() {
+                out.fps = rates.fps;
+                out.low = rates.low;
                 self.last_frame_at = Some(now);
             }
-            if dt > 0.01 && dt <= 2.0 {
-                self.fps_window.push_back((frames, dt));
-                // Keep the newest samples that fit in about one second, but
-                // always at least two so a slow tick never empties the window.
-                while self.fps_window.len() > 2 {
-                    let span: f64 = self.fps_window.iter().map(|(_, t)| *t).sum();
-                    let oldest = self.fps_window.front().map(|(_, t)| *t).unwrap_or(0.0);
-                    if span - oldest < FPS_WINDOW_SECS {
-                        break;
-                    }
-                    self.fps_window.pop_front();
-                }
-            } else if dt > 2.0 {
-                // A long stall (sleep, debugger, hung timer) starts a fresh window.
-                self.fps_window.clear();
-            }
-            while self.fps_window.len() > 64 {
-                self.fps_window.pop_front();
-            }
-            let total_frames: u64 = self.fps_window.iter().map(|(f, _)| *f).sum();
-            let total_time: f64 = self.fps_window.iter().map(|(_, t)| *t).sum();
-            out.fps = crate::present::fps_over(total_frames, total_time);
-            if let Some(v) = out.fps {
-                self.low_samples.push_back(v);
-                while self.low_samples.len() > 50 {
-                    self.low_samples.pop_front();
-                }
-            }
-            if self.low_samples.len() >= 5 {
-                let samples: Vec<f64> = self.low_samples.iter().copied().collect();
-                out.low = one_percent_low(&samples);
-            }
-            // Restart a trace that stopped delivering frames for this game.
+            // Restart a trace whose reader stopped or that went silent for
+            // this game (loading screen, lost real-time buffers).
             let since = self.last_frame_at.unwrap_or(self.watch_started);
-            if now.duration_since(since) >= WATCH_SILENT {
+            if !watch.is_alive() || now.duration_since(since) >= WATCH_SILENT {
                 if let Some(old) = self.watch.take() {
                     old.stop();
                 }
                 self.watch_started = now;
                 self.last_watch_retry = now;
                 self.last_frame_at = None;
-                self.fps_window.clear();
                 out.fps = None;
+                out.low = None;
             }
         }
 
@@ -1695,8 +1660,6 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
         ncpu: unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) }.max(1) as f64,
         gpu: GpuMeter::new(),
         last_tick: Instant::now(),
-        fps_window: VecDeque::new(),
-        low_samples: VecDeque::new(),
         cpu_smooth: None,
         gpu_smooth: None,
         ram_smooth: None,
@@ -1972,8 +1935,6 @@ mod tests {
             ncpu: 1.0,
             gpu: GpuMeter::new(),
             last_tick: Instant::now(),
-            fps_window: VecDeque::new(),
-            low_samples: VecDeque::new(),
             cpu_smooth: None,
             gpu_smooth: None,
             ram_smooth: None,
