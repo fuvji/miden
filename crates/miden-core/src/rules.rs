@@ -85,9 +85,10 @@ pub const TEXTURE_JUNK_DIRS: &[&str] = &["DevConsole", "VRStatus", "SelfView"];
 pub const AVATAR_EDITOR_FILES: &[&str] = &["morpherEditorR15.rbxmx", "morpherEditorR6.rbxmx"];
 
 /// `content/avatar` folders removed on request: Studio validation templates,
-/// the legacy avatar unification/abilities data, alternate head meshes and the
-/// avatar scripts. Animations, meshes and the character models stay.
-pub const AVATAR_EDITOR_DIRS: &[&str] = &["ugcValidation", "unification", "abilities", "heads", "scripts"];
+/// the legacy avatar unification/abilities data and the avatar scripts.
+/// Animations, meshes, heads and the character models stay: the engine reads
+/// `heads` for player heads in game.
+pub const AVATAR_EDITOR_DIRS: &[&str] = &["ugcValidation", "unification", "abilities", "scripts"];
 
 /// Root folders that only hold an installer for a runtime Windows already has.
 pub const ROOT_JUNK_DIRS: &[&str] = &["WebView2RuntimeInstaller"];
@@ -129,6 +130,7 @@ pub const POST_PLAY_PATHS: &[&str] = &[
     "rbx-storage.id",
     "UniversalApp",
     "ClientSettings/IxpSettings.json",
+    "frm.cfg",
 ];
 
 /// ExtraContent folder scanned for test places. The real places here

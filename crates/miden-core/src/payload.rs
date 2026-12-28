@@ -4,8 +4,10 @@
 //! and belong to this account only.
 
 use crate::assets;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 /// Folder that holds Miden.exe (and the saved custom payload).
 pub fn data_dir() -> PathBuf {
@@ -575,20 +577,20 @@ pub const FPS_MIN: u16 = 1;
 pub const FPS_MAX: u16 = 1004;
 
 /// Roblox's own Text Size preference (`PreferredTextSize` token in
-/// GlobalBasicSettings_13.xml): 1 Medium, 2 Large, 3 Larger, 4 Largest.
+/// GlobalBasicSettings_13.xml). Token 1 is Roblox's smallest text size;
+/// Miden labels it Small. Tokens 2, 3 and 4 are Large, Larger and Largest.
 pub const TEXT_SIZE_MIN: u8 = 1;
 pub const TEXT_SIZE_MAX: u8 = 4;
-/// Default 0: Roblox's own Text Size setting is left alone.
-pub const TEXT_SIZE_DEFAULT: u8 = 0;
+/// Default 1: Small, the lowest slider step (Roblox's smallest text size).
+pub const TEXT_SIZE_DEFAULT: u8 = 1;
 
 /// Display name of a Text Size value.
 pub fn text_size_name(v: u8) -> &'static str {
     match v {
-        1 => "Medium",
         2 => "Large",
         3 => "Larger",
         4 => "Largest",
-        _ => "Roblox default",
+        _ => "Small",
     }
 }
 
@@ -602,7 +604,7 @@ struct AppSettings {
     cursor_size: u16,
     /// Cursor source id: empty for Miden Aura, `v:<n>` or `l:<slug>`.
     cursor: String,
-    /// Roblox Text Size: 0 leaves Roblox's own setting alone, 1-4 = Medium..Largest.
+    /// Roblox Text Size: 1 Small (default) to 4 Largest.
     text_size: u8,
 }
 
@@ -759,21 +761,21 @@ pub fn set_app_overlay(on: bool) -> Result<(), &'static str> {
     set_app_overlay_in(&data_dir(), on)
 }
 
-/// Saved Roblox Text Size: 0 leaves Roblox's own setting alone.
+/// Saved Roblox Text Size: 1 Small (default) to 4 Largest.
 pub fn app_text_size() -> u8 {
     app_settings_in(&data_dir()).text_size
 }
 
 fn set_app_text_size_in(dir: &Path, v: u8) -> Result<(), &'static str> {
-    if v != TEXT_SIZE_DEFAULT && !(TEXT_SIZE_MIN..=TEXT_SIZE_MAX).contains(&v) {
-        return Err("Text size must be 0 (Roblox default) or 1 to 4.");
+    if !(TEXT_SIZE_MIN..=TEXT_SIZE_MAX).contains(&v) {
+        return Err("Text size must be 1 (Small) to 4 (Largest).");
     }
     let mut s = app_settings_in(dir);
     s.text_size = v;
     write_app_settings_in(dir, &s)
 }
 
-/// Save the Roblox Text Size choice. 0 leaves Roblox's own setting alone.
+/// Save the Roblox Text Size choice: 1 Small (default) to 4 Largest.
 pub fn set_app_text_size(v: u8) -> Result<(), &'static str> {
     set_app_text_size_in(&data_dir(), v)
 }
@@ -890,6 +892,71 @@ fn fonts_dir_in(dir: &Path) -> PathBuf {
     dir.join("fonts")
 }
 
+/// Cloud-origin items removed in this Miden session: hidden from the menus
+/// and from Export, but kept on disk so they come back after a restart.
+fn hidden_cursors() -> &'static Mutex<HashSet<String>> {
+    static SET: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    SET.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn hidden_fonts() -> &'static Mutex<HashSet<String>> {
+    static SET: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    SET.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn cursor_hidden_this_session(slug: &str) -> bool {
+    hidden_cursors().lock().map(|s| s.contains(slug)).unwrap_or(false)
+}
+
+fn font_hidden_this_session(slug: &str) -> bool {
+    hidden_fonts().lock().map(|s| s.contains(slug)).unwrap_or(false)
+}
+
+fn unhide_cursor_slug(slug: &str) {
+    if let Ok(mut s) = hidden_cursors().lock() {
+        s.remove(slug);
+    }
+}
+
+fn unhide_font_slug(slug: &str) {
+    if let Ok(mut s) = hidden_fonts().lock() {
+        s.remove(slug);
+    }
+}
+
+/// Hide a cloud library cursor until Miden restarts. The PNG stays saved, so
+/// the cursor is back on the next start; custom imported files are deleted
+/// permanently instead.
+pub fn hide_cursor_this_session(slug: &str) {
+    if is_slug(slug) {
+        if let Ok(mut s) = hidden_cursors().lock() {
+            s.insert(slug.to_string());
+        }
+    }
+}
+
+/// Hide a cloud-saved font until Miden restarts. The font file stays saved,
+/// so it is back on the next start; custom imported fonts are deleted
+/// permanently instead.
+pub fn hide_font_this_session(name: &str) {
+    let wanted = name.trim();
+    if let Some(entry) = custom_fonts_all_in(&data_dir()).into_iter().find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted)) {
+        if let Ok(mut s) = hidden_fonts().lock() {
+            s.insert(entry.slug);
+        }
+    }
+}
+
+/// Make every session-hidden cloud item visible again (Reset and tests).
+pub fn clear_session_hidden() {
+    if let Ok(mut s) = hidden_cursors().lock() {
+        s.clear();
+    }
+    if let Ok(mut s) = hidden_fonts().lock() {
+        s.clear();
+    }
+}
+
 /// One saved custom font.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CustomFont {
@@ -958,7 +1025,7 @@ pub fn slugify(name: &str) -> String {
 }
 
 /// All custom fonts saved in Miden's fonts folder, sorted by name.
-pub fn custom_fonts_in(dir: &Path) -> Vec<CustomFont> {
+fn custom_fonts_all_in(dir: &Path) -> Vec<CustomFont> {
     let mut out = Vec::new();
     if let Ok(entries) = fs::read_dir(fonts_dir_in(dir)) {
         for entry in entries.flatten() {
@@ -979,8 +1046,33 @@ pub fn custom_fonts_in(dir: &Path) -> Vec<CustomFont> {
     out
 }
 
+/// Every saved custom font except cloud fonts hidden for this session.
+pub fn custom_fonts_in(dir: &Path) -> Vec<CustomFont> {
+    custom_fonts_all_in(dir).into_iter().filter(|f| !font_hidden_this_session(&f.slug)).collect()
+}
+
 pub fn custom_fonts() -> Vec<CustomFont> {
     custom_fonts_in(&data_dir())
+}
+
+/// Marker file beside a cloud-saved font: `<slug>.cloud`.
+fn font_cloud_marker_in(dir: &Path, slug: &str) -> PathBuf {
+    fonts_dir_in(dir).join(format!("{slug}.cloud"))
+}
+
+/// True when the saved custom font came from the cloud Fonts list. Custom
+/// files the user added have no marker and stay removable for good.
+pub fn custom_font_is_cloud_in(dir: &Path, name: &str) -> bool {
+    let wanted = name.trim();
+    custom_fonts_all_in(dir)
+        .into_iter()
+        .find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted))
+        .map(|f| font_cloud_marker_in(dir, &f.slug).is_file())
+        .unwrap_or(false)
+}
+
+pub fn custom_font_is_cloud(name: &str) -> bool {
+    custom_font_is_cloud_in(&data_dir(), name)
 }
 
 /// Bytes of a saved custom font, by display name or file stem.
@@ -1060,7 +1152,7 @@ pub fn font_names() -> Vec<String> {
 
 fn font_slug_taken(dir: &Path, slug: &str) -> bool {
     let name = pretty_name(slug);
-    FONTS.iter().any(|f| f.name.eq_ignore_ascii_case(&name)) || custom_fonts_in(dir).iter().any(|f| f.slug == slug || f.name.eq_ignore_ascii_case(&name))
+    FONTS.iter().any(|f| f.name.eq_ignore_ascii_case(&name)) || custom_fonts_all_in(dir).iter().any(|f| f.slug == slug || f.name.eq_ignore_ascii_case(&name))
 }
 
 /// Save a custom font (imported file or downloaded from the cloud). Returns
@@ -1072,7 +1164,7 @@ pub fn add_custom_font_in(dir: &Path, bytes: &[u8], hint: &str) -> Result<String
     if !is_font(bytes) {
         return Err("not a valid TTF or OTF font file.");
     }
-    let existing = custom_fonts_in(dir);
+    let existing = custom_fonts_all_in(dir);
     let base = {
         // A file name hint like "My Font.ttf" drops its extension.
         let lower = hint.trim().to_ascii_lowercase();
@@ -1082,6 +1174,7 @@ pub fn add_custom_font_in(dir: &Path, bytes: &[u8], hint: &str) -> Result<String
     };
     for f in &existing {
         if fs::read(&f.path).ok().as_deref() == Some(bytes) {
+            unhide_font_slug(&f.slug);
             return Ok(f.name.clone());
         }
     }
@@ -1106,11 +1199,29 @@ pub fn add_custom_font(bytes: &[u8], hint: &str) -> Result<String, &'static str>
     add_custom_font_in(&data_dir(), bytes, hint)
 }
 
+/// Save a cloud font and mark it as cloud origin, so removing it only hides
+/// it until the next Miden start. A font the user already added by hand keeps
+/// its custom origin.
+pub fn add_cloud_custom_font_in(dir: &Path, bytes: &[u8], hint: &str) -> Result<String, &'static str> {
+    let before = custom_fonts_all_in(dir);
+    let name = add_custom_font_in(dir, bytes, hint)?;
+    if let Some(entry) = custom_fonts_all_in(dir).into_iter().find(|f| f.name.eq_ignore_ascii_case(&name)) {
+        if !before.iter().any(|b| b.slug == entry.slug) {
+            let _ = fs::write(font_cloud_marker_in(dir, &entry.slug), b"cloud");
+        }
+    }
+    Ok(name)
+}
+
+pub fn add_cloud_custom_font(bytes: &[u8], hint: &str) -> Result<String, &'static str> {
+    add_cloud_custom_font_in(&data_dir(), bytes, hint)
+}
+
 /// Remove one saved custom font. When it is the active font, Minimal becomes
 /// active again. Returns true when it was active.
 pub fn remove_custom_font_in(dir: &Path, name: &str) -> Result<bool, &'static str> {
     let wanted = name.trim();
-    let list = custom_fonts_in(dir);
+    let list = custom_fonts_all_in(dir);
     let Some(entry) = list.iter().find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted)) else {
         return Err("unknown font.");
     };
@@ -1121,6 +1232,7 @@ pub fn remove_custom_font_in(dir: &Path, name: &str) -> Result<bool, &'static st
     let mut s = app_settings_in(dir);
     let active = s.font == entry_name;
     fs::remove_file(&path).map_err(|_| "could not remove the file.")?;
+    let _ = fs::remove_file(font_cloud_marker_in(dir, &entry.slug));
     if active {
         s.font = FONT_DEFAULT.to_string();
         write_app_settings_in(dir, &s)?;
@@ -1381,8 +1493,8 @@ pub struct CursorEntry {
     pub name: String,
 }
 
-/// All saved library cursors (cloud downloads and imported PNGs), by name.
-pub fn cursor_library_in(dir: &Path) -> Vec<CursorEntry> {
+/// All saved library cursors on disk (cloud downloads and imported PNGs).
+fn cursor_library_all_in(dir: &Path) -> Vec<CursorEntry> {
     let mut out = Vec::new();
     if let Ok(entries) = fs::read_dir(cursor_library_dir_in(dir)) {
         for entry in entries.flatten() {
@@ -1407,8 +1519,28 @@ pub fn cursor_library_in(dir: &Path) -> Vec<CursorEntry> {
     out
 }
 
+/// Every saved library cursor except cloud cursors hidden for this session.
+pub fn cursor_library_in(dir: &Path) -> Vec<CursorEntry> {
+    cursor_library_all_in(dir).into_iter().filter(|e| !cursor_hidden_this_session(&e.slug)).collect()
+}
+
 pub fn cursor_library() -> Vec<CursorEntry> {
     cursor_library_in(&data_dir())
+}
+
+/// Marker file beside a cloud-saved cursor: `<slug>.cloud`.
+fn cursor_cloud_marker_in(dir: &Path, slug: &str) -> PathBuf {
+    cursor_library_dir_in(dir).join(format!("{slug}.cloud"))
+}
+
+/// True when the saved library cursor came from the cloud grid. Imported PNGs
+/// the user added have no marker and stay removable for good.
+pub fn library_cursor_is_cloud_in(dir: &Path, slug: &str) -> bool {
+    is_slug(slug) && cursor_cloud_marker_in(dir, slug).is_file()
+}
+
+pub fn library_cursor_is_cloud(slug: &str) -> bool {
+    library_cursor_is_cloud_in(&data_dir(), slug)
 }
 
 /// Full bytes of one library cursor, when the file is a valid PNG.
@@ -1427,13 +1559,27 @@ pub fn library_cursor_bytes(slug: &str) -> Option<Vec<u8>> {
 
 /// Save a downloaded or imported cursor in the library. Returns its slug.
 pub fn add_library_cursor_in(dir: &Path, name: &str, png: &[u8]) -> Result<String, &'static str> {
+    add_library_cursor_ex(dir, name, png, false)
+}
+
+fn add_library_cursor_ex(dir: &Path, name: &str, png: &[u8], cloud: bool) -> Result<String, &'static str> {
     if png.len() as u64 > MAX_CURSOR_BYTES {
         return Err("PNG is larger than 2 MB.");
     }
     if !is_png(png) {
         return Err("not a valid PNG image.");
     }
-    let existing = cursor_library_in(dir);
+    let existing = cursor_library_all_in(dir);
+    // A cloud cursor already saved (even hidden for this session) is reused
+    // instead of copied again; hand-imported cursors keep their own entries.
+    if cloud {
+        for e in &existing {
+            if library_cursor_bytes_in(dir, &e.slug).as_deref() == Some(png) {
+                unhide_cursor_slug(&e.slug);
+                return Ok(e.slug.clone());
+            }
+        }
+    }
     if existing.len() >= CURSOR_LIBRARY_MAX {
         return Err("The cursor library is full. Remove a cursor first.");
     }
@@ -1451,7 +1597,21 @@ pub fn add_library_cursor_in(dir: &Path, name: &str, png: &[u8]) -> Result<Strin
     if fs::create_dir_all(&ldir).is_err() || fs::write(ldir.join(format!("{slug}.png")), png).is_err() {
         return Err("could not save the file.");
     }
+    if cloud {
+        let _ = fs::write(cursor_cloud_marker_in(dir, &slug), b"cloud");
+    }
     Ok(slug)
+}
+
+/// Save a cloud cursor and mark it as cloud origin, so removing it only hides
+/// it until the next Miden start. An identical cursor the user already imported
+/// keeps its custom origin.
+pub fn add_cloud_library_cursor_in(dir: &Path, name: &str, png: &[u8]) -> Result<String, &'static str> {
+    add_library_cursor_ex(dir, name, png, true)
+}
+
+pub fn add_cloud_library_cursor(name: &str, png: &[u8]) -> Result<String, &'static str> {
+    add_cloud_library_cursor_in(&data_dir(), name, png)
 }
 
 pub fn add_library_cursor(name: &str, png: &[u8]) -> Result<String, &'static str> {
@@ -1602,6 +1762,7 @@ pub fn remove_library_cursor_in(dir: &Path, slug: &str) -> Result<bool, &'static
     // the source no longer resolves to this library entry.
     let active = matches!(cursor_source_in(dir), CursorSource::Library(s) if s == slug);
     fs::remove_file(&path).map_err(|_| "could not remove the file.")?;
+    let _ = fs::remove_file(cursor_cloud_marker_in(dir, slug));
     if active {
         select_aura_in(dir)?;
     }
@@ -1745,7 +1906,7 @@ pub fn restore_cursor_snapshot(snap: &CursorSnapshot) -> Result<(), &'static str
 
 // ---------- Downloads folder and one-file profile export ----------
 
-/// The user's Downloads folder: where "Export all" writes the profile.
+/// The user's Downloads folder: where "Export" writes the profile.
 /// Windows asks the Known Folder API, so a moved Downloads folder works.
 pub fn downloads_dir() -> PathBuf {
     #[cfg(windows)]
@@ -1869,11 +2030,11 @@ pub struct Bundle {
     pub cursor_source: Option<String>,
     /// Name hint for an imported cursor PNG.
     pub cursor_name: Option<String>,
-    /// Saved library cursors: (name, PNG bytes).
-    pub cursor_library: Vec<(String, Vec<u8>)>,
-    /// Saved custom fonts: (name, font bytes).
-    pub fonts: Vec<(String, Vec<u8>)>,
-    /// Roblox Text Size: 0 = leave Roblox's own setting alone, 1-4.
+    /// Saved library cursors: (name, PNG bytes, came from the cloud).
+    pub cursor_library: Vec<(String, Vec<u8>, bool)>,
+    /// Saved fonts: (name, font bytes, came from the cloud).
+    pub fonts: Vec<(String, Vec<u8>, bool)>,
+    /// Roblox Text Size: 1 Small (default) to 4 Largest. Old 0 imports as 1.
     pub text_size: Option<u8>,
 }
 
@@ -1889,18 +2050,29 @@ fn export_bundle_in(dir: &Path) -> String {
     };
     let flags = effective_flags_in(dir);
     let settings = Json::Obj(flags.iter().map(|f| (f.key.clone(), f.value.to_json())).collect());
-    let library: Vec<Json> = cursor_library_in(dir)
+    // Export everything saved, including cloud items hidden for this session:
+    // they come back on restart, so a profile must carry them too.
+    let library: Vec<Json> = cursor_library_all_in(dir)
         .into_iter()
         .filter_map(|e| {
             let png = library_cursor_bytes_in(dir, &e.slug)?;
-            Some(Json::Obj(vec![("name".to_string(), Json::Str(e.slug)), ("data".to_string(), Json::Str(b64_encode(&png)))]))
+            let cloud = library_cursor_is_cloud_in(dir, &e.slug);
+            let mut fields = vec![("name".to_string(), Json::Str(e.slug)), ("data".to_string(), Json::Str(b64_encode(&png)))];
+            if cloud {
+                fields.push(("cloud".to_string(), Json::Bool(true)));
+            }
+            Some(Json::Obj(fields))
         })
         .collect();
-    let fonts: Vec<Json> = custom_fonts_in(dir)
+    let fonts: Vec<Json> = custom_fonts_all_in(dir)
         .into_iter()
         .filter_map(|f| {
             let bytes = fs::read(&f.path).ok()?;
-            Some(Json::Obj(vec![("name".to_string(), Json::Str(f.name)), ("data".to_string(), Json::Str(b64_encode(&bytes)))]))
+            let mut fields = vec![("name".to_string(), Json::Str(f.name)), ("data".to_string(), Json::Str(b64_encode(&bytes)))];
+            if font_cloud_marker_in(dir, &f.slug).is_file() {
+                fields.push(("cloud".to_string(), Json::Bool(true)));
+            }
+            Some(Json::Obj(fields))
         })
         .collect();
     let mut pairs: Vec<(String, Json)> = vec![
@@ -1953,8 +2125,8 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
     let mut cursor_size = None;
     let mut cursor_source = None;
     let mut cursor_name = None;
-    let mut cursor_library: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut fonts: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut cursor_library: Vec<(String, Vec<u8>, bool)> = Vec::new();
+    let mut fonts: Vec<(String, Vec<u8>, bool)> = Vec::new();
     let mut text_size: Option<u8> = None;
     for (key, value) in pairs {
         match key.as_str() {
@@ -1969,12 +2141,13 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                 fps = Some(n.min(FPS_MAX));
             }
             "textSize" => {
-                const ERROR: &str = "textSize must be 0 (Roblox default) or 1 to 4.";
+                const ERROR: &str = "textSize must be a number from 1 (Small) to 4 (Largest).";
                 let n = parse_number(&value, ERROR)?;
                 if n > TEXT_SIZE_MAX as u16 {
                     return Err(ERROR);
                 }
-                text_size = Some(n as u8);
+                // Old profiles used 0 for "Roblox default": that is Small now.
+                text_size = Some(n.max(TEXT_SIZE_MIN as u16) as u8);
             }
             "clientSettings" => match value {
                 Json::Obj(inner) => flags = FlagsPart::Custom(flags_from_pairs(inner).map_err(|_| "clientSettings has an empty or duplicate flag.")?),
@@ -2026,11 +2199,12 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                 }
                 for item in items {
                     let Json::Obj(fields) = item else { return Err("cursorLibrary entries must be objects.") };
-                    let (mut name, mut data) = (None, None);
+                    let (mut name, mut data, mut cloud) = (None, None, false);
                     for (k, v) in fields {
                         match (k.as_str(), v) {
                             ("name", Json::Str(s)) => name = Some(s),
                             ("data", Json::Str(s)) => data = Some(s),
+                            ("cloud", Json::Bool(b)) => cloud = b,
                             _ => {}
                         }
                     }
@@ -2042,7 +2216,7 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                     if !is_png(&png) {
                         return Err("a cursorLibrary entry is not a valid PNG image.");
                     }
-                    cursor_library.push((name, png));
+                    cursor_library.push((name, png, cloud));
                 }
             }
             "fonts" => {
@@ -2052,11 +2226,12 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                 }
                 for item in items {
                     let Json::Obj(fields) = item else { return Err("fonts entries must be objects.") };
-                    let (mut name, mut data) = (None, None);
+                    let (mut name, mut data, mut cloud) = (None, None, false);
                     for (k, v) in fields {
                         match (k.as_str(), v) {
                             ("name", Json::Str(s)) => name = Some(s),
                             ("data", Json::Str(s)) => data = Some(s),
+                            ("cloud", Json::Bool(b)) => cloud = b,
                             _ => {}
                         }
                     }
@@ -2068,7 +2243,7 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                     if !is_font(&bytes) {
                         return Err("a fonts entry is not a valid TTF or OTF font file.");
                     }
-                    fonts.push((name, bytes));
+                    fonts.push((name, bytes, cloud));
                 }
             }
             "font" => match value {
@@ -2087,7 +2262,7 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
         // Built-in names, fonts carried by the bundle and fonts already saved
         // here are accepted; anything else is refused.
         let built_in = font_choice(&name).is_some();
-        let in_bundle = fonts.iter().any(|(n, _)| n.eq_ignore_ascii_case(name.trim()) || pretty_name(&slugify(n)).eq_ignore_ascii_case(name.trim()));
+        let in_bundle = fonts.iter().any(|(n, _, _)| n.eq_ignore_ascii_case(name.trim()) || pretty_name(&slugify(n)).eq_ignore_ascii_case(name.trim()));
         if !(built_in || in_bundle || font_source(&name).is_some()) {
             return Err("font is not a known font name.");
         }
@@ -2114,15 +2289,24 @@ fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
     // font whose name is already taken by a different local file is saved
     // under a free name, and that name is what gets activated below.
     let mut saved_fonts: Vec<(String, String)> = Vec::new();
-    for (name, bytes) in &bundle.fonts {
+    let before_fonts: Vec<String> = custom_fonts_all_in(dir).into_iter().map(|f| f.slug).collect();
+    for (name, bytes, cloud) in &bundle.fonts {
         let saved = add_custom_font_in(dir, bytes, name)?;
+        if *cloud {
+            if let Some(entry) = custom_fonts_all_in(dir).into_iter().find(|f| f.name.eq_ignore_ascii_case(&saved)) {
+                let marker = font_cloud_marker_in(dir, &entry.slug);
+                if !before_fonts.contains(&entry.slug) {
+                    let _ = fs::write(marker, b"cloud");
+                }
+            }
+        }
         saved_fonts.push((name.clone(), saved));
     }
     // Saved cursor library: add every entry that is not saved yet. An entry
     // whose slug is taken by different bytes gets a free slug, and the
     // imported pick then points at that copy.
     let mut library_map: Vec<(String, String)> = Vec::new();
-    for (name, png) in &bundle.cursor_library {
+    for (name, png, cloud) in &bundle.cursor_library {
         let slug = slugify(name);
         if slug.is_empty() || !is_slug(&slug) {
             continue;
@@ -2130,19 +2314,25 @@ fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
         match library_cursor_bytes_in(dir, &slug) {
             Some(existing) if existing == *png => {}
             Some(_) => {
-                if cursor_library_in(dir).len() >= CURSOR_LIBRARY_MAX {
+                if cursor_library_all_in(dir).len() >= CURSOR_LIBRARY_MAX {
                     break;
                 }
                 let saved = add_library_cursor_in(dir, name, png)?;
+                if *cloud {
+                    let _ = fs::write(cursor_cloud_marker_in(dir, &saved), b"cloud");
+                }
                 if saved != slug {
                     library_map.push((slug, saved));
                 }
             }
             None => {
-                if cursor_library_in(dir).len() >= CURSOR_LIBRARY_MAX {
+                if cursor_library_all_in(dir).len() >= CURSOR_LIBRARY_MAX {
                     break;
                 }
-                add_library_cursor_in(dir, name, png)?;
+                let saved = add_library_cursor_in(dir, name, png)?;
+                if *cloud {
+                    let _ = fs::write(cursor_cloud_marker_in(dir, &saved), b"cloud");
+                }
             }
         }
     }
@@ -2222,18 +2412,17 @@ pub fn import_bundle(text: &str) -> Result<Bundle, &'static str> {
 }
 
 fn reset_all_in(dir: &Path) -> Result<(), &'static str> {
-    for f in custom_fonts_in(dir) {
-        let _ = fs::remove_file(&f.path);
-    }
+    let _ = fs::remove_dir_all(fonts_dir_in(dir));
     let _ = fs::remove_dir_all(cursor_library_dir_in(dir));
     restore_cursor_in(dir, None)?;
     write_app_settings_in(dir, &AppSettings::default())?;
+    clear_session_hidden();
     reset_settings_in(dir)
 }
 
 /// Back to the defaults: default ClientSettings, bundled cursors, default
-/// cursor size, FPS 1004, the Minimal font, overlay on, Text Size back to
-/// Roblox's own setting, and the saved cursor library and custom fonts removed.
+/// cursor size, FPS 1004, the Minimal font, overlay on, Text Size Small (the
+/// lowest slider step), and the saved cursor library and custom fonts removed.
 pub fn reset_all() -> Result<(), &'static str> {
     reset_all_in(&data_dir())
 }
@@ -2512,18 +2701,23 @@ mod tests {
     }
 
     #[test]
-    fn text_size_setting_defaults_to_roblox_and_persists() {
+    fn text_size_setting_defaults_to_small_and_persists() {
         let dir = temp_dir("textsize");
         fs::create_dir_all(&dir).unwrap();
-        assert_eq!(app_settings_in(&dir).text_size, 0);
-        assert_eq!(text_size_name(0), "Roblox default");
+        // Small (1) is the default: the lowest slider step.
+        assert_eq!(app_settings_in(&dir).text_size, TEXT_SIZE_DEFAULT);
+        assert_eq!(TEXT_SIZE_DEFAULT, 1);
+        assert_eq!(text_size_name(1), "Small");
+        assert_eq!(text_size_name(2), "Large");
         assert_eq!(text_size_name(3), "Larger");
+        assert_eq!(text_size_name(4), "Largest");
         set_app_text_size_in(&dir, 3).unwrap();
         assert_eq!(app_settings_in(&dir).text_size, 3);
         assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"textSize\": 3\n}");
         assert!(set_app_text_size_in(&dir, 5).is_err());
-        // 0 is the default: it removes the override file.
-        set_app_text_size_in(&dir, 0).unwrap();
+        // 0 is no longer a value: Small (the default) removes the override file.
+        assert!(set_app_text_size_in(&dir, 0).is_err());
+        set_app_text_size_in(&dir, TEXT_SIZE_DEFAULT).unwrap();
         assert!(!dir.join("miden.json").exists());
         let _ = fs::remove_dir_all(&dir);
     }
@@ -2772,11 +2966,11 @@ mod tests {
         );
         apply_bundle_in(&dir, &partial).unwrap();
         assert_eq!(app_settings_in(&dir).fps, 144);
-        // Text size rides in the same bundle; 0 hands it back to Roblox.
+        // Text size rides in the same bundle; old 0 profiles import as Small (1).
         apply_bundle_in(&dir, &parse_bundle("{\"textSize\": 4}").unwrap()).unwrap();
         assert_eq!(app_settings_in(&dir).text_size, 4);
         apply_bundle_in(&dir, &parse_bundle("{\"textSize\": 0}").unwrap()).unwrap();
-        assert_eq!(app_settings_in(&dir).text_size, 0);
+        assert_eq!(app_settings_in(&dir).text_size, TEXT_SIZE_DEFAULT);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2811,6 +3005,96 @@ mod tests {
         let s = app_settings_in(&dir);
         assert_eq!(s.font, "Bebas Neue");
         assert_eq!(s.cursor, "l:prism-hex");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cloud_items_hide_for_the_session_and_export_with_cloud_flag() {
+        clear_session_hidden();
+        let dir = temp_dir("clouditems");
+        fs::create_dir_all(&dir).unwrap();
+        let png = gallery_png(5);
+        let slug = add_cloud_library_cursor_in(&dir, "Cursor by Alice", png).unwrap();
+        assert_eq!(slug, "cursor-by-alice");
+        assert!(library_cursor_is_cloud_in(&dir, &slug));
+        let font_name = add_cloud_custom_font_in(&dir, assets::FONT_MINIMAL, "Bebas Neue").unwrap();
+        assert!(custom_font_is_cloud_in(&dir, &font_name));
+        // A hand-added cursor keeps its custom origin and has no cloud marker.
+        let custom_slug = add_library_cursor_in(&dir, "my cursor", gallery_png(6)).unwrap();
+        assert!(!library_cursor_is_cloud_in(&dir, &custom_slug));
+        // Make the cloud cursor and cloud font the active pair before exporting.
+        select_cursor_source_in(&dir, &CursorSource::Library(slug.clone())).unwrap();
+        set_app_font_in(&dir, &font_name).unwrap();
+
+        // Export carries the active cloud cursor and font, both saved entries
+        // (only the cloud one marked) and no marker junk or extra files.
+        let export = export_bundle_in(&dir);
+        assert!(!export.contains(".cloud"));
+        let bundle = parse_bundle(&export).unwrap();
+        assert!(matches!(bundle.cursor, CursorPart::Png(_)), "active cloud cursor PNG is in the bundle");
+        assert_eq!(bundle.cursor_source.as_deref(), Some(format!("l:{slug}").as_str()));
+        assert_eq!(bundle.font, FontPart::Named(font_name.clone()));
+        assert_eq!(bundle.cursor_library.len(), 2);
+        assert!(bundle.cursor_library.iter().any(|(n, _, c)| n == &slug && *c));
+        assert!(bundle.cursor_library.iter().any(|(n, _, c)| n == &custom_slug && !*c));
+        assert_eq!(bundle.fonts.len(), 1);
+        assert!(bundle.fonts[0].2);
+        assert_eq!(bundle.text_size, Some(TEXT_SIZE_DEFAULT));
+
+        // Removing a cloud cursor/font hides it for this session only: the
+        // files stay on disk, disappear from the lists and from Export, and
+        // come back when the session hidden set is cleared (Miden restart).
+        hide_cursor_this_session(&slug);
+        if let Ok(mut s) = hidden_fonts().lock() {
+            s.insert("bebas-neue".to_string());
+        }
+        assert!(cursor_library_in(&dir).iter().all(|e| e.slug != slug));
+        assert!(cursor_library_in(&dir).iter().any(|e| e.slug == custom_slug));
+        assert!(custom_fonts_in(&dir).is_empty());
+        // Export still carries everything saved, hidden cloud items included
+        // (marked cloud), so a profile moved to another PC keeps them too.
+        let hidden_export = parse_bundle(&export_bundle_in(&dir)).unwrap();
+        assert!(hidden_export.cursor_library.iter().any(|(n, _, c)| n == &slug && *c));
+        assert_eq!(hidden_export.fonts.len(), 1);
+        assert!(hidden_export.fonts[0].2);
+        assert!(library_cursor_bytes_in(&dir, &slug).is_some());
+        clear_session_hidden();
+        assert!(cursor_library_in(&dir).iter().any(|e| e.slug == slug));
+        assert_eq!(custom_fonts_in(&dir).len(), 1);
+        // Saving the same cloud item again reuses the file instead of duplicating.
+        assert_eq!(add_cloud_library_cursor_in(&dir, "Cursor by Alice", png).unwrap(), slug);
+        assert_eq!(cursor_library_all_in(&dir).len(), 2);
+
+        // Export -> Import on a fresh profile keeps bytes, names and cloud flags.
+        let dir2 = temp_dir("clouditems2");
+        fs::create_dir_all(&dir2).unwrap();
+        apply_bundle_in(&dir2, &bundle).unwrap();
+        assert_eq!(library_cursor_bytes_in(&dir2, &slug).as_deref(), Some(png));
+        assert!(library_cursor_is_cloud_in(&dir2, &slug));
+        assert!(!library_cursor_is_cloud_in(&dir2, &custom_slug));
+        assert!(custom_font_is_cloud_in(&dir2, &font_name));
+        assert_eq!(cursor_source_in(&dir2), CursorSource::Library(slug.clone()));
+        assert_eq!(app_settings_in(&dir2).font, font_name);
+        assert!(saved_cursor_in(&dir2).is_some());
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir2);
+        clear_session_hidden();
+    }
+
+    #[test]
+    fn reset_all_returns_text_size_to_small_and_clears_hidden() {
+        clear_session_hidden();
+        let dir = temp_dir("reset_small");
+        fs::create_dir_all(&dir).unwrap();
+        set_app_text_size_in(&dir, 4).unwrap();
+        let slug = add_cloud_library_cursor_in(&dir, "Cursor by Bob", gallery_png(7)).unwrap();
+        hide_cursor_this_session(&slug);
+        reset_all_in(&dir).unwrap();
+        assert_eq!(app_settings_in(&dir).text_size, TEXT_SIZE_DEFAULT);
+        assert_eq!(TEXT_SIZE_DEFAULT, 1);
+        assert!(!dir.join("miden.json").exists(), "Small is the default and needs no override");
+        assert!(cursor_library_in(&dir).is_empty());
+        assert!(fs::read_dir(dir.join("cursors/library")).map(|mut d| d.next().is_none()).unwrap_or(true));
         let _ = fs::remove_dir_all(&dir);
     }
 }

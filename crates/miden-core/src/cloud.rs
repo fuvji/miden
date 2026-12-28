@@ -89,9 +89,14 @@ fn is_rel_path(path: &str) -> bool {
         && path.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.'))
 }
 
+/// Longest catalog item name, in bytes. Cursor names carry the uploader's
+/// full display name from osuskinner ("Cursor by ..."), which can be long;
+/// the UI fits long labels with an ellipsis.
+const MAX_NAME: usize = 96;
+
 fn clean_name(name: &str) -> Option<String> {
     let name = name.trim();
-    if name.is_empty() || name.len() > 48 || !name.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
+    if name.is_empty() || name.len() > MAX_NAME || !name.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
         return None;
     }
     Some(name.to_string())

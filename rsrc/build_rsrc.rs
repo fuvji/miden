@@ -119,7 +119,7 @@ fn version_info(description: &str, product: &str, original_name: &str, version: 
         fixed.extend_from_slice(&word.to_le_bytes());
     }
     let strings = vec![
-        version_string("Comments", "Made by @epufk (https://github.com/epufk)"),
+        version_string("Comments", "Made by @epufk (https://github.com/fuvji)"),
         version_string("CompanyName", "@epufk"),
         version_string("FileDescription", description),
         version_string("FileVersion", version),

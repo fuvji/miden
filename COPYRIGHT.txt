@@ -2,7 +2,7 @@ Miden — an optimized Roblox client, not a bootstrapper.
 
 Copyright (c) 2026 @epufk
 
-Made by @epufk (https://github.com/epufk).
+Made by @epufk (https://github.com/fuvji).
 
 Website: https://fuvji.github.io/miden
 Source:  https://github.com/fuvji/Miden

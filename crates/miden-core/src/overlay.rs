@@ -1141,6 +1141,29 @@ impl Overlay {
     }
 
     fn tick(&mut self) {
+        // DWM extended frame bounds exclude the invisible resize borders Windows
+        // adds around a windowed Roblox client (the gap after leaving F11). Load
+        // dwmapi at runtime: the MinGW sysroot has no import library for it.
+        fn extended_frame_bounds(hwnd: Hwnd, rect: &mut Rect) -> bool {
+            type DwmGetWindowAttributeFn = unsafe extern "system" fn(Hwnd, u32, *mut c_void, u32) -> i32;
+            static PROC: std::sync::OnceLock<Option<DwmGetWindowAttributeFn>> = std::sync::OnceLock::new();
+            let proc = *PROC.get_or_init(|| unsafe {
+                let lib = win::LoadLibraryW(win::wide("dwmapi.dll").as_ptr());
+                if lib.is_null() {
+                    return None;
+                }
+                let p = win::GetProcAddress(lib, b"DwmGetWindowAttribute\0".as_ptr());
+                if p.is_null() {
+                    None
+                } else {
+                    Some(std::mem::transmute::<*const c_void, DwmGetWindowAttributeFn>(p))
+                }
+            });
+            let Some(f) = proc else { return false };
+            const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
+            let ok = unsafe { f(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, rect as *mut Rect as *mut c_void, std::mem::size_of::<Rect>() as u32) } == 0;
+            ok && rect.right > rect.left && rect.bottom > rect.top
+        }
         // The ping worker stays idle until the overlay is actually on screen.
         self.net.active.store(false, Ordering::Relaxed);
         let pids = self.current_pids();
@@ -1166,8 +1189,10 @@ impl Overlay {
             return;
         }
 
+        // Fall back to GetWindowRect if DWM has no bounds for this window.
         let mut rect = Rect::default();
-        if unsafe { GetWindowRect(fg, &mut rect) } == 0 || rect.right - rect.left <= 0 || rect.bottom - rect.top <= 0 {
+        let dwm_ok = extended_frame_bounds(fg, &mut rect);
+        if !dwm_ok && (unsafe { GetWindowRect(fg, &mut rect) } == 0 || rect.right - rect.left <= 0 || rect.bottom - rect.top <= 0) {
             self.hide();
             return;
         }

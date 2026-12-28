@@ -834,16 +834,30 @@ pub fn clean_post_play(report: &mut Report) {
     #[cfg(windows)]
     {
         let Some(base) = std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox")) else { return };
-        let mut batch = Batch::default();
-        for rel in rules::POST_PLAY_PATHS {
-            batch.purge(&base.join(rel));
-        }
-        batch.report(report, "Erased Roblox logs, traces and caches");
+        clean_post_play_in(&base, report);
     }
     #[cfg(not(windows))]
     {
         let _ = report;
     }
+}
+
+#[cfg(windows)]
+fn clean_post_play_in(base: &Path, report: &mut Report) {
+    let mut batch = Batch::default();
+    for rel in rules::POST_PLAY_PATHS {
+        batch.purge(&base.join(rel));
+    }
+    // Roblox memory-profile dumps pile up as LocalStorage\memProfStorage<pid>.json.
+    if let Ok(entries) = fs::read_dir(base.join("LocalStorage")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if name.starts_with("memprofstorage") && name.ends_with(".json") {
+                batch.purge(&entry.path());
+            }
+        }
+    }
+    batch.report(report, "Erased Roblox logs, traces and caches");
 }
 
 // ---------- Locking ----------
@@ -1309,9 +1323,12 @@ mod tests {
         fs::write(version.join("content/avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm"), b"dead").unwrap();
         fs::write(version.join("content/avatar/animations/humanoidR15.rbxm"), b"keep").unwrap();
         fs::write(version.join("content/avatar/ugcValidation/rig.rbxm"), b"u").unwrap();
-        for dir in ["unification", "abilities", "heads"] {
+        for dir in ["unification", "abilities"] {
             fs::write(version.join("content/avatar").join(dir).join("data.rbxm"), b"old").unwrap();
         }
+        // Player heads stay: the engine reads content/avatar/heads in game.
+        fs::write(version.join("content/avatar/heads/head.mesh"), b"head").unwrap();
+        fs::write(version.join("content/avatar/heads/headA.mesh"), b"head-a").unwrap();
         for dir in ["DateTimeLocaleConfigs", "PerformanceConfigs", "GameControllerConfigs"] {
             fs::write(version.join("content/configs").join(dir).join("cfg.json"), b"cfg").unwrap();
         }
@@ -1358,6 +1375,28 @@ mod tests {
         (base, install)
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn post_play_cleanup_erases_frm_cfg_and_memprof_dumps() {
+        let base = std::env::temp_dir().join(format!("miden-postplay-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("logs")).unwrap();
+        fs::create_dir_all(base.join("LocalStorage")).unwrap();
+        fs::write(base.join("logs/run.log"), b"log").unwrap();
+        fs::write(base.join("frm.cfg"), b"frm").unwrap();
+        fs::write(base.join("LocalStorage/memProfStorage1804.json"), b"{}").unwrap();
+        fs::write(base.join("LocalStorage/memProfStorage99.json"), b"{}").unwrap();
+        fs::write(base.join("LocalStorage/keep.db"), b"keep").unwrap();
+        let mut report = Report::default();
+        clean_post_play_in(&base, &mut report);
+        assert!(!base.join("logs").exists());
+        assert!(!base.join("frm.cfg").exists());
+        assert!(!base.join("LocalStorage/memProfStorage1804.json").exists());
+        assert!(!base.join("LocalStorage/memProfStorage99.json").exists());
+        assert!(base.join("LocalStorage/keep.db").exists(), "other LocalStorage data stays");
+        let _ = fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn optimize_removes_bloat_and_keeps_runtime_assets() {
         let (base, install) = sandbox("optimize");
@@ -1396,9 +1435,11 @@ mod tests {
         assert!(!install.content().join("models").exists(), "the whole content/models folder goes");
         assert!(!install.content().join("sky").exists(), "the whole content/sky folder goes");
         assert!(!install.content().join("sounds").exists(), "the whole content/sounds folder goes");
-        for dir in ["ugcValidation", "unification", "abilities", "heads", "scripts"] {
+        for dir in ["ugcValidation", "unification", "abilities", "scripts"] {
             assert!(!install.content().join("avatar").join(dir).exists(), "avatar/{dir} goes");
         }
+        assert_eq!(fs::read(install.content().join("avatar/heads/head.mesh")).unwrap(), b"head");
+        assert_eq!(fs::read(install.content().join("avatar/heads/headA.mesh")).unwrap(), b"head-a");
         for dir in ["DateTimeLocaleConfigs", "PerformanceConfigs", "GameControllerConfigs"] {
             assert!(!install.content().join("configs").join(dir).exists(), "configs/{dir} goes");
         }

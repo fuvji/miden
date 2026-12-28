@@ -1,10 +1,10 @@
 //! Roblox Text Size through Roblox's own settings file:
 //! `%LOCALAPPDATA%\Roblox\GlobalBasicSettings_13.xml`. The in-game Text Size
-//! setting saves `<token name="PreferredTextSize">N</token>` there (1 Medium,
-//! 2 Large, 3 Larger, 4 Largest). Miden only writes it when the user moves
-//! the Text Size slider; at the default (0) Roblox's own value stays. The
-//! original value is saved once in `Software\Miden\State` so Reset and
-//! Uninstall can put it back.
+//! setting saves `<token name="PreferredTextSize">N</token>` there. Roblox's
+//! smallest text size is token 1 (Roblox calls it Medium); Miden labels it
+//! Small. Tokens 2, 3 and 4 are Large, Larger and Largest. Miden writes the
+//! saved token, Small (1) by default. The original value is saved once in
+//! `Software\Miden\State` so Uninstall can put it back.
 
 use crate::payload;
 #[cfg(windows)]
@@ -111,13 +111,10 @@ mod imp {
         }
     }
 
-    /// Push the saved Text Size into Roblox's settings file. With no saved
-    /// choice (0) Roblox's own setting is left alone.
+    /// Push the saved Text Size into Roblox's settings file. Small (1) is
+    /// Roblox's smallest text size and Miden's default.
     pub fn apply() -> Outcome {
-        let wanted = payload::app_text_size();
-        if wanted == payload::TEXT_SIZE_DEFAULT {
-            return Outcome::Already;
-        }
+        let wanted = payload::app_text_size().clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX);
         let Some(path) = crate::fps::settings_path() else { return Outcome::NoFile };
         if roblox_running() {
             return Outcome::RobloxRunning;
@@ -136,13 +133,9 @@ mod imp {
         }
     }
 
-    /// True when Roblox's file already holds the saved Text Size, or when
-    /// Miden leaves Roblox's own setting alone.
+    /// True when Roblox's file already holds the saved Text Size.
     pub fn matches() -> bool {
-        let wanted = payload::app_text_size();
-        if wanted == payload::TEXT_SIZE_DEFAULT {
-            return true;
-        }
+        let wanted = payload::app_text_size().clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX);
         let Some(path) = crate::fps::settings_path() else { return true };
         match fs::read_to_string(&path) {
             Ok(xml) => xml_text_size(&xml) == Some(wanted),

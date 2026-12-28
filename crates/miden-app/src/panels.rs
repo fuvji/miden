@@ -58,6 +58,7 @@ const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_LBUTTONDOWN: u32 = 0x0201;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_MOUSEWHEEL: u32 = 0x020A;
+const WM_CAPTURECHANGED: u32 = 0x0215;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_NCCREATE: u32 = 0x0081;
 const WM_CTLCOLOREDIT: u32 = 0x0133;
@@ -74,6 +75,10 @@ const EN_CHANGE: usize = 0x0300;
 /// Auto-save debounce for typed values (ClientSettings rows, FPS value).
 const SAVE_TIMER: usize = 1;
 const SAVE_MS: u32 = 200;
+/// Hold-repeat for the - / + step buttons: delay before the first repeat,
+/// then shorter and shorter gaps so the value accelerates smoothly.
+const REPEAT_TIMER: usize = 2;
+const REPEAT_FIRST_MS: u32 = 380;
 
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_CHILD: u32 = 0x4000_0000;
@@ -121,6 +126,8 @@ const C_BTN_DOWN: u32 = 0xFFD4D4D4;
 /// keep the same 10.5 px text size as the table, so editing stays clean.
 const EDIT_BG: u32 = 0x0012_1212;
 const EDIT_TEXT: u32 = 0x00F3_F3F3;
+/// Fill of the rounded search and value fields; EDIT controls share it.
+const FIELD_BG: u32 = 0xFF12_1212;
 
 const PANEL_W: f32 = 440.0;
 
@@ -161,6 +168,20 @@ const SEARCH_X: f32 = 284.0;
 const SEARCH_Y: f32 = 9.0;
 const SEARCH_W: f32 = 114.0;
 const SEARCH_H: f32 = 21.0;
+/// The native search EDIT sits inset inside the pill, so its text is centered
+/// and its corners never show.
+const SEARCH_EDIT_X: f32 = SEARCH_X + 9.0;
+const SEARCH_EDIT_Y: f32 = SEARCH_Y + 3.0;
+const SEARCH_EDIT_W: f32 = SEARCH_W - 18.0;
+const SEARCH_EDIT_H: f32 = SEARCH_H - 6.0;
+const FPS_BOX_X: f32 = 300.0;
+const FPS_BOX_Y: f32 = 76.0;
+const FPS_BOX_W: f32 = 124.0;
+const FPS_BOX_H: f32 = 30.0;
+const FPS_EDIT_X: f32 = FPS_BOX_X + 9.0;
+const FPS_EDIT_Y: f32 = FPS_BOX_Y + 6.0;
+const FPS_EDIT_W: f32 = FPS_BOX_W - 18.0;
+const FPS_EDIT_H: f32 = FPS_BOX_H - 12.0;
 
 // Fonts list geometry, with the Text size strip under the list.
 const FONT_LIST_Y: f32 = 50.0;
@@ -294,6 +315,8 @@ extern "system" {
     fn GetWindowTextW(hWnd: Hwnd, lpString: *mut u16, nMaxCount: i32) -> i32;
     fn GetWindowTextLengthW(hWnd: Hwnd) -> i32;
     fn GetWindowRect(hWnd: Hwnd, lpRect: *mut Rect) -> i32;
+    fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> *mut c_void;
+    fn SetWindowRgn(hWnd: Hwnd, hRgn: *mut c_void, bRedraw: i32) -> i32;
     fn SetTimer(hWnd: Hwnd, nIDEvent: usize, uElapse: u32, lpTimerFunc: *mut c_void) -> usize;
     fn KillTimer(hWnd: Hwnd, uIDEvent: usize) -> i32;
 }
@@ -413,6 +436,9 @@ struct Panel {
     hot: Hot,
     pressed: Hot,
     down: bool,
+    /// Step button held down: keeps stepping on REPEAT_TIMER until release.
+    repeat_hot: Hot,
+    repeat_count: u32,
     dragging: bool,
     tracking: bool,
     edit_a: Hwnd,
@@ -1470,7 +1496,7 @@ fn cursor_pick(panel: &mut Panel, index: usize) {
             }
             // The preview bytes were already checked as a real PNG: save them
             // in the library and make the new entry active.
-            match payload::add_library_cursor(&item.name, &png) {
+            match payload::add_cloud_library_cursor(&item.name, &png) {
                 Ok(slug) => {
                     let name = item.name.clone();
                     cursor_commit(panel, &name, || payload::select_cursor_library(&slug));
@@ -1491,6 +1517,32 @@ fn cursor_remove(panel: &mut Panel) {
     match payload::cursor_source() {
         CursorSource::Library(slug) => {
             let name = payload::pretty_name(&slug);
+            if payload::library_cursor_is_cloud(&slug) {
+                // Cloud cursors only hide for this session: the PNG stays saved
+                // and is back in the grid after Miden restarts.
+                let snap = payload::cursor_snapshot();
+                let backup = exe_backup();
+                let result: Result<(), String> = (|| {
+                    payload::select_cursor_aura().map_err(|e| e.to_string())?;
+                    apply_payload_to(&backup).map(|_| ()).map_err(|e| e)
+                })();
+                match result {
+                    Ok(()) => {
+                        payload::hide_cursor_this_session(&slug);
+                        refresh_cursor_view(panel);
+                        panel.last_toast = Some(Toast::temp(&format!("Removed {name} for now · returns on restart."), Tone::Good));
+                        say(panel, &format!("Removed {name} for now · Miden Aura applied · it returns when Miden restarts."), Tone::Good);
+                    }
+                    Err(e) => {
+                        let _ = payload::restore_cursor_snapshot(&snap);
+                        let _ = apply_payload_to(&backup);
+                        refresh_cursor_view(panel);
+                        panel.last_toast = None;
+                        say_parts(panel, &["Not removed: ", &e], Tone::Bad);
+                    }
+                }
+                return;
+            }
             let raw = payload::library_cursor_bytes(&slug);
             let snap = payload::cursor_snapshot();
             let backup = exe_backup();
@@ -1534,6 +1586,39 @@ fn cursor_remove_at(panel: &mut Panel, index: usize) {
     let Some((CursorCell::Library(slug), raw)) = panel.cells.get(index).cloned() else { return };
     let name = payload::pretty_name(&slug);
     let was_active = matches!(payload::cursor_source(), CursorSource::Library(s) if s == slug);
+    if payload::library_cursor_is_cloud(&slug) {
+        // Cloud cursors only hide for this session: the PNG stays saved and
+        // comes back after Miden restarts.
+        if was_active {
+            let snap = payload::cursor_snapshot();
+            let backup = exe_backup();
+            let result: Result<(), String> = (|| {
+                payload::select_cursor_aura().map_err(|e| e.to_string())?;
+                apply_payload_to(&backup).map(|_| ()).map_err(|e| e)
+            })();
+            match result {
+                Ok(()) => {
+                    payload::hide_cursor_this_session(&slug);
+                    refresh_cursor_view(panel);
+                    panel.last_toast = Some(Toast::temp(&format!("Removed {name} for now · returns on restart."), Tone::Good));
+                    say(panel, &format!("Removed {name} for now · Miden Aura applied · it returns when Miden restarts."), Tone::Good);
+                }
+                Err(e) => {
+                    let _ = payload::restore_cursor_snapshot(&snap);
+                    let _ = apply_payload_to(&backup);
+                    refresh_cursor_view(panel);
+                    panel.last_toast = None;
+                    say_parts(panel, &["Not removed: ", &e], Tone::Bad);
+                }
+            }
+        } else {
+            payload::hide_cursor_this_session(&slug);
+            refresh_cursor_view(panel);
+            panel.last_toast = Some(Toast::temp(&format!("Removed {name} for now · returns on restart."), Tone::Good));
+            say(panel, &format!("Removed {name} for now · it returns when Miden restarts."), Tone::Good);
+        }
+        return;
+    }
     let snap = payload::cursor_snapshot();
     let backup = exe_backup();
     let result: Result<(), String> = (|| {
@@ -1661,13 +1746,42 @@ fn cursor_export(panel: &mut Panel) {
     }
 }
 
+/// Reset the cursor to Miden Aura and the cursor size to its default.
 fn cursor_reset(panel: &mut Panel) {
-    if payload::cursor_source() == CursorSource::Aura {
+    let old_px = payload::cursor_size();
+    let def_px = payload::default_cursor_size();
+    let src = payload::cursor_source();
+    if src == CursorSource::Aura && old_px == def_px {
         panel.last_toast = None;
-        say(panel, "Miden Aura is already active.", Tone::Neutral);
+        say(panel, &format!("Miden Aura at {def_px} px is already active."), Tone::Neutral);
         return;
     }
-    cursor_commit(panel, "Miden Aura", || payload::select_cursor_aura());
+    let snap = payload::cursor_snapshot();
+    let backup = exe_backup();
+    let result: Result<(), String> = (|| {
+        if old_px != def_px {
+            payload::set_cursor_size(def_px).map_err(|e| e.to_string())?;
+        }
+        payload::select_cursor_aura().map_err(|e| e.to_string())?;
+        apply_payload_to(&backup).map(|_| ()).map_err(|e| e)
+    })();
+    match result {
+        Ok(()) => {
+            refresh_cursor_view(panel);
+            panel.last_toast = Some(Toast::temp(&format!("Cursor reset · Miden Aura · {def_px} px."), Tone::Good));
+            say(panel, &format!("Reset · Miden Aura and {def_px} px applied and locked."), Tone::Good);
+        }
+        Err(e) => {
+            let _ = payload::restore_cursor_snapshot(&snap);
+            if old_px != def_px {
+                let _ = payload::set_cursor_size(old_px);
+            }
+            let _ = apply_payload_to(&backup);
+            refresh_cursor_view(panel);
+            panel.last_toast = None;
+            say_parts(panel, &["Not reset: ", &e], Tone::Bad);
+        }
+    }
 }
 
 // ---------- Cloud library (worker threads) ----------
@@ -2113,7 +2227,7 @@ fn fonts_select(panel: &mut Panel, row: usize) {
                 say(panel, "That cloud font is still downloading.", Tone::Neutral);
                 return;
             };
-            match payload::add_custom_font(&bytes, &item.name) {
+            match payload::add_cloud_custom_font(&bytes, &item.name) {
                 Ok(saved) => {
                     font_apply(panel, &saved);
                     rebuild_font_rows(panel);
@@ -2172,6 +2286,40 @@ fn fonts_remove_at(panel: &mut Panel, row: usize) {
         return;
     };
     let was_active = matches!(payload::font_source(&payload::app_font()), Some(FontSource::Custom(n)) if n == name);
+    if payload::custom_font_is_cloud(&name) {
+        // Cloud fonts only hide for this session: the file stays saved and
+        // comes back after Miden restarts.
+        if was_active {
+            let previous = payload::app_font();
+            if let Err(e) = payload::set_app_font(payload::FONT_DEFAULT) {
+                panel.last_toast = None;
+                say_parts(panel, &["Not removed: ", e], Tone::Bad);
+                return;
+            }
+            let backup = exe_backup();
+            match apply_payload_to(&backup) {
+                Ok(_) => {
+                    payload::hide_font_this_session(&name);
+                    rebuild_font_rows(panel);
+                    panel.last_toast = Some(Toast::temp(&format!("Removed {name} for now · returns on restart."), Tone::Good));
+                    say(panel, &format!("Removed {name} for now · Minimal applied · it returns when Miden restarts."), Tone::Good);
+                }
+                Err(e) => {
+                    let _ = payload::set_app_font(&previous);
+                    let _ = apply_payload_to(&backup);
+                    rebuild_font_rows(panel);
+                    panel.last_toast = None;
+                    say_parts(panel, &["Not removed: ", &e], Tone::Bad);
+                }
+            }
+        } else {
+            payload::hide_font_this_session(&name);
+            rebuild_font_rows(panel);
+            panel.last_toast = Some(Toast::temp(&format!("Removed {name} for now · returns on restart."), Tone::Good));
+            say(panel, &format!("Removed {name} for now · it returns when Miden restarts."), Tone::Good);
+        }
+        return;
+    }
     let backup = exe_backup();
     match payload::remove_custom_font(&name) {
         Ok(_) => {
@@ -2233,26 +2381,51 @@ fn fonts_remove(panel: &mut Panel) {
     say(panel, "Only a saved custom font can be removed · pick one first.", Tone::Neutral);
 }
 
+/// Reset the font to Minimal and the text size to its default (Small).
 fn fonts_reset(panel: &mut Panel) {
-    let previous = payload::app_font();
-    if previous == payload::FONT_DEFAULT {
+    let prev_font = payload::app_font();
+    let prev_ts = payload::app_text_size();
+    let def_ts = payload::TEXT_SIZE_DEFAULT;
+    let font_done = prev_font == payload::FONT_DEFAULT;
+    let ts_done = prev_ts == def_ts;
+    if font_done && ts_done {
         panel.last_toast = None;
-        say(panel, "Minimal is already active.", Tone::Neutral);
+        say(panel, "Minimal and Small are already active.", Tone::Neutral);
         return;
     }
-    if let Err(e) = payload::set_app_font(payload::FONT_DEFAULT) {
-        panel.last_toast = None;
-        say_parts(panel, &["Not saved: ", e], Tone::Bad);
-        return;
+    if !font_done {
+        if let Err(e) = payload::set_app_font(payload::FONT_DEFAULT) {
+            panel.last_toast = None;
+            say_parts(panel, &["Not saved: ", e], Tone::Bad);
+            return;
+        }
+    }
+    if !ts_done {
+        let _ = payload::set_app_text_size(def_ts);
     }
     let backup = exe_backup();
-    match apply_payload_to(&backup) {
+    let applied = apply_payload_to(&backup);
+    let ts_out = if ts_done { fps::Outcome::Already } else { textsize::apply() };
+    let ts_name = payload::text_size_name(def_ts);
+    match applied {
         Ok(_) => {
-            panel.last_toast = Some(Toast::temp("Roblox font reset to Minimal.", Tone::Good));
-            say(panel, "Minimal · applied and locked.", Tone::Good);
+            panel.t_size = def_ts;
+            let (toast, msg, tone) = if ts_out == fps::Outcome::RobloxRunning {
+                (format!("Font reset to Minimal · restart Roblox for {ts_name} text size."), format!("Reset · Minimal applied and locked · restart Roblox to apply {ts_name} text size."), Tone::Good)
+            } else if ts_out == fps::Outcome::Failed {
+                (format!("Font reset to Minimal · {ts_name} text size saved."), format!("Reset · Minimal applied and locked · {ts_name} text size saved; Roblox's settings file could not be written."), Tone::Bad)
+            } else {
+                (format!("Font reset to Minimal · {ts_name} text size."), format!("Reset · Minimal and {ts_name} text size applied and locked."), Tone::Good)
+            };
+            panel.last_toast = Some(Toast::temp(&toast, tone));
+            say(panel, &msg, tone);
         }
         Err(e) => {
-            let _ = payload::set_app_font(&previous);
+            let _ = payload::set_app_font(&prev_font);
+            if !ts_done {
+                let _ = payload::set_app_text_size(prev_ts);
+                let _ = textsize::apply();
+            }
             let _ = apply_payload_to(&backup);
             panel.last_toast = None;
             say_parts(panel, &["Not reset: ", &e], Tone::Bad);
@@ -2281,15 +2454,9 @@ fn fps_state(v: u16) -> &'static str {
 
 // ---------- Text size actions (Roblox PreferredTextSize) ----------
 
-/// The value the Text size slider shows: the saved choice, or Roblox's own
-/// current Text Size when Miden leaves it alone.
+/// The value the Text size slider shows: the saved choice (1 Small .. 4 Largest).
 fn text_size_effective() -> u8 {
-    let saved = payload::app_text_size();
-    if saved != payload::TEXT_SIZE_DEFAULT {
-        saved
-    } else {
-        textsize::current_file_value().unwrap_or(payload::TEXT_SIZE_MIN).clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX)
-    }
+    payload::app_text_size().clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX)
 }
 
 fn text_size_ratio(v: u8) -> f32 {
@@ -2306,15 +2473,6 @@ fn text_size_slider_to(panel: &mut Panel, x_phys: f32) {
     if v != panel.t_size {
         panel.t_size = v;
         invalidate(panel.hwnd);
-    }
-}
-
-/// One click on the - or + button beside the Text size slider.
-fn text_size_step(panel: &mut Panel, dir: i16) {
-    let next = (panel.t_size as i16 + dir).clamp(payload::TEXT_SIZE_MIN as i16, payload::TEXT_SIZE_MAX as i16) as u8;
-    if next != panel.t_size {
-        panel.t_size = next;
-        text_size_apply(panel, false);
     }
 }
 
@@ -2376,18 +2534,6 @@ fn fps_slider_to(panel: &mut Panel, x_phys: f32) {
     let t = (lx - SLIDER_X0) / (SLIDER_X1 - SLIDER_X0);
     let v = FPS_SLIDER_MIN + (t * (FPS_SLIDER_MAX - FPS_SLIDER_MIN) as f32).round() as u16;
     fps_set_value(panel, v.clamp(FPS_SLIDER_MIN, FPS_SLIDER_MAX));
-}
-
-/// One click on the - or + button beside the FPS slider: 5 FPS per step.
-/// The range is 1 to 1004; 1004 is uncapped.
-fn fps_step(panel: &mut Panel, dir: i16) {
-    let cur = panel.value;
-    let step = cur as i32 + dir as i32 * 5;
-    let next = step.clamp(FPS_SLIDER_MIN as i32, FPS_SLIDER_MAX as i32) as u16;
-    if next != cur || payload::app_fps() != next {
-        fps_set_value(panel, next);
-        fps_apply(panel, false);
-    }
 }
 
 fn fps_apply(panel: &mut Panel, reset: bool) {
@@ -2469,13 +2615,7 @@ fn refresh_summary(panel: &mut Panel) {
     panel.sum_font = payload::app_font();
     let v = payload::app_fps();
     panel.sum_fps = if v == payload::FPS_DEFAULT { "1004 · Uncapped".to_string() } else { format!("{v} FPS") };
-    let ts = payload::app_text_size();
-    panel.sum_text = if ts == payload::TEXT_SIZE_DEFAULT {
-        let cur = textsize::current_file_value().unwrap_or(payload::TEXT_SIZE_MIN);
-        format!("{} · Roblox setting", payload::text_size_name(cur))
-    } else {
-        payload::text_size_name(ts).to_string()
-    };
+    panel.sum_text = payload::text_size_name(payload::app_text_size()).to_string();
     panel.sum_overlay = payload::app_overlay();
 }
 
@@ -2585,16 +2725,16 @@ fn app_reset(panel: &mut Panel) {
             let backup = exe_backup();
             let applied = apply_payload_to(&backup);
             let fps_out = fps::apply();
-            // Text size goes back to Roblox's own original value.
-            let _ = textsize::restore(&mut miden_core::model::Report::default());
+            // Text size goes back to the Miden default: Small (Roblox's smallest).
+            let ts_out = textsize::apply();
             match applied {
-                Ok(_) if fps_out == fps::Outcome::RobloxRunning => {
-                    panel.last_toast = Some(Toast::temp("All settings reset · restart Roblox for FPS.", Tone::Good));
-                    say(panel, "Reset · defaults restored, FPS 1004 · restart Roblox to apply it.", Tone::Good);
+                Ok(_) if fps_out == fps::Outcome::RobloxRunning || ts_out == fps::Outcome::RobloxRunning => {
+                    panel.last_toast = Some(Toast::temp("All settings reset · restart Roblox to apply.", Tone::Good));
+                    say(panel, "Reset · defaults restored · restart Roblox to apply FPS and text size.", Tone::Good);
                 }
                 Ok(_) => {
                     panel.last_toast = Some(Toast::temp("All settings reset to defaults.", Tone::Good));
-                    say(panel, "Reset · default ClientSettings, Miden Aura cursor, Minimal font, FPS 1004, Roblox text size.", Tone::Good);
+                    say(panel, "Reset · default ClientSettings, Miden Aura cursor, Minimal font, FPS 1004, Small text size.", Tone::Good);
                 }
                 Err(e) => {
                     panel.last_toast = None;
@@ -2610,6 +2750,91 @@ fn app_reset(panel: &mut Panel) {
 }
 
 // ---------- Activation ----------
+
+/// True when the - / + button can move the value of this panel's slider.
+fn step_enabled(panel: &Panel, hot: Hot) -> bool {
+    match (panel.kind, hot) {
+        (Kind::Cursors, Hot::Minus) => panel.c_size > payload::CURSOR_SIZE_MIN,
+        (Kind::Cursors, Hot::Plus) => panel.c_size < payload::CURSOR_SIZE_MAX,
+        (Kind::Fonts, Hot::Minus) => panel.t_size > payload::TEXT_SIZE_MIN,
+        (Kind::Fonts, Hot::Plus) => panel.t_size < payload::TEXT_SIZE_MAX,
+        (Kind::Fps, Hot::Minus) => panel.value > FPS_SLIDER_MIN,
+        (Kind::Fps, Hot::Plus) => panel.value < FPS_SLIDER_MAX,
+        _ => false,
+    }
+}
+
+/// Move the slider value by exactly one step without saving yet. Hold-repeat
+/// calls this on every tick; release saves and applies once.
+fn step_local(panel: &mut Panel, hot: Hot) -> bool {
+    let dir: i32 = if hot == Hot::Minus { -1 } else { 1 };
+    match panel.kind {
+        Kind::Cursors => {
+            let next = (panel.c_size as i32 + dir).clamp(payload::CURSOR_SIZE_MIN as i32, payload::CURSOR_SIZE_MAX as i32) as u16;
+            if next != panel.c_size {
+                panel.c_size = next;
+                invalidate(panel.hwnd);
+                true
+            } else {
+                false
+            }
+        }
+        Kind::Fonts => {
+            let next = (panel.t_size as i32 + dir).clamp(payload::TEXT_SIZE_MIN as i32, payload::TEXT_SIZE_MAX as i32) as u8;
+            if next != panel.t_size {
+                panel.t_size = next;
+                invalidate(panel.hwnd);
+                true
+            } else {
+                false
+            }
+        }
+        Kind::Fps => {
+            let next = (panel.value as i32 + dir).clamp(FPS_SLIDER_MIN as i32, FPS_SLIDER_MAX as i32) as u16;
+            if next != panel.value {
+                fps_set_value(panel, next);
+                true
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Save and apply the slider value after a - / + click or hold ends.
+fn commit_step(panel: &mut Panel, _hot: Hot) {
+    match panel.kind {
+        Kind::Cursors => cursor_try_size(panel, panel.c_size),
+        Kind::Fonts => {
+            if payload::app_text_size() != panel.t_size {
+                text_size_apply(panel, false);
+            } else {
+                invalidate(panel.hwnd);
+            }
+        }
+        Kind::Fps => {
+            if panel.value != payload::app_fps() {
+                fps_apply(panel, false);
+            } else {
+                panel.fps_pending = false;
+                invalidate(panel.hwnd);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Gap before the next hold-repeat step: shortens from 90 ms to 30 ms so a
+/// held - / + button eases into a fast, smooth slide.
+fn repeat_delay(count: u32) -> u32 {
+    match count {
+        0..=5 => 90,
+        6..=11 => 65,
+        12..=19 => 45,
+        _ => 30,
+    }
+}
 
 fn activate(panel: &mut Panel, hot: Hot, x_phys: f32) {
     if hot == Hot::Close {
@@ -2633,8 +2858,11 @@ fn activate(panel: &mut Panel, hot: Hot, x_phys: f32) {
             Hot::B1 => cursor_export(panel),
             Hot::B2 => cursor_reset(panel),
             Hot::Remove => cursor_remove(panel),
-            Hot::Minus => cursor_try_size(panel, panel.c_size.saturating_sub(1)),
-            Hot::Plus => cursor_try_size(panel, panel.c_size.saturating_add(1)),
+            Hot::Minus | Hot::Plus => {
+                if step_local(panel, hot) {
+                    commit_step(panel, hot);
+                }
+            }
             Hot::Tile(i) => cursor_pick(panel, i),
             Hot::RemoveRow(i) => cursor_remove_at(panel, i),
             _ => {}
@@ -2643,16 +2871,22 @@ fn activate(panel: &mut Panel, hot: Hot, x_phys: f32) {
             Hot::B0 => fonts_reset(panel),
             Hot::B1 => fonts_add(panel),
             Hot::Remove => fonts_remove(panel),
-            Hot::Minus => text_size_step(panel, -1),
-            Hot::Plus => text_size_step(panel, 1),
+            Hot::Minus | Hot::Plus => {
+                if step_local(panel, hot) {
+                    commit_step(panel, hot);
+                }
+            }
             Hot::Row(i) => fonts_select(panel, i),
             Hot::RemoveRow(i) => fonts_remove_at(panel, i),
             _ => {}
         },
         Kind::Fps => match hot {
             Hot::B0 => fps_reset(panel),
-            Hot::Minus => fps_step(panel, -1),
-            Hot::Plus => fps_step(panel, 1),
+            Hot::Minus | Hot::Plus => {
+                if step_local(panel, hot) {
+                    commit_step(panel, hot);
+                }
+            }
             Hot::Preset(i) => {
                 if let Some(&v) = FPS_PRESETS.get(i) {
                     if panel.value != v || payload::app_fps() != v {
@@ -2733,9 +2967,9 @@ fn draw_step(p: &Painter, panel: &Panel, hot: Hot, b: B, plus: bool, enabled: bo
         (0xFF0A0A0A, 0xFF2A2A2A)
     };
     if fill != 0 {
-        p.fill_round(b.x, b.y, b.w, b.h, 7.0 * p.scale, fill);
+        p.fill_round(b.x, b.y, b.w, b.h, b.h / 2.0, fill);
     }
-    p.stroke_round(b.x, b.y, b.w, b.h, 7.0 * p.scale, line, 1.0);
+    p.stroke_round(b.x, b.y, b.w, b.h, b.h / 2.0, line, 1.0);
     let color = if !enabled { 0xFF4A4A4A } else if active { 0xFFF2F2F2 } else { 0xFFB8B8B8 };
     let cx = b.x + b.w / 2.0;
     let cy = b.y + b.h / 2.0;
@@ -2744,6 +2978,13 @@ fn draw_step(p: &Painter, panel: &Panel, hot: Hot, b: B, plus: bool, enabled: bo
     if plus {
         p.line(cx, cy - r, cx, cy + r, color, 1.3 * p.scale + 0.1);
     }
+}
+
+/// Rounded search / value field: pill fill with a hairline border. The native
+/// EDIT control sits inset inside it with a rounded region of its own.
+fn draw_field(p: &Painter, b: B) {
+    p.fill_round(b.x, b.y, b.w, b.h, b.h / 2.0, FIELD_BG);
+    p.stroke_round(b.x + 0.5, b.y + 0.5, (b.w - 1.0).max(0.0), (b.h - 1.0).max(0.0), (b.h - 1.0) / 2.0, C_LINE, 1.0);
 }
 
 /// Slim scrollbar on the right edge of a scrollable list or grid.
@@ -2852,16 +3093,8 @@ fn draw_settings(p: &Painter, panel: &Panel) {
         }
         let key = fit_text(p, &panel.flags[i].key, Weight::Regular, 10.5, KEY_MAX_W);
         p.text(&key, Weight::Regular, 10.5, if selected { C_TEXT } else { 0xFFDCDCDC }, KEY_X * s, y, KEY_MAX_W * s, ROW_H * s, Align::Left);
-        let tone = value_tone(&panel.flags[i].value);
         let value_text = panel.flags[i].value.text();
         let value = fit_text(p, &value_text, Weight::Regular, 10.5, VALUE_MAX_W);
-        // True / False sit on a soft pill so the one-click toggle is easy to
-        // spot; the editor of a selected row covers this cell anyway.
-        if !selected && matches!(tone, ValTone::On | ValTone::Off) {
-            let tw = p.measure(&value, Weight::Regular, 10.5) / s;
-            let pill = if tone == ValTone::On { 0x1E5A_D98A } else { 0x1EF2_6B6B };
-            p.fill_round((VALUE_X - 7.0) * s, y + 4.0 * s, (tw + 14.0) * s, 17.0 * s, 8.5 * s, pill);
-        }
         p.text(&value, Weight::Regular, 10.5, value_color(&panel.flags[i].value, selected), VALUE_X * s, y, VALUE_MAX_W * s, ROW_H * s, Align::Left);
     }
 
@@ -2893,8 +3126,7 @@ fn draw_cursors(p: &Painter, panel: &Panel) {
         info = format!("{} of {total} match", panel.cells.len());
     }
     draw_header(p, panel, "Cursors", "Click to apply · search all cursors", &info, C_FAINT);
-    let sb = bx(s, SEARCH_X, SEARCH_Y, SEARCH_W, SEARCH_H);
-    p.stroke_round(sb.x - 1.5 * s, sb.y - 1.5 * s, sb.w + 3.0 * s, sb.h + 3.0 * s, 5.0 * s, C_LINE, 1.0);
+    draw_field(p, bx(s, SEARCH_X, SEARCH_Y, SEARCH_W, SEARCH_H));
 
     // Active cursor preview.
     p.fill_round(16.0 * s, 52.0 * s, 78.0 * s, 78.0 * s, 12.0 * s, 0xFF0B0B0B);
@@ -2987,7 +3219,7 @@ fn draw_cursors(p: &Painter, panel: &Panel) {
     } else {
         match panel.cloud_cursors_state {
             CloudState::Idle | CloudState::Loading | CloudState::Failed => "Scroll down for cloud cursors · click a tile to apply · Esc closes",
-            _ => "Scroll down for more cloud cursors · × or Remove deletes a saved cursor · Esc closes",
+            _ => "Scroll down for more cloud cursors · cloud × returns after restart · Esc closes",
         }
     };
     draw_status(p, panel, 326.0, cloud_hint);
@@ -3006,8 +3238,7 @@ fn draw_fonts(p: &Painter, panel: &Panel) {
         format!("{} of {total} match", font_rows_count(panel))
     };
     draw_header(p, panel, "Fonts", "Click a row to apply · search all fonts", &info, C_FAINT);
-    let sb = bx(s, SEARCH_X, SEARCH_Y, SEARCH_W, SEARCH_H);
-    p.stroke_round(sb.x - 1.5 * s, sb.y - 1.5 * s, sb.w + 3.0 * s, sb.h + 3.0 * s, 5.0 * s, C_LINE, 1.0);
+    draw_field(p, bx(s, SEARCH_X, SEARCH_Y, SEARCH_W, SEARCH_H));
 
     if panel.font_rows.is_empty() && !panel.search.trim().is_empty() {
         let text = if panel.font_loading { "Searching cloud fonts…".to_string() } else { format!("No fonts match \"{}\"", panel.search.trim()) };
@@ -3064,11 +3295,11 @@ fn draw_fonts(p: &Painter, panel: &Panel) {
     }
     draw_scrollbar(p, 427.5, FONT_LIST_Y + 2.0, FONT_ROW_H * FONT_ROWS as f32 - 6.0, FONT_ROWS, font_rows_count(panel), panel.f_scroll);
 
-    // Text size: Roblox's own PreferredTextSize token (Medium .. Largest).
+    // Text size: Roblox's own PreferredTextSize token; Small (1) is the default.
     p.text("TEXT SIZE", Weight::Light, 8.0, C_HINT, 18.0 * s, 264.0 * s, 90.0 * s, 11.0 * s, Align::Left);
     let saved_ts = payload::app_text_size();
     let ts_name = payload::text_size_name(panel.t_size);
-    let ts_text = if saved_ts == payload::TEXT_SIZE_DEFAULT { format!("{ts_name} · Roblox setting") } else { ts_name.to_string() };
+    let ts_text = if saved_ts == payload::TEXT_SIZE_DEFAULT { format!("{ts_name} · default") } else { ts_name.to_string() };
     let ts_color = if panel.t_dragging { 0xFFF2F2F2 } else if saved_ts == payload::TEXT_SIZE_DEFAULT { C_SOFT } else { C_TEXT };
     p.text(&ts_text, Weight::Regular, 9.5, ts_color, (lw - 242.0) * s, 262.0 * s, 226.0 * s, 13.0 * s, Align::Right);
     p.line(16.0 * s, 302.5 * s, (lw - 16.0) * s, 302.5 * s, 0xFF1D1D1D, 1.0);
@@ -3088,7 +3319,7 @@ fn draw_fonts(p: &Painter, panel: &Panel) {
     draw_button(p, panel, Hot::B0, font_btn(s, 0), "Reset", false);
     draw_button(p, panel, Hot::B1, font_btn(s, 1), "Add font", false);
     draw_button_enabled(p, panel, Hot::Remove, font_btn(s, 2), "Remove", false, fonts_can_remove());
-    let font_hint = if panel.font_loading { "Loading cloud fonts…" } else { "Scroll down for more cloud fonts · Add .ttf or .otf · × deletes a saved font · Esc closes" };
+    let font_hint = if panel.font_loading { "Loading cloud fonts…" } else { "Scroll down for more cloud fonts · Add .ttf or .otf · cloud × returns after restart" };
     draw_status(p, panel, 343.0, font_hint);
 }
 
@@ -3109,8 +3340,9 @@ fn draw_fps(p: &Painter, panel: &Panel) {
     let caption = if panel.value == payload::FPS_DEFAULT { "No frame limit".to_string() } else { format!("Frame cap: {} FPS", panel.value) };
     p.text(&caption, Weight::Regular, 10.0, C_SOFT, 18.0 * s, 114.0 * s, 250.0 * s, 14.0 * s, Align::Left);
 
-    // Typed value.
-    p.text("VALUE", Weight::Light, 8.0, C_HINT, 300.0 * s, 62.0 * s, 124.0 * s, 12.0 * s, Align::Left);
+    // Typed value in a rounded pill field.
+    p.text("VALUE", Weight::Light, 8.0, C_HINT, FPS_BOX_X * s, 62.0 * s, FPS_BOX_W * s, 12.0 * s, Align::Left);
+    draw_field(p, bx(s, FPS_BOX_X, FPS_BOX_Y, FPS_BOX_W, FPS_BOX_H));
 
     // Slider with - / + step buttons on both ends.
     let t = slider_ratio(panel.value);
@@ -3149,9 +3381,9 @@ fn draw_fps(p: &Painter, panel: &Panel) {
 
     draw_button(p, panel, Hot::B0, bx(s, 16.0, 234.0, 110.0, 32.0), "Reset", false);
     let hint = match fps::current_file_cap() {
-        Some(1004) => "Roblox file: 1004 (uncapped) · - / + steps 5 FPS · applies itself · Esc closes".to_string(),
-        Some(c) => format!("Roblox file: {c} · - / + steps 5 FPS · applies itself · Esc closes"),
-        None => "Roblox file not written yet · - / + steps 5 FPS · applies itself · Esc closes".to_string(),
+        Some(1004) => "Roblox file: 1004 (uncapped) · - / + steps 1 FPS, hold to repeat · Esc closes".to_string(),
+        Some(c) => format!("Roblox file: {c} · - / + steps 1 FPS, hold to repeat · Esc closes"),
+        None => "Roblox file not written yet · - / + steps 1 FPS, hold to repeat · Esc closes".to_string(),
     };
     draw_status(p, panel, 276.0, &hint);
 }
@@ -3176,10 +3408,10 @@ fn draw_app(p: &Painter, panel: &Panel) {
         p.line(18.0 * s, (y + 26.0) * s, (lw - 18.0) * s, (y + 26.0) * s, 0xFF1B1B1B, 1.0);
     }
 
-    draw_button(p, panel, Hot::B0, row_btn(s, lw, 238.0, 0), "Export all", true);
-    draw_button(p, panel, Hot::B1, row_btn(s, lw, 238.0, 1), "Import all", false);
-    draw_button(p, panel, Hot::B2, row_btn(s, lw, 238.0, 2), "Reset all", false);
-    draw_status(p, panel, 276.0, "Export all writes Downloads\\Miden Settings.json · Import all reads it back · Esc closes");
+    draw_button(p, panel, Hot::B0, row_btn(s, lw, 238.0, 0), "Export", true);
+    draw_button(p, panel, Hot::B1, row_btn(s, lw, 238.0, 1), "Import", false);
+    draw_button(p, panel, Hot::B2, row_btn(s, lw, 238.0, 2), "Reset", false);
+    draw_status(p, panel, 276.0, "Export writes Downloads\\Miden Settings.json · Import reads it back · Esc closes");
 }
 
 fn draw_panel(p: &Painter, panel: &Panel) {
@@ -3219,6 +3451,21 @@ fn ensure_class() -> Hinstance {
         unsafe { RegisterClassExW(&wc) }
     });
     hinstance
+}
+
+/// Clip an EDIT control to a smooth rounded pill so square native corners
+/// never show inside a rounded field.
+fn round_edit(edit: Hwnd, w_px: i32, h_px: i32, r_px: i32) {
+    if edit.is_null() || w_px <= 0 || h_px <= 0 {
+        return;
+    }
+    let r = (r_px * 2).max(1);
+    unsafe {
+        let rgn = CreateRoundRectRgn(0, 0, w_px + 1, h_px + 1, r, r);
+        if !rgn.is_null() {
+            SetWindowRgn(edit, rgn, 1);
+        }
+    }
 }
 
 fn make_edit(parent: Hwnd, hinstance: Hinstance, style: u32, hfont: Hfont, limit: usize, x: f32, y: f32, w: f32, h: f32, s: f32, visible: bool) -> Hwnd {
@@ -3312,6 +3559,8 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
         hot: Hot::None,
         pressed: Hot::None,
         down: false,
+        repeat_hot: Hot::None,
+        repeat_count: 0,
         dragging: false,
         tracking: false,
         edit_a: ptr::null_mut(),
@@ -3398,11 +3647,13 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
     panel.hfont = hfont;
     panel.edit_bg = unsafe { CreateSolidBrush(EDIT_BG) };
     if matches!(kind, Kind::Cursors | Kind::Fonts) {
-        let edit = make_edit(hwnd, hinstance, ES_AUTOHSCROLL, hfont, 64, SEARCH_X, SEARCH_Y, SEARCH_W, SEARCH_H, scale, true);
+        let edit = make_edit(hwnd, hinstance, ES_AUTOHSCROLL, hfont, 64, SEARCH_EDIT_X, SEARCH_EDIT_Y, SEARCH_EDIT_W, SEARCH_EDIT_H, scale, true);
         let cue = wide(if kind == Kind::Cursors { "Search cursors" } else { "Search fonts" });
         unsafe {
+            SendMessageW(edit, EM_SETMARGINS, 3 /* EC_LEFTMARGIN|EC_RIGHTMARGIN */, 0);
             SendMessageW(edit, EM_SETCUEBANNER, 0, cue.as_ptr() as isize);
         }
+        round_edit(edit, (SEARCH_EDIT_W * scale).round() as i32, (SEARCH_EDIT_H * scale).round() as i32, (SEARCH_EDIT_H * scale / 2.0).round() as i32);
         panel.edit_a = edit;
     }
 
@@ -3412,6 +3663,10 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
             panel.saved = panel.flags.clone();
             panel.edit_a = make_edit(hwnd, hinstance, ES_AUTOHSCROLL | ES_NOHIDESEL, hfont, 128, EDIT_KEY_X, 0.0, EDIT_KEY_W, 21.0, scale, false);
             panel.edit_b = make_edit(hwnd, hinstance, ES_AUTOHSCROLL | ES_NOHIDESEL, hfont, 4096, EDIT_VALUE_X, 0.0, EDIT_VALUE_W, 21.0, scale, false);
+            let r = (5.0 * scale).round() as i32;
+            let h = (21.0 * scale).round() as i32;
+            round_edit(panel.edit_a, (EDIT_KEY_W * scale).round() as i32, h, r);
+            round_edit(panel.edit_b, (EDIT_VALUE_W * scale).round() as i32, h, r);
         }
         Kind::Fonts => {
             if let Ok(cache) = FONT_CLOUD_CACHE.lock() {
@@ -3437,7 +3692,13 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
         }
         Kind::Fps => {
             panel.value = payload::app_fps();
-            let edit = make_edit(hwnd, hinstance, ES_NUMBER | ES_CENTER | ES_AUTOHSCROLL, hfont, 4, 300.0, 76.0, 124.0, 30.0, scale, true);
+            let edit = make_edit(hwnd, hinstance, ES_NUMBER | ES_CENTER | ES_AUTOHSCROLL, hfont, 4, FPS_EDIT_X, FPS_EDIT_Y, FPS_EDIT_W, FPS_EDIT_H, scale, true);
+            if !edit.is_null() {
+                unsafe {
+                    SendMessageW(edit, EM_SETMARGINS, 3 /* EC_LEFTMARGIN|EC_RIGHTMARGIN */, 0);
+                }
+            }
+            round_edit(edit, (FPS_EDIT_W * scale).round() as i32, (FPS_EDIT_H * scale).round() as i32, (FPS_EDIT_H * scale / 2.0).round() as i32);
             panel.edit_a = edit;
             panel.syncing = true;
             set_edit_text(edit, &panel.value.to_string());
@@ -3679,6 +3940,20 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             0
         }
         WM_TIMER => {
+            if wparam == REPEAT_TIMER {
+                if panel.down && matches!(panel.repeat_hot, Hot::Minus | Hot::Plus) {
+                    if step_local(panel, panel.repeat_hot) {
+                        panel.repeat_count = panel.repeat_count.saturating_add(1);
+                        let delay = repeat_delay(panel.repeat_count);
+                        SetTimer(hwnd, REPEAT_TIMER, delay, ptr::null_mut());
+                    } else {
+                        KillTimer(hwnd, REPEAT_TIMER);
+                    }
+                } else {
+                    KillTimer(hwnd, REPEAT_TIMER);
+                }
+                return 0;
+            }
             if wparam == SAVE_TIMER {
                 disarm_save(panel);
                 match panel.kind {
@@ -3756,6 +4031,20 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                 text_size_slider_to(panel, x);
                 return 0;
             }
+            if matches!(hot, Hot::Minus | Hot::Plus) && step_enabled(panel, hot) {
+                // Press steps once at once; holding repeats on REPEAT_TIMER and
+                // speeds up until release. Nothing is saved until release.
+                panel.pressed = hot;
+                panel.down = true;
+                panel.repeat_hot = hot;
+                panel.repeat_count = 0;
+                panel.last_toast = None;
+                SetCapture(hwnd);
+                step_local(panel, hot);
+                SetTimer(hwnd, REPEAT_TIMER, REPEAT_FIRST_MS, ptr::null_mut());
+                invalidate(hwnd);
+                return 0;
+            }
             if hot != Hot::None {
                 panel.pressed = hot;
                 panel.down = true;
@@ -3794,6 +4083,19 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                 }
                 return 0;
             }
+            if panel.repeat_hot != Hot::None {
+                let hot = panel.repeat_hot;
+                panel.repeat_hot = Hot::None;
+                KillTimer(hwnd, REPEAT_TIMER);
+                panel.pressed = Hot::None;
+                if panel.down {
+                    panel.down = false;
+                    ReleaseCapture();
+                }
+                commit_step(panel, hot);
+                invalidate(hwnd);
+                return 0;
+            }
             let hot = hit(panel, x, y);
             let pressed = panel.pressed;
             panel.pressed = Hot::None;
@@ -3804,6 +4106,20 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             }
             if pressed != Hot::None && pressed == hot {
                 activate(panel, pressed, x);
+            }
+            0
+        }
+        WM_CAPTURECHANGED => {
+            // Capture lost mid-hold (Alt-Tab and the like): stop the repeat and
+            // keep the value the user already reached.
+            if panel.repeat_hot != Hot::None {
+                let hot = panel.repeat_hot;
+                panel.repeat_hot = Hot::None;
+                KillTimer(hwnd, REPEAT_TIMER);
+                panel.pressed = Hot::None;
+                panel.down = false;
+                commit_step(panel, hot);
+                invalidate(hwnd);
             }
             0
         }
@@ -3868,6 +4184,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             // loop here: the main window and other panels stay alive.
             let owner = panel.owner;
             unsafe {
+                KillTimer(hwnd, REPEAT_TIMER);
                 let boxed = Box::from_raw(ptr);
                 if !boxed.hfont.is_null() {
                     DeleteObject(boxed.hfont);
@@ -3907,7 +4224,7 @@ pub fn open_fps(owner: Hwnd, scale: f32) -> Option<Toast> {
     open(owner, scale, Kind::Fps)
 }
 
-/// Miden profile: summary plus Export (to Downloads), Import and Reset all.
+/// Miden profile: summary plus Export (to Downloads), Import and Reset.
 pub fn open_app(owner: Hwnd, scale: f32) -> Option<Toast> {
     open(owner, scale, Kind::App)
 }

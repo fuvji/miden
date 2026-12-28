@@ -104,7 +104,12 @@ mod imp {
     const STATE_VALUE: &str = "fps_cap";
 
     /// `%LOCALAPPDATA%\Roblox\GlobalBasicSettings_13.xml`.
+    /// Unit tests return None so `cargo test` never edits the developer's
+    /// real Roblox settings file (FPS cap and text size).
     pub fn settings_path() -> Option<std::path::PathBuf> {
+        if cfg!(test) {
+            return None;
+        }
         std::env::var_os("LOCALAPPDATA").map(|v| std::path::PathBuf::from(v).join("Roblox").join("GlobalBasicSettings_13.xml"))
     }
 

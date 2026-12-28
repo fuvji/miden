@@ -575,14 +575,15 @@ fn cmd_profile(args: &[String]) -> bool {
         return match payload::reset_all() {
             Ok(()) => {
                 let applied = ops::apply_payload(backup.as_deref());
-                if fps::apply() == fps::Outcome::RobloxRunning {
+                // Text size goes back to the Miden default: Small (Roblox's smallest).
+                let fps_out = fps::apply();
+                let ts_out = textsize::apply();
+                if fps_out == fps::Outcome::RobloxRunning || ts_out == fps::Outcome::RobloxRunning {
                     console::line(RESTART);
                 }
-                // Text size goes back to Roblox's own original value.
-                let _ = textsize::restore(&mut miden_core::model::Report::default());
                 match applied {
                     Ok(_) => {
-                        console::line("Reset ClientSettings, cursors, custom fonts, FPS cap, text size and stats to defaults and applied them");
+                        console::line("Reset ClientSettings, cursors, custom fonts, FPS cap, text size (Small) and stats to defaults and applied them");
                         true
                     }
                     Err(e) => {
