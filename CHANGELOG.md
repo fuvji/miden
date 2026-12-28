@@ -8,7 +8,7 @@ All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag an
 - **Docs accuracy:** re-measured the font pack from the official package (76 font files, 12.2 MB; 17 faces kept in Miden's 2.8 MB cache); README and site no longer say `verify` checks every file, that the whole font pack is cached, or quote an unmeasured installer size. `tools/sync-docs.mjs` defaults to the installed release binary when present.
 - **Kept from 1.9.3:** the Avatar menu and its 3D character preview stay whole, and missing runtime files are restored from Roblox's official packages for the exact version.
 
-Built size: `Miden.exe` 1,092,096 bytes (1.09 MB).
+Built size: `Miden.exe` 1,085,952 bytes (1.09 MB).
 
 ## 1.9.3 — 2026-12-28
 
