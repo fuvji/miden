@@ -2,6 +2,10 @@
 
 All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag and the GitHub release.
 
+## 1.10.3 — 2026-12-28
+
+- **Emote refresh on upgrade:** the emote texture marker moves to `MidenEmoteV3`, so existing 1.10.1 and 1.10.2 installs regenerate all 36 emote wheel textures with the compact 27% mark on the next optimize pass instead of keeping the old 40% mark. Fresh installs draw the compact mark directly.
+
 ## 1.10.2 — 2026-12-28
 
 - **Avatar restored except the eraseremove.zip paths:** Miden now erases only the `content/avatar` folders and files named in `eraseremove.zip`: `abilities`, `scripts`, `ugcValidation`, `unification`, `defaultDynamicHead.rbxm`, the deprecated `animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm`, `heads/headA.mesh` to `heads/headP.mesh` and the three compositing meshes. Every other shipped avatar file stays: animations, character models, `heads/head.mesh`, all `meshes`, both morpher editors, default clothing and the other 16 compositing meshes. `verify` flags only the listed paths, and regression tests cover the kept files.

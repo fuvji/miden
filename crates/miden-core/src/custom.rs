@@ -11,7 +11,7 @@ use crate::png::{self, Image};
 
 /// Text hidden in the PNG `Software` text chunk of every generated emote
 /// texture. `verify` checks it instead of re-rendering the art.
-pub const EMOTE_MARKER: &str = "MidenEmoteV2";
+pub const EMOTE_MARKER: &str = "MidenEmoteV3";
 /// Text hidden in the PNG `Software` text chunk of every restyled UI texture.
 pub const UI_MARKER: &str = "MidenUI1";
 
