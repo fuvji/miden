@@ -9,7 +9,7 @@ All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag an
 - **Smaller cleanup:** the ForceField maps are encoded once per process instead of on every status check; unused code and stale comments are removed, and the social meta description punctuation is fixed.
 - **Docs:** README, site and FAQ match the lean runtime, custom art, session priority and the missing-original ForceField backup case.
 
-Built size: `Miden.exe` 1,126,400 bytes (1.13 MB).
+Built size: `Miden.exe` 1,127,424 bytes (1.13 MB).
 
 ## 1.9.5 — 2026-12-28
 
