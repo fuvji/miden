@@ -785,6 +785,12 @@ struct App {
     tracking: bool,
     cursor_arrow: Hcursor,
     cursor_hand: Hcursor,
+    /// Newest Roblox folder seen by the state timer: a change means Roblox was
+    /// deleted, installed or updated while the window is open.
+    root_seen: Option<String>,
+    /// True after an open-window auto-install started, so a failed download
+    /// does not restart every second.
+    auto_install: bool,
 }
 
 fn rebuild_layout(app: &mut App) {
@@ -1550,9 +1556,11 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                     invalidate(hwnd);
                 }
             } else if wparam == STATE_TIMER {
+                let mut repaint = false;
                 let running = ops::roblox_running();
                 if running != app.info.running {
                     app.info.running = running;
+                    repaint = true;
                     if app.hot == Hot::Launch {
                         // The Launch button is inert while Roblox runs: drop any
                         // hover state so the hand cursor and highlight go away.
@@ -1561,9 +1569,42 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                     if !running && app.info.found && !app.info.optimized && app.busy.is_none() {
                         // Roblox just closed: clean and lock the build at once.
                         start_action(app, Action::Optimize);
-                    } else {
-                        invalidate(hwnd);
+                        return 0;
                     }
+                }
+                // Roblox was removed, installed or updated while the window
+                // stayed open: re-read its state and act at once.
+                let root = ops::latest_root().map(|p| p.to_string_lossy().to_string());
+                if root != app.root_seen {
+                    app.root_seen = root;
+                    let fresh = Info::gather();
+                    if fresh.found {
+                        app.auto_install = false;
+                    }
+                    if fresh.found != app.info.found || fresh.optimized != app.info.optimized || fresh.bloat_items != app.info.bloat_items || fresh.running != app.info.running {
+                        app.info = fresh;
+                        repaint = true;
+                        if app.info.running && app.hot == Hot::Launch {
+                            app.hot = Hot::None;
+                        }
+                    }
+                    if app.busy.is_none() {
+                        if !app.info.found && !app.auto_install {
+                            // Roblox was deleted: install it again right now.
+                            app.auto_install = true;
+                            start_action(app, Action::Install);
+                            return 0;
+                        }
+                        if app.info.found && !app.info.optimized && !app.info.running {
+                            // Roblox installed a new, bloated build: clean and
+                            // lock it at once.
+                            start_action(app, Action::Optimize);
+                            return 0;
+                        }
+                    }
+                }
+                if repaint {
+                    invalidate(hwnd);
                 }
             }
             0
@@ -1651,6 +1692,8 @@ pub fn run(info: Info) {
         tracking: false,
         cursor_arrow,
         cursor_hand,
+        root_seen: None,
+        auto_install: false,
     });
     {
         let painter = Painter { gp, g: fonts.measure_g, fonts, scale };
@@ -1690,9 +1733,13 @@ pub fn run(info: Info) {
         SetTimer(hwnd, STATE_TIMER, STATE_MS, ptr::null_mut());
     }
     // There is no Optimize button: the window keeps Roblox locked and
-    // optimized by itself. A missing Roblox Player is installed right now.
-    // While Roblox runs the button says so; the timer cleans up after it.
+    // optimized by itself. A missing Roblox Player is installed right now,
+    // and the state timer does the same when Roblox is deleted while the
+    // window is open, or cleans a new build after an update. While Roblox
+    // runs the button says so; the timer cleans up after it.
+    app.root_seen = ops::latest_root().map(|p| p.to_string_lossy().to_string());
     if !app.info.found {
+        app.auto_install = true;
         start_action(&mut app, Action::Install);
     } else if !app.info.optimized && !app.info.running {
         start_action(&mut app, Action::Optimize);

@@ -229,7 +229,7 @@ fn keep_task_xml(exe: &Path, user: &str) -> String {
   <Triggers>
     <LogonTrigger><Enabled>true</Enabled></LogonTrigger>
     <TimeTrigger>
-      <Repetition><Interval>PT15M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+      <Repetition><Interval>PT5M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
       <StartBoundary>2026-01-01T00:00:00</StartBoundary>
       <Enabled>true</Enabled>
     </TimeTrigger>
@@ -255,7 +255,7 @@ fn keep_task_xml(exe: &Path, user: &str) -> String {
 }
 
 /// Register the Miden Keep task: runs as the signed-in user with highest
-/// privileges at logon and every 15 minutes, calls `Miden.exe --keep`, and
+/// privileges at logon and every 5 minutes, calls `Miden.exe --keep`, and
 /// skips while Roblox is running or updating.
 pub fn register_keep_task(exe: &Path) -> bool {
     let Some(user) = current_user() else { return false };

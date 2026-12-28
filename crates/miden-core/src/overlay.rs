@@ -74,19 +74,28 @@ const TIMER_ID: usize = 1;
 const TICK_MS: u32 = 100;
 const ALL_PROCESSOR_GROUPS: u16 = 0xFFFF;
 
-/// Logical overlay size (scaled by the Roblox window's DPI): one horizontal
-/// strip across the top-right corner.
-const OW: f32 = 616.0;
-const OH: f32 = 24.0;
+/// Logical overlay height (scaled by the Roblox window's DPI): one slim
+/// horizontal strip that sits flush in the top-right corner, with no outer
+/// margin. The width is measured from the text so no cell has spare room.
+const OH: f32 = 20.0;
+/// Window width when the window is created, before the text is measured.
+const OW_GUESS: f32 = 532.0;
 /// Translucent dark strip: flat, no rounded corners, see-through so the game
 /// stays readable under it.
 const BG_ALPHA: f32 = 92.0;
 const BG_RGB: (u32, u32, u32) = (9, 11, 15);
-/// Metric cells, left to right: each cell holds a label on the left and its
-/// value on the right. Side padding and gaps complete the strip width.
-const COL_W: [f32; 8] = [52.0, 98.0, 56.0, 54.0, 54.0, 58.0, 68.0, 96.0];
-const COL_GAP: f32 = 8.0;
-const PAD_X: f32 = 12.0;
+/// Metric labels, left to right. Each cell holds a label on the left and its
+/// value on the right, both in the same font and size, on one baseline.
+const LABELS: [&str; 8] = ["FPS", "FRAME TIME", "1% LOW", "CPU", "GPU", "RAM", "PING", "PACKET LOSS"];
+/// Longest text each value can show: every cell is measured against its
+/// longest value, so a changing number never moves the row.
+const MAX_VALUES: [&str; 8] = ["1004", "1000.0 ms", "1004", "100%", "100%", "63.9G", "9999 ms", "100.0%"];
+/// One font for labels and values alike: Segoe UI, regular, 10 px.
+const TEXT_PX: f32 = 10.0;
+const TEXT_WEIGHT: i32 = 400;
+const PAD_X: f32 = 9.0;
+const COL_GAP: f32 = 9.0;
+const CELL_GAP: f32 = 5.0;
 
 type Rgb = (u32, u32, u32);
 const C_TEXT: Rgb = (242, 244, 248);
@@ -242,6 +251,7 @@ extern "system" {
     fn SetTextColor(dc: Hdc, color: u32) -> u32;
     fn SetBkMode(dc: Hdc, mode: i32) -> i32;
     fn PatBlt(dc: Hdc, x: i32, y: i32, w: i32, h: i32, rop: u32) -> i32;
+    fn GetTextExtentPoint32W(dc: Hdc, text: *const u16, len: i32, size: *mut Size) -> i32;
     fn GdiFlush() -> i32;
 }
 
@@ -822,8 +832,9 @@ struct Overlay {
     mask_dc: Hdc,
     mask_dib: Hbitmap,
     mask_bits: *mut u32,
-    label: Hfont,
-    value: Hfont,
+    font: Hfont,
+    col_w: [f32; 8],
+    desired_w: f32,
     scale: f32,
     w: i32,
     h: i32,
@@ -864,25 +875,46 @@ fn make_dib(_dc: Hdc, w: i32, h: i32, bits: &mut *mut u32) -> (Hbitmap, Hdc) {
     (dib, dc)
 }
 
+/// Pixel width of `text` in the font selected into `dc`.
+fn text_px(dc: Hdc, text: &str) -> f32 {
+    let wide = win::wide(text);
+    let mut size = Size::default();
+    unsafe {
+        GetTextExtentPoint32W(dc, wide.as_ptr(), (wide.len() - 1) as i32, &mut size);
+    }
+    size.w as f32
+}
+
 impl Overlay {
+    /// Create the single label/value font and measure every cell against it.
     fn make_fonts(&mut self) {
         let s = self.scale;
         unsafe {
-            if !self.label.is_null() {
-                DeleteObject(self.label);
-                DeleteObject(self.value);
+            if !self.font.is_null() {
+                DeleteObject(self.font);
             }
             // quality 4 = ANTIALIASED (grayscale, composites cleanly on alpha).
-            // Thin, clean weights: labels regular (400), values light (300).
             let face = win::wide("Segoe UI");
-            self.label = CreateFontW(-(8.0 * s).round() as i32, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, face.as_ptr());
-            self.value = CreateFontW(-(11.0 * s).round() as i32, 0, 0, 0, 300, 0, 0, 0, 1, 0, 0, 4, 0, face.as_ptr());
+            self.font = CreateFontW(-(TEXT_PX * s).round().max(1.0) as i32, 0, 0, 0, TEXT_WEIGHT, 0, 0, 0, 1, 0, 0, 4, 0, face.as_ptr());
+            let old = SelectObject(self.mask_dc, self.font);
+            let mut total = PAD_X * 2.0 + COL_GAP * (LABELS.len() - 1) as f32;
+            for i in 0..LABELS.len() {
+                // Measured in physical pixels for this DPI, kept in logical px.
+                let lw = text_px(self.mask_dc, LABELS[i]) / s;
+                let vw = text_px(self.mask_dc, MAX_VALUES[i]) / s;
+                let cw = (lw + CELL_GAP + vw).ceil() + 1.0;
+                self.col_w[i] = cw;
+                total += cw;
+            }
+            SelectObject(self.mask_dc, old);
+            self.desired_w = total.ceil();
         }
+        self.resize(s);
     }
 
     fn resize(&mut self, s: f32) {
-        let w = (OW * s).round() as i32;
-        let h = (OH * s).round() as i32;
+        let w = (self.desired_w * s).round().max(1.0) as i32;
+        let h = (OH * s).round().max(1.0) as i32;
         if w == self.w && h == self.h {
             return;
         }
@@ -966,7 +998,8 @@ impl Overlay {
             *p = bg;
         }
 
-        // One horizontal row: label left, value right in each metric cell.
+        // One horizontal row: label left, value right in each metric cell,
+        // every name and value in the same font, size and baseline.
         let stats: [(&str, String, Rgb); 8] = [
             ("FPS", format_fps(m.fps), value_color(m.fps, fps_color)),
             ("FRAME TIME", format_ms(m.fps), if m.fps.is_some() { C_TEXT } else { C_DIM }),
@@ -977,13 +1010,12 @@ impl Overlay {
             ("PING", format_ping(m.ping_ms), value_color(m.ping_ms, ping_color)),
             ("PACKET LOSS", format_loss(m.loss_pct), value_color(m.loss_pct, loss_color)),
         ];
-        let label = self.label;
-        let value = self.value;
+        let font = self.font;
         let mut x = PAD_X * s;
         for (i, (name, text, color)) in stats.iter().enumerate() {
-            let cw = COL_W[i] * s;
-            self.run(name, label, x, 0.0, cw, h, DT_LEFT, C_LABEL);
-            self.run(text, value, x, 0.0, cw, h, DT_RIGHT, *color);
+            let cw = self.col_w[i] * s;
+            self.run(name, font, x, 0.0, cw, h, DT_LEFT, C_LABEL);
+            self.run(text, font, x, 0.0, cw, h, DT_RIGHT, *color);
             x += cw + COL_GAP * s;
         }
     }
@@ -1144,7 +1176,6 @@ impl Overlay {
         let scale = if dpi >= 72 { (dpi as f32 / 96.0).clamp(1.0, 2.5) } else { 1.0 };
         if (scale - self.scale).abs() > 0.01 {
             self.scale = scale;
-            self.resize(scale);
             self.make_fonts();
         }
 
@@ -1153,9 +1184,9 @@ impl Overlay {
         let metrics = self.sample(&pids);
         self.paint(&metrics);
 
-        let margin = (12.0 * scale).round() as i32;
-        let x = (rect.right - self.w - margin).max(rect.left + margin);
-        let y = (rect.top + margin).min((rect.bottom - self.h - margin).max(rect.top));
+        // Flush with the top-right corner of the game window: no outer margin.
+        let x = (rect.right - self.w).max(rect.left);
+        let y = rect.top;
         if !self.shown {
             unsafe {
                 ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
@@ -1190,8 +1221,7 @@ impl Drop for Overlay {
     fn drop(&mut self) {
         unsafe {
             KillTimer(self.hwnd, TIMER_ID);
-            DeleteObject(self.label);
-            DeleteObject(self.value);
+            DeleteObject(self.font);
             DeleteObject(self.dib);
             DeleteDC(self.mem_dc);
             DeleteObject(self.mask_dib);
@@ -1280,7 +1310,7 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
             WS_POPUP,
             0,
             0,
-            OW as i32,
+            OW_GUESS as i32,
             OH as i32,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -1293,9 +1323,9 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
     }
 
     let mut bits: *mut u32 = ptr::null_mut();
-    let (dib, mem_dc) = make_dib(ptr::null_mut(), OW as i32, OH as i32, &mut bits);
+    let (dib, mem_dc) = make_dib(ptr::null_mut(), OW_GUESS as i32, OH as i32, &mut bits);
     let mut mbits: *mut u32 = ptr::null_mut();
-    let (mask_dib, mask_dc) = make_dib(ptr::null_mut(), OW as i32, OH as i32, &mut mbits);
+    let (mask_dib, mask_dc) = make_dib(ptr::null_mut(), OW_GUESS as i32, OH as i32, &mut mbits);
     let net = NetMeter::spawn(Arc::clone(&pids));
     let mut overlay = Box::new(Overlay {
         hwnd,
@@ -1307,13 +1337,14 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
         dib_bits: bits,
         mask_dc,
         mask_dib,
-                    mask_bits: mbits,
-            label: ptr::null_mut(),
-            value: ptr::null_mut(),
-            scale: 1.0,
-        w: OW as i32,
+        mask_bits: mbits,
+        font: ptr::null_mut(),
+        col_w: [0.0; 8],
+        desired_w: OW_GUESS,
+        scale: 1.0,
+        w: OW_GUESS as i32,
         h: OH as i32,
-        pixels: vec![0u32; (OW as i32 * OH as i32) as usize],
+        pixels: vec![0u32; (OW_GUESS as i32 * OH as i32) as usize],
         shown: false,
         procs: Vec::new(),
         ncpu: unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) }.max(1) as f64,
@@ -1387,10 +1418,11 @@ mod tests {
         assert_eq!(format_loss(Some(5.26)), "5.3%");
         assert_eq!(format_loss(Some(140.0)), "100.0%");
         assert_eq!(format_loss(None), "—");
-        // Strip geometry: eight label/value cells, gaps and padding fill OW.
-        let used = PAD_X * 2.0 + COL_W.iter().sum::<f32>() + COL_GAP * (COL_W.len() - 1) as f32;
-        assert!((used - OW).abs() < 0.5, "cells fill the strip width");
-        assert!((20.0..=30.0).contains(&OH), "strip stays slim");
+        // Strip geometry: one slim row, both text roles share one small font.
+        assert!((18.0..=22.0).contains(&OH), "strip stays slim");
+        assert!(TEXT_PX <= 10.0 && (TEXT_WEIGHT <= 400), "labels and values share one small regular font");
+        assert_eq!(LABELS.len(), 8);
+        assert_eq!(MAX_VALUES.len(), LABELS.len());
     }
 
     #[test]
@@ -1477,8 +1509,9 @@ mod tests {
             mask_dc,
             mask_dib,
             mask_bits: mbits,
-            label: ptr::null_mut(),
-            value: ptr::null_mut(),
+            font: ptr::null_mut(),
+            col_w: [0.0; 8],
+            desired_w: OW_GUESS,
             scale: 1.0,
             w: 1,
             h: 1,
@@ -1491,7 +1524,7 @@ mod tests {
             fps_window: VecDeque::new(),
             low_samples: VecDeque::new(),
         });
-        ov.resize(2.0);
+        ov.scale = 2.0;
         ov.make_fonts();
         let metrics = Metrics { fps: Some(118.0), low: Some(96.0), cpu: Some(24.0), gpu: Some(63.0), ram_mb: Some(1536.0), ping_ms: Some(23.0), loss_pct: Some(0.0) };
         ov.paint(&metrics);

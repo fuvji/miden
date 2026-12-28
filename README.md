@@ -9,14 +9,14 @@
 
 <p align="center">
   <strong>Roblox optimized. Nothing else.</strong><br />
-  Miden, Roblox client. Cleaner. Faster. Lighter. 0.95 MB.
+  Miden, Roblox client. Cleaner. Faster. Lighter. 0.96 MB.
 </p>
 
 <p align="center">
   <a href="https://fuvji.github.io/miden"><img src="https://img.shields.io/badge/website-fuvji.github.io%2Fmiden-1f1f1f?style=flat-square&labelColor=000000" alt="Website" /></a>
   <a href="https://github.com/fuvji/Miden/releases/latest"><img src="https://img.shields.io/github/v/release/fuvji/Miden?style=flat-square&labelColor=000000&color=1f1f1f" alt="Latest release" /></a>
   <a href="https://github.com/fuvji/Miden/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/fuvji/Miden/release.yml?style=flat-square&labelColor=000000&color=1f1f1f" alt="Release build" /></a>
-  <img src="https://img.shields.io/badge/size-0.95%20MB-5ad98a?style=flat-square&labelColor=000000" alt="0.95 MB" />
+  <img src="https://img.shields.io/badge/size-0.96%20MB-5ad98a?style=flat-square&labelColor=000000" alt="0.96 MB" />
   <img src="https://img.shields.io/badge/telemetry-zero-f26b6b?style=flat-square&labelColor=000000" alt="Zero telemetry" />
   <img src="https://img.shields.io/badge/license-MIT-8cc8ff?style=flat-square&labelColor=000000" alt="MIT license" />
 </p>
@@ -27,8 +27,8 @@
 
 <p align="center">
   <a href="docs/shots/settings.png"><img src="docs/shots/settings.png" width="205" alt="ClientSettings panel: 29 flags, True values green, False values red, one row selected with a slim inline editor" /></a>
-  <a href="docs/shots/overlay.png"><img src="docs/shots/overlay.png" width="616" height="24" alt="Miden Performance stats: one slim translucent horizontal strip with FPS 118, frame time 8.5 ms, 1% low 96, CPU 24%, GPU 63%, RAM 1.5G, PING 23 ms and PACKET LOSS 0.0%" /></a>
-  <a href="docs/shots/fonts.png"><img src="docs/shots/fonts.png" width="205" alt="Fonts panel: built-in and cloud fonts, each row drawn in its own font, a Text size slider with minus and plus buttons, Reset, Add font and Remove" /></a>
+  <a href="docs/shots/overlay.png"><img src="docs/shots/overlay.png" width="613" height="20" alt="Miden Performance stats: one slim strip flush in the top-right corner, same-size labels and values: FPS 118, frame time 8.5 ms, 1% low 96, CPU 24%, GPU 63%, RAM 1.5G, PING 23 ms and PACKET LOSS 0.0%" /></a>
+  <a href="docs/shots/fonts.png"><img src="docs/shots/fonts.png" width="205" alt="Fonts panel: search box with mono typed, Share Tech Mono cloud result drawn in its own font, a Text size slider with minus and plus buttons, Reset, Add font and Remove" /></a>
 </p>
 
 <p align="center"><sub>Made by <a href="https://github.com/epufk">@epufk</a> · <a href="https://fuvji.github.io/miden">fuvji.github.io/miden</a> · <a href="docs/demo.mp4">13-second demo video</a></sub></p>
@@ -37,12 +37,12 @@
 
 ## Highlights
 
-- **0.95 MB**, one native `.exe`. No .NET. No installer runtime. No telemetry.
-- **Junk gone.** ssl, translations, extra textures, texture junk folders, sky, sounds, models, Studio tools, particle sheets, avatar editor art (unification, abilities, heads, scripts), test places, old builds. `content\fonts` is emptied into Miden's own font cache. Roblox's logo icons are replaced by the transparent Miden mark. New default face: Green Galaxy Gaze. `BuilderIcons.json` compacted.
-- **Locked for good.** Six folders per build get a protected ACL and read-only files. Miden Keep re-tunes every new build at logon and every 15 minutes. Your in-game Roblox settings (sensitivity, volume and the rest) stay unlocked.
-- **Performance stats.** A slim, flat, translucent horizontal strip in the top-right corner, only over Roblox. One row of eight label/value pairs, Valorant style: FPS, frame time, 1% low, CPU, GPU, RAM, ping and packet loss. Thin values, clean regular labels, a more see-through background. Click-through, stays on top in fullscreen. No injection: frame data comes from Windows' own present events, the same source Intel PresentMon uses.
+- **0.96 MB**, one native `.exe`. No .NET. No installer runtime. No telemetry.
+- **Junk gone.** ssl, translations, extra textures, texture junk folders, sky, sounds, models, Studio tools, particle sheets, avatar editor art (unification, abilities, heads, scripts), test places, old builds. `content\fonts` is emptied into Miden's own font cache and 42 tiny family maps point every Roblox font family at Miden's active font, so in-game text never loses its font. Roblox's logo icons are replaced by the transparent Miden mark. New default face: Green Galaxy Gaze. `BuilderIcons.json` compacted.
+- **Locked for good.** Six folders per build get a protected ACL and read-only files. Miden Keep re-tunes every new build at logon and every 5 minutes. If Roblox is missing when Miden opens, Miden installs it at once. Your in-game Roblox settings (sensitivity, volume and the rest) stay unlocked.
+- **Performance stats.** A slim, flat, translucent horizontal strip flush in the top-right corner, only over Roblox. One row of eight label/value pairs, Valorant style: FPS, frame time, 1% low, CPU, GPU, RAM, ping and packet loss. Same-size labels and values, tight measured spacing, no outer gap. Click-through, stays on top in fullscreen. No injection: frame data comes from Windows' own present events, the same source Intel PresentMon uses.
 - **Built for frames.** Fullscreen game: Above Normal priority, power throttling off. Menu or background: Idle priority, Efficiency Mode, lowest memory priority, trimmed RAM. GPU preference, Game Mode on, Game Recorder and capture off, hibernation off, `HIGHDPIAWARE` + borderless fullscreen layer.
-- **Your look.** 17 built-in cursors (Miden Aura + 16 osuskinner.com picks) and 362 more from the cloud; 12 built-in fonts with live previews (Minimal default, Builder Sans originals kept) and 29 more Google Fonts from the cloud. Scroll to the bottom and the next page loads itself. Every cursor is checked as a real PNG and fitted to Miden Aura's exact size; a size slider (8–64 px) with − / + steps rescales it. A font size slider drives Roblox's own Text Size setting. Add your own cursor or font. The × on a saved cursor or custom font deletes just that item; Remove deletes the active one. Bad files are rejected.
+- **Your look.** 17 built-in cursors (Miden Aura + 16 osuskinner.com picks) and 362 more from the cloud; 12 built-in fonts with live previews (Minimal default, Builder Sans originals kept) and 29 more Google Fonts from the cloud. Type in the search box to find any bundled, saved or cloud item; scroll to the bottom and the next page loads itself. Every cursor is checked as a real PNG and fitted to Miden Aura's exact size; a size slider (8–64 px) with − / + steps rescales it. A font size slider drives Roblox's own Text Size setting. Add your own cursor or font. The × on a saved cursor or custom font deletes just that item; Remove deletes the active one. Bad files are rejected.
 - **Tuned ClientSettings.** 29 allowlisted flags, kept byte for byte. True values read green, False values red; one click toggles a flag. Click a row to edit inline. Auto-saves.
 - **FPS cap 1–1004.** Slider with − / + steps, presets, typed value. Writes Roblox's own `GlobalBasicSettings_13.xml`.
 - **No Save buttons.** Every change saves, applies and re-locks itself.
@@ -51,9 +51,9 @@
 
 ## Performance stats
 
-<p align="center"><img src="docs/shots/overlay.png" width="616" height="24" alt="Miden Performance stats: one slim translucent horizontal strip with FPS 118, frame time 8.5 ms, 1% low 96, CPU 24%, GPU 63%, RAM 1.5G, PING 23 ms and PACKET LOSS 0.0%" /></p>
+<p align="center"><img src="docs/shots/overlay.png" width="613" height="20" alt="Miden Performance stats: one slim translucent horizontal strip with FPS 118, frame time 8.5 ms, 1% low 96, CPU 24%, GPU 63%, RAM 1.5G, PING 23 ms and PACKET LOSS 0.0%" /></p>
 
-One slim horizontal strip at the top-right of the Roblox window: eight label/value pairs in a single row, Valorant style. It is shown only while Roblox is in front.
+One slim horizontal strip flush in the top-right corner of the Roblox window: eight label/value pairs in a single row, same-size labels and values, tight spacing, no outer gap, Valorant style. It is shown only while Roblox is in front.
 
 | Metric | Colour | Source |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ Ping and packet loss measure the path from your PC to Roblox's edge servers. The
 | | **Miden** | Roblox Launcher | Voidstrap | Fishstrap / Corestrap |
 | --- | --- | --- | --- | --- |
 | Type | **Roblox client** | Official bootstrapper | Bootstrapper fork | Bootstrapper forks |
-| Size | **0.95 MB, one .exe** | ships with Roblox | needs .NET runtime | needs .NET runtime |
+| Size | **0.96 MB, one .exe** | ships with Roblox | needs .NET runtime | needs .NET runtime |
 | Setup: Start Menu + Desktop shortcuts, Miden link handler | ✅ | ❌ | ❌ | ❌ |
 | Wipes Roblox junk, font pack and old builds | ✅ | ❌ | ❌ | ❌ |
 | Replaces Roblox logo icons with Miden's mark | ✅ | ❌ | ❌ | ❌ |
@@ -84,7 +84,7 @@ Ping and packet loss measure the path from your PC to Roblox's edge servers. The
 | FPS cap 1–1004 + slider + − / + steps | ✅ | ⚠️ in-game menu | ⚠️ cap overlay | ⚠️ cap setting |
 | Performance stats: FPS, ms, 1% low, CPU, GPU, RAM, ping, packet loss | ✅ built in | ⚠️ in-game stats | ⚠️ crosshair, cap | ❌ |
 | Font size slider (Roblox Text Size) | ✅ | ⚠️ settings file only | ❌ | ❌ |
-| 362 cloud cursors, 29 cloud fonts, endless scroll, custom files, exact cursor size | ✅ | ❌ | ⚠️ mods | ⚠️ mods |
+| 362 cloud cursors, 29 cloud fonts, search box, endless scroll, custom files, exact cursor size | ✅ | ❌ | ⚠️ mods | ⚠️ mods |
 | Several panels open at once | ✅ | ❌ | ❌ | ❌ |
 | Smart idle + RAM trim | ✅ | ❌ | ❌ | ❌ |
 | Windows tuning: GPU, Game Mode, hibernate, DPI layer | ✅ | ❌ | ❌ | ❌ |
@@ -101,12 +101,12 @@ Measured on this PC, December 2026, during a live Roblox session or in a clean s
 
 | Metric | Value |
 | --- | --- |
-| `Miden.exe` size | 992,768 bytes (0.95 MB) |
-| `MidenLaunch.exe` size | 606,720 bytes (0.58 MB) |
+| `Miden.exe` size | 1,004,032 bytes (0.96 MB) |
+| `MidenLaunch.exe` size | 611,328 bytes (0.58 MB) |
 | Miden RAM while Roblox runs | 14 MB |
 | Roblox RAM while playing | 1,049 MB |
 | Miden CPU time while watching | 0.00 s |
-| Roblox font pack erased | 114 files, 11.3 MB (17 faces kept in Miden's cache) |
+| Roblox font pack erased | 114 files, 11.3 MB (17 faces cached, 42 family maps merged) |
 | Roblox logo, Robux and Tix icons replaced | 29 files, 0 B added |
 | Junk erased on first pass | ≥ 12 MB (font pack, sky, sounds, models, particle sheets, avatar editor art, texture junk, BuilderIcons compaction and more) |
 | App dependencies | none (Windows DLLs only) |
@@ -120,8 +120,8 @@ Your numbers depend on your PC.
 | --- | --- |
 | [Main](docs/shots/main.png) | Status, Launch Roblox, five tool icons |
 | [ClientSettings](docs/shots/settings.png) | 29 flags, True / False colors, inline edit, auto-save, import / export / reset |
-| [Cursors](docs/shots/cursors.png) | Active preview, size slider with − / +, scrollable grid of bundled, saved and cloud cursors (next page loads at the bottom), Remove, Import, Export, Reset |
-| [Fonts](docs/shots/fonts.png) | Built-in, custom and cloud fonts, each drawn in its own font, Text size slider with − / +, Add font, Remove, Reset |
+| [Cursors](docs/shots/cursors.png) | Search box, active preview, size slider with − / +, scrollable grid of bundled, saved and cloud cursors (next page loads at the bottom or on search), Remove, Import, Export, Reset |
+| [Fonts](docs/shots/fonts.png) | Search box, built-in, custom and cloud fonts, each drawn in its own font, Text size slider with − / +, Add font, Remove, Reset |
 | [FPS cap](docs/shots/fps.png) | 1004 default, 1–1004 slider with − / + steps, presets, typed value, Reset |
 | [Settings](docs/shots/app.png) | Six rows: ClientSettings, Cursors, Font, FPS cap, Text size, Performance stats. Export all (to Downloads), Import all, Reset all |
 
@@ -183,11 +183,11 @@ curl -fsSL https://raw.githubusercontent.com/fuvji/Miden/main/installer/install.
 
 - **Roblox updates:** Roblox installs each update into a new `version-*` folder. Miden strips, tunes and locks it on the next launch, window open or Keep run, and removes older builds. A build that Roblox is running from is never modified: the Launch button shows **Roblox is running**, and Miden cleans and locks the build as soon as Roblox closes.
 - **ClientSettings:** the default 29-flag file is kept byte for byte (2-space indent, LF, no trailing newline). Edits and exports keep a clean sorted layout. Roblox honors only its Fast Flag allowlist, so every flag is active or harmless.
-- **Fonts:** Roblox's 17 built-in faces are copied into Miden's `roblox-fonts` cache, then `content\fonts` is emptied down to the active font and `families\BuilderSans.json`. Font previews and font switches read the cache, so Roblox keeps its font files without carrying the full 11.3 MB pack. Custom fonts live in Miden's folder and are linked into `content\fonts` only while active.
+- **Fonts:** Roblox's 17 built-in faces are copied into Miden's `roblox-fonts` cache, then `content\fonts` is emptied down to the active font in the four Builder Sans slots and `families\BuilderSans.json`. Miden also writes 42 tiny mapped family files; every face of every Roblox font family points at the active font, so in-game text draws Miden's font and never loses its font. Font previews and font switches read the cache, so Roblox keeps its font files without carrying the full 11.3 MB pack. Custom fonts live in Miden's folder and are linked into `content\fonts` only while active. A new or repaired build gets the family maps again on the next keep pass.
 - **Text size:** the slider writes Roblox's own `PreferredTextSize` token (Medium, Large, Larger, Largest) into `GlobalBasicSettings_13.xml`. At the default (0) Roblox's own value stays. The first original value is saved so Reset and Uninstall put it back.
 - **In-game settings:** Miden never freezes `GlobalBasicSettings_13.xml`. It changes only the FPS cap and text size tokens you chose; sensitivity, volume and every other in-game setting stay yours.
-- **Logos and face:** all 29 Roblox logo, Robux and Tix icon textures in `content\textures` (menus, loading screens, top bar, currency icons) are replaced by the transparent white Miden mark; the originals are backed up under `backup\Logos`. `content\textures\face.png` becomes Green Galaxy Gaze.
-- **Cloud catalog:** `docs/catalog/cursors.json` (362 osuskinner.com cursors) and `docs/catalog/fonts.json` (29 OFL/Apache Google Fonts, stored under `docs/catalog/fonts/<name>/` with their license file). Lists are cached in memory for the session; reopening a panel does not download anything again. Each page is a few KB of cursor previews or about 0.1–0.2 MB per font, downloaded only when shown, so none of it is in the `.exe`.
+- **Logos and face:** all 29 Roblox logo, Robux and Tix icon textures in `content\textures` (menus, loading screens, top bar, currency icons) are replaced by the transparent white Miden mark; the originals are backed up under `backup\Logos`. `content\textures\face.png` becomes Green Galaxy Gaze. The new Esc menu loads its logo from Roblox's online UI package, not from game files, so Miden cannot change that one.
+- **Cloud catalog:** `docs/catalog/cursors.json` (362 osuskinner.com cursors) and `docs/catalog/fonts.json` (29 OFL/Apache Google Fonts, stored under `docs/catalog/fonts/<name>/` with their license file). Lists are cached in memory for the session; reopening a panel does not download anything again. Each page is a few KB of cursor previews or about 0.1–0.2 MB per font, downloaded only when shown, so none of it is in the `.exe`. The search box filters bundled, saved and loaded cloud items at once and keeps loading cloud pages until every match is shown.
 - **Cursor fit:** each cursor PNG is scanned for its visible bounding box, scaled so its visible size matches Miden Aura's 14 px, and centred on a 32×32 canvas. At other slider sizes the target is the slider value; Miden Aura scales too and returns to the bundled 14 px cursor at 14.
 - **Fullscreen overlay:** Miden applies the `HIGHDPIAWARE` + `DISABLEDXMAXIMIZEDWINDOWEDMODE` layer so Roblox's fullscreen is a borderless topmost window. The overlay stays on top without v-sync or input delay. A true exclusive-mode swap chain cannot show other windows; that is a Windows limit.
 - **Linux and macOS:** the shared core and CLI run there (detect, wipe, tune shaders per OS, lock, launch through Vinegar or Grapejuice). The GUI, overlay, tweaks and uninstaller are Windows only.

@@ -265,10 +265,12 @@ fn clean_content(install: &Install, report: &mut Report) {
 
 /// Erase the font families Roblox ships inside `content/fonts` that the player
 /// does not use: only the four Builder Sans UI slots (written by the font
-/// logic) and `families/BuilderSans.json` stay. Before erasing, the faces of
-/// the built-in fonts Miden's Fonts menu offers move to Miden's own
+/// logic) and `families/BuilderSans.json` stay as shipped. Before erasing, the
+/// faces of the built-in fonts Miden's Fonts menu offers move to Miden's own
 /// `roblox-fonts` folder, so every built-in font stays one click away without
-/// adding a byte to Miden.exe.
+/// adding a byte to Miden.exe. `ensure_font_families` then writes one tiny
+/// mapped family file per built-in family so in-game text in any font family
+/// draws the active Miden font instead of losing its font.
 fn clean_content_fonts(install: &Install, font_cache: &Path, report: &mut Report) {
     let dir = install.content().join("fonts");
     if !dir.is_dir() {
@@ -287,7 +289,10 @@ fn clean_content_fonts(install: &Install, font_cache: &Path, report: &mut Report
             if let Ok(fam) = fs::read_dir(&path) {
                 for f in fam.flatten() {
                     let fname = f.file_name().to_string_lossy().to_string();
-                    if format!("families/{fname}") != rules::FONT_FAMILY_KEEP {
+                    // The mapped family files written by ensure_font_families
+                    // stay; any other shipped family is erased.
+                    let mapped = fname.strip_suffix(".json").map(|stem| rules::FONT_FAMILIES.contains(&stem)).unwrap_or(false);
+                    if format!("families/{fname}") != rules::FONT_FAMILY_KEEP && !mapped {
                         batch.purge(&f.path());
                     }
                 }
@@ -302,6 +307,72 @@ fn clean_content_fonts(install: &Install, font_cache: &Path, report: &mut Report
     batch.report(report, "Erased unused Roblox fonts from content/fonts");
 }
 
+/// True when `rel_path` (for example `families/Roboto.json`) is one of the
+/// mapped in-game family files Miden writes.
+fn is_mapped_family(rel_path: &str) -> bool {
+    rel_path
+        .strip_prefix("families/")
+        .and_then(|s| s.strip_suffix(".json"))
+        .map(|name| rules::FONT_FAMILIES.contains(&name))
+        .unwrap_or(false)
+}
+
+/// Write the mapped font family files: every family Roblox knows points at
+/// the four Builder Sans slots, so in-game text in any font family renders
+/// with the active Miden font. BuilderSans.json stays Roblox's own file when
+/// present; a missing one gets a mapped copy so verify can always pass.
+fn ensure_font_families(install: &Install, report: &mut Report) {
+    let dir = install.content().join("fonts").join("families");
+    let mut written = 0u32;
+    let mut failed = false;
+    for name in rules::FONT_FAMILIES {
+        let want = payload::mapped_family_json(name);
+        let path = dir.join(format!("{name}.json"));
+        if fs::read(&path).ok().as_deref() == Some(want.as_bytes()) {
+            continue;
+        }
+        let _ = fs::create_dir_all(&dir);
+        clear_readonly(&path);
+        if fs::write(&path, want.as_bytes()).is_ok() {
+            written += 1;
+        } else {
+            failed = true;
+        }
+    }
+    // BuilderSans.json stays Roblox's own file when present. If a build or
+    // repair removed it, write a mapped copy so Roblox UI text and verify
+    // still have a Builder Sans family.
+    let builder = dir.join("BuilderSans.json");
+    if !builder.is_file() {
+        let want = payload::mapped_family_json("Builder Sans");
+        let _ = fs::create_dir_all(&dir);
+        if fs::write(&builder, want.as_bytes()).is_ok() {
+            written += 1;
+        } else {
+            failed = true;
+        }
+    }
+    if failed {
+        report.note("Could not write the Roblox font families; run Miden as administrator");
+    } else if written > 0 {
+        report.step(format!("Merged {written} Roblox font families with Miden's font for in-game text"));
+    }
+}
+
+/// True when BuilderSans.json exists and every mapped family file matches
+/// what Miden writes. Any Roblox update or repair that restores the original
+/// families makes this false, so the next keep pass cleans them again.
+fn families_match(install: &Install) -> bool {
+    let dir = install.content().join("fonts").join("families");
+    if !dir.join("BuilderSans.json").is_file() {
+        return false;
+    }
+    rules::FONT_FAMILIES.iter().all(|name| {
+        let want = payload::mapped_family_json(name);
+        fs::read(dir.join(format!("{name}.json"))).map(|b| b == want.as_bytes()).unwrap_or(false)
+    })
+}
+
 /// (bytes, items) of font junk still inside `content/fonts`.
 fn font_junk_in(dir: &Path, rel: &str, bytes: &mut u64, items: &mut u64) {
     let Ok(entries) = fs::read_dir(dir) else { return };
@@ -314,7 +385,7 @@ fn font_junk_in(dir: &Path, rel: &str, bytes: &mut u64, items: &mut u64) {
             if fs::read_dir(&path).map(|mut r| r.next().is_none()).unwrap_or(false) {
                 *items += 1;
             }
-        } else if !payload::FONT_SLOTS.contains(&rel_path.as_str()) && rel_path != rules::FONT_FAMILY_KEEP {
+        } else if !payload::FONT_SLOTS.contains(&rel_path.as_str()) && rel_path != rules::FONT_FAMILY_KEEP && !is_mapped_family(&rel_path) {
             *bytes += path_size(&path);
             *items += 1;
         }
@@ -823,6 +894,7 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     clean_content(install, &mut report);
     let font_cache = opts.font_cache.map(Path::to_path_buf).unwrap_or_else(payload::roblox_fonts_dir);
     clean_content_fonts(install, &font_cache, &mut report);
+    ensure_font_families(install, &mut report);
     clean_root_junk(install, &mut report);
     clean_dead_files(install, &mut report);
     purge_old_versions(install, &mut report);
@@ -1000,6 +1072,9 @@ pub fn verify(install: &Install) -> Status {
             items += 1;
         }
     }
+    if !families_match(install) {
+        items += 1;
+    }
 
     let dirs = install.locked_dirs();
     let mut locked = 0u32;
@@ -1042,6 +1117,7 @@ pub fn apply_payload(install: &Install, backup_dir: Option<&Path>) -> Report {
     install_cursors(install, backup_dir, &mut report);
     install_face(install, backup_dir, &mut report);
     install_fonts_with(install, &active_font(), backup_dir, &payload::roblox_fonts_dir(), &mut report);
+    ensure_font_families(install, &mut report);
     install_logos(install, backup_dir, &mut report);
     #[cfg(windows)]
     if install.platform == Platform::Windows {
@@ -1248,6 +1324,7 @@ mod tests {
         fs::write(version.join("content/fonts/Montserrat-Regular.ttf"), b"mont").unwrap();
         fs::write(version.join("content/fonts/families/BuilderSans.json"), b"{\"name\":\"Builder Sans\"}").unwrap();
         fs::write(version.join("content/fonts/families/Roboto.json"), b"{\"name\":\"Roboto\"}").unwrap();
+        fs::write(version.join("content/fonts/families/Junk.json"), b"{}").unwrap();
         for slot in payload::FONT_SLOTS {
             fs::write(version.join("content/fonts").join(slot), b"orig-font").unwrap();
         }
@@ -1350,7 +1427,9 @@ mod tests {
             .collect();
         assert!(!font_files.iter().any(|n| n == "Roboto-Regular.ttf" || n == "Roboto-Bold.ttf" || n == "Montserrat-Regular.ttf"), "unused fonts are erased: {font_files:?}");
         assert_eq!(fs::read_to_string(install.content().join("fonts/families/BuilderSans.json")).unwrap(), "{\"name\":\"Builder Sans\"}");
-        assert!(!install.content().join("fonts/families/Roboto.json").exists());
+        assert_eq!(fs::read_to_string(install.content().join("fonts/families/Roboto.json")).unwrap(), payload::mapped_family_json("Roboto"));
+        assert!(!install.content().join("fonts/families/Junk.json").exists(), "unknown family files are erased");
+        assert!(families_match(&install), "every mapped family file is written");
         assert_eq!(fs::read(cache.join("Roboto-Regular.ttf")).unwrap(), b"font");
         assert_eq!(fs::read(cache.join("Montserrat-Regular.ttf")).unwrap(), b"mont");
         assert!(report.steps.iter().any(|s| s.contains("Erased unused Roblox fonts")), "{:?}", report.steps);
@@ -1448,6 +1527,41 @@ mod tests {
         assert_eq!(fs::read(install.settings.join("ClientAppSettings.json")).unwrap(), assets::CLIENT_APP_SETTINGS.as_bytes());
         assert_eq!(report.locked, 6);
         release_locks(&install);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn mapped_families_cover_in_game_text_families() {
+        // The families in-game text asks for through Enum.Font and the
+        // built-in Google fonts are all mapped to the Miden font slots.
+        for name in ["SourceSansPro", "GothamSSm", "Arimo", "Arial", "LegacyArial", "Roboto", "Montserrat", "BuilderExtended", "BuilderMono", "Ubuntu"] {
+            assert!(rules::FONT_FAMILIES.contains(&name), "{name} is mapped");
+        }
+        let json = payload::mapped_family_json("SourceSansPro");
+        assert!(json.contains("\"name\":\"Semi Bold\",\"weight\":600"));
+        assert!(json.contains("rbxasset://fonts/BuilderSans-Regular.otf"));
+        assert!(json.contains("rbxasset://fonts/BuilderSans-Bold.otf"));
+        assert!(json.contains("rbxasset://fonts/BuilderSans-ExtraBold.otf"));
+        assert!(json.contains("\"style\":\"italic\""));
+        let unique: std::collections::HashSet<&str> = rules::FONT_FAMILIES.iter().copied().collect();
+        assert_eq!(unique.len(), rules::FONT_FAMILIES.len(), "no duplicate family names");
+        assert!(!rules::FONT_FAMILIES.contains(&"BuilderSans"), "BuilderSans.json stays Roblox's own file");
+    }
+
+    #[test]
+    fn optimize_rebuilds_missing_builder_sans_family() {
+        let (base, install) = sandbox("familyfallback");
+        let backup = base.join("backup");
+        let cache = base.join("font-cache");
+        let fam = install.content().join("fonts/families/BuilderSans.json");
+        clear_readonly(&fam);
+        fs::remove_file(&fam).unwrap();
+        let mut opts = OptimizeOptions::new(Some(&backup)).with_font_cache(&cache);
+        opts.apply_tweaks = false;
+        opts.clean_logs = false;
+        optimize(&install, &opts);
+        assert_eq!(fs::read_to_string(&fam).unwrap(), payload::mapped_family_json("Builder Sans"));
+        assert!(families_match(&install), "a missing BuilderSans.json is rebuilt, so verify can pass");
         let _ = fs::remove_dir_all(&base);
     }
 

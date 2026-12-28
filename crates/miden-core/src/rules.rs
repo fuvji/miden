@@ -128,6 +128,7 @@ pub const POST_PLAY_PATHS: &[&str] = &[
     "rbx-storage-sc",
     "rbx-storage.id",
     "UniversalApp",
+    "ClientSettings/IxpSettings.json",
 ];
 
 /// ExtraContent folder scanned for test places. The real places here
@@ -154,10 +155,60 @@ pub const CONTENT_JUNK_DIRS: &[&str] = &[
 
 /// `content/fonts` files that stay: the four Builder Sans UI slots (written
 /// by the font logic) and the Builder Sans family map the engine reads them
-/// through. Every other shipped font is erased; Miden's Fonts menu keeps the
-/// built-in faces it offers in its own `roblox-fonts` folder.
+/// through. Every other shipped font file is erased; Miden's Fonts menu keeps
+/// the built-in faces it offers in its own `roblox-fonts` folder.
 pub const FONT_SLOTS: [&str; 4] = ["BuilderSans-Regular.otf", "BuilderSans-Medium.otf", "BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf"];
 pub const FONT_FAMILY_KEEP: &str = "families/BuilderSans.json";
+
+/// Every other built-in Roblox font family the engine can ask for: the
+/// families behind Enum.Font and the built-in Google fonts. Games use these
+/// for in-game text. Each one gets a tiny family map that points at the four
+/// Builder Sans slots, so in-game text draws the active Miden font instead of
+/// turning invisible once Roblox's own font files are erased.
+pub const FONT_FAMILIES: &[&str] = &[
+    "AccanthisADFStd",
+    "AmaticSC",
+    "Arimo",
+    "Arial",
+    "Balthazar",
+    "Bangers",
+    "BuilderExtended",
+    "BuilderMono",
+    "ComicNeueAngular",
+    "Creepster",
+    "DenkOne",
+    "Fondamento",
+    "FredokaOne",
+    "GothamSSm",
+    "GrenzeGotisch",
+    "Guru",
+    "HighwayGothic",
+    "Inconsolata",
+    "IndieFlower",
+    "JosefinSans",
+    "Jura",
+    "Kalam",
+    "LegacyArial",
+    "LuckiestGuy",
+    "Merriweather",
+    "Michroma",
+    "Montserrat",
+    "Nunito",
+    "Oswald",
+    "PatrickHand",
+    "PermanentMarker",
+    "PressStart2P",
+    "Roboto",
+    "RobotoCondensed",
+    "RobotoMono",
+    "RomanAntique",
+    "Sarpanch",
+    "SourceSansPro",
+    "SpecialElite",
+    "TitilliumWeb",
+    "Ubuntu",
+    "Zekton",
+];
 
 /// Every Roblox logo, Robux and Tix icon texture in `content/textures`
 /// (menus, loading screens, top bar, currency icons) replaced with the

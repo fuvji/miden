@@ -90,7 +90,9 @@ impl Info {
 
     pub fn title(&self) -> &'static str {
         if !self.found {
-            "Roblox not installed"
+            // Missing Roblox is downloaded and installed at once, so the
+            // window says so instead of showing an empty state.
+            "Roblox installing"
         } else if self.optimized {
             "Roblox ready"
         } else {
@@ -100,7 +102,7 @@ impl Info {
 
     pub fn badge(&self) -> &'static str {
         if !self.found {
-            "NO ROBLOX"
+            "INSTALLING"
         } else if self.optimized {
             "OPTIMIZED"
         } else {
@@ -704,6 +706,24 @@ fn cmd_cli(args: &[String]) {
             }
             Err(error) => console::line(&format!("miden: {error}")),
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::Info;
+
+    #[test]
+    fn state_text_for_missing_roblox_is_installing() {
+        let mut info = Info::missing();
+        assert_eq!(info.title(), "Roblox installing");
+        assert_eq!(info.badge(), "INSTALLING");
+        info.found = true;
+        info.optimized = false;
+        assert_eq!(info.title(), "Roblox needs optimize");
+        info.optimized = true;
+        assert_eq!(info.title(), "Roblox ready");
+        assert_eq!(info.badge(), "OPTIMIZED");
     }
 }
 

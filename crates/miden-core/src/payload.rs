@@ -796,6 +796,41 @@ pub const FONT_ORIGINAL: &str = "Builder Sans";
 /// Font files in Roblox's `content/fonts` that carry the UI text.
 pub const FONT_SLOTS: [&str; 4] = ["BuilderSans-Regular.otf", "BuilderSans-Medium.otf", "BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf"];
 
+/// Compact family map for a non-BuilderSans Roblox font family. Every face
+/// name and style the engine can ask for points at one of the four Builder
+/// Sans slots, so in-game text that uses any font family (SourceSansPro,
+/// GothamSSm, Arimo, ...) draws the active Miden font instead of turning
+/// invisible when Roblox's own font files are erased.
+pub fn mapped_family_json(name: &str) -> String {
+    // (face name, weight, style, Builder Sans slot)
+    const FACES: &[(&str, u16, &str, usize)] = &[
+        ("Thin", 100, "normal", 0),
+        ("Light", 300, "normal", 0),
+        ("Light", 300, "italic", 0),
+        ("Regular", 400, "normal", 0),
+        ("Regular", 400, "italic", 0),
+        ("Medium", 500, "normal", 1),
+        ("Medium", 500, "italic", 1),
+        ("Semi Bold", 600, "normal", 2),
+        ("Bold", 700, "normal", 2),
+        ("Bold", 700, "italic", 2),
+        ("Extra Bold", 800, "normal", 3),
+        ("Heavy", 900, "normal", 3),
+    ];
+    let mut out = format!("{{\"name\":\"{name}\",\"faces\":[");
+    for (i, (face, weight, style, slot)) in FACES.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!(
+            "{{\"name\":\"{face}\",\"weight\":{weight},\"style\":\"{style}\",\"assetId\":\"rbxasset://fonts/{}\"}}",
+            FONT_SLOTS[*slot]
+        ));
+    }
+    out.push_str("]}");
+    out
+}
+
 /// Font menu. Minimal is the default; Builder Sans restores Roblox's own
 /// files; the rest are families that Roblox already ships in content/fonts.
 pub const FONTS: &[FontChoice] = &[
