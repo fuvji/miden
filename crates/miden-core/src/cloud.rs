@@ -1,8 +1,10 @@
-//! Cloud catalog: cursors from osuskinner and fonts from the Google Fonts
-//! repository. Nothing is stored in Miden.exe; the lists and files live in the
-//! repository's `docs/catalog` folder and are fetched only when the user opens
-//! Cursors or Fonts and scrolls down, or picks an item. Every download is checked by the same
-//! validators as local imports, so a fake or broken file is never saved.
+//! Cloud catalog: cursors from osuskinner and every open-license Google Fonts
+//! family. Nothing is stored in Miden.exe; the lists live in the repository's
+//! `docs/catalog` folder and are fetched only when the user opens Cursors or
+//! Fonts and scrolls down, or picks an item. Font files come straight from
+//! the Google Fonts repository (or a local catalog path), and every download
+//! is checked by the same validators as local imports, so a fake or broken
+//! file is never saved.
 
 use crate::payload::{self, Json};
 
@@ -12,14 +14,15 @@ use crate::payload::{self, Json};
 const DEFAULT_BASE: &str = "https://raw.githubusercontent.com/fuvji/Miden/main/docs/catalog";
 
 /// Largest catalog, cursor preview and font Miden accepts from the cloud.
-const MAX_CATALOG: usize = 512 * 1024;
+const MAX_CATALOG: usize = 1024 * 1024;
 const MAX_CURSOR: usize = 512 * 1024;
-const MAX_FONT: usize = 2 * 1024 * 1024;
-/// Most entries one catalog may list.
-const MAX_ITEMS: usize = 2000;
+/// Same 8 MB limit as a local font import (`payload::MAX_FONT_BYTES`).
+const MAX_FONT: usize = 8 * 1024 * 1024;
+/// Most entries one catalog may list: room for every Google Fonts family.
+const MAX_ITEMS: usize = 5000;
 
-/// One pickable cloud item: `name` for the list, `url` (cursors, absolute
-/// https) or `rel` (fonts, relative to the catalog folder).
+/// One pickable cloud item: `name` for the list and `url` (an absolute https
+/// link, or for fonts a relative path under the catalog folder).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CloudItem {
     pub name: String,
@@ -79,6 +82,15 @@ fn is_https(url: &str) -> bool {
     url.starts_with("https://") && url.len() <= 300 && url.bytes().all(|b| b.is_ascii_graphic())
 }
 
+/// An absolute font link: only a `.ttf`/`.otf` file in the open-license
+/// Google Fonts repository is accepted.
+fn is_google_font_url(url: &str) -> bool {
+    const PREFIX: &str = "https://raw.githubusercontent.com/google/fonts/main/";
+    let Some(rest) = url.strip_prefix(PREFIX) else { return false };
+    let lower = rest.to_ascii_lowercase();
+    is_https(url) && !rest.is_empty() && !rest.contains("..") && !rest.contains("//") && (lower.ends_with(".ttf") || lower.ends_with(".otf"))
+}
+
 /// A relative catalog path: plain characters, no `..`, no scheme.
 fn is_rel_path(path: &str) -> bool {
     !path.is_empty()
@@ -134,8 +146,9 @@ pub fn parse_cursor_catalog(text: &str) -> Result<Vec<CloudItem>, String> {
     Ok(out)
 }
 
-/// Parse `fonts.json`: `{"fonts": [{"name": "...", "file": "fonts/<slug>/<file>.ttf"}]}`.
-/// The returned `url` is the relative file path; `font_url` turns it absolute.
+/// Parse `fonts.json`: `{"fonts": [{"name": "...", "file": "..."}]}`.
+/// `file` is either an absolute HTTPS font file (the Google Fonts repository)
+/// or a relative path under the catalog folder (a local mirror).
 pub fn parse_font_catalog(text: &str) -> Result<Vec<CloudItem>, String> {
     let json = payload::parse_json(text).map_err(|_| "the cloud catalog is broken".to_string())?;
     let Json::Obj(pairs) = json else { return Err("the cloud catalog is broken".to_string()) };
@@ -148,7 +161,7 @@ pub fn parse_font_catalog(text: &str) -> Result<Vec<CloudItem>, String> {
         let file = field(fields.clone(), "file");
         let name = field(fields, "name");
         let (Some(file), Some(name)) = (file, name.and_then(|n| clean_name(&n))) else { continue };
-        if !is_rel_path(&file) {
+        if !is_rel_path(&file) && !is_google_font_url(&file) {
             continue;
         }
         out.push(CloudItem { name, url: file });
@@ -219,10 +232,14 @@ pub fn download_font(item: &CloudItem) -> Result<Vec<u8>, String> {
 
 /// Like `download_font`, but tells invalid files from network errors.
 pub fn download_font_checked(item: &CloudItem) -> Downloaded {
-    if !is_rel_path(&item.url) {
+    let url = if is_google_font_url(&item.url) {
+        item.url.clone()
+    } else if is_rel_path(&item.url) {
+        catalog_url(&item.url)
+    } else {
         return Downloaded::Unavailable;
-    }
-    let bytes = match fetch(&catalog_url(&item.url), MAX_FONT) {
+    };
+    let bytes = match fetch(&url, MAX_FONT) {
         Ok(bytes) => bytes,
         Err(_) => return Downloaded::Unavailable,
     };
@@ -279,13 +296,30 @@ mod tests {
             {"name": "Sneaky", "file": "../secrets.txt"},
             {"name": "Absolute", "file": "/etc/passwd"},
             {"name": "Scheme", "file": "https://evil.example/a.ttf"},
+            {"name": "Evil Google", "file": "https://raw.githubusercontent.com/google/fonts/main/../evil.ttf"},
+            {"name": "Zip", "file": "https://raw.githubusercontent.com/google/fonts/main/ofl/x/a.zip"},
+            {"name": "ABeeZee", "file": "https://raw.githubusercontent.com/google/fonts/main/ofl/abeezee/ABeeZee-Regular.ttf"},
             {"name": "Spaces", "file": "fonts/a b.ttf"},
             {"name": "Backslash", "file": "fonts\\a.ttf"},
             {"file": "fonts/noname/A.ttf"}
         ]}"#;
         let list = parse_font_catalog(text).unwrap();
-        assert_eq!(list, vec![CloudItem { name: "Bebas Neue".to_string(), url: "fonts/bebas-neue/BebasNeue-Regular.ttf".to_string() }]);
+        assert_eq!(
+            list,
+            vec![
+                CloudItem { name: "Bebas Neue".to_string(), url: "fonts/bebas-neue/BebasNeue-Regular.ttf".to_string() },
+                CloudItem { name: "ABeeZee".to_string(), url: "https://raw.githubusercontent.com/google/fonts/main/ofl/abeezee/ABeeZee-Regular.ttf".to_string() },
+            ]
+        );
+        let absolute = r#"{"fonts": [{"name": "ABeeZee", "file": "https://raw.githubusercontent.com/google/fonts/main/ofl/abeezee/ABeeZee-Regular.ttf"}, {"name": "Plain", "file": "http://raw.githubusercontent.com/google/fonts/main/ofl/plain/Plain.ttf"}]}"#;
+        let list = parse_font_catalog(absolute).unwrap();
+        assert_eq!(list.len(), 1, "plain http font links are rejected");
+        assert_eq!(list[0].name, "ABeeZee");
         assert!(is_rel_path("fonts/x/y.otf"));
+        assert!(is_https("https://raw.githubusercontent.com/google/fonts/main/ofl/abeezee/ABeeZee-Regular.ttf"));
+        assert!(is_google_font_url("https://raw.githubusercontent.com/google/fonts/main/ofl/abeezee/ABeeZee-Regular.ttf"));
+        assert!(!is_google_font_url("https://evil.example/a.ttf"), "only the Google Fonts repository is accepted");
+        assert!(!is_google_font_url("http://raw.githubusercontent.com/google/fonts/main/ofl/abeezee/ABeeZee-Regular.ttf"));
         assert!(!is_rel_path("fonts/../x.otf"));
         assert!(!is_rel_path(""));
         assert_eq!(split_url("https://raw.githubusercontent.com/fuvji/Miden/main/docs/catalog/cursors.json").unwrap(), ("raw.githubusercontent.com", "/fuvji/Miden/main/docs/catalog/cursors.json", true));
@@ -315,8 +349,8 @@ mod tests {
         println!("cloud cursor {}: {} bytes PNG, fitted to {:?} px", cursor.name, png.len(), normalized.as_deref().and_then(crate::png::visible_px));
 
         let fonts = fetch_fonts().unwrap();
-        assert!(fonts.len() >= 24, "only {} cloud fonts", fonts.len());
-        let font = &fonts[fonts.len() / 2];
+        assert!(fonts.len() >= 1500, "only {} cloud fonts", fonts.len());
+        let font = &fonts[0];
         let bytes = download_font(font).unwrap();
         assert!(payload::is_font(&bytes));
         let name = payload::add_custom_font_in(&out, &bytes, &font.name).unwrap();
@@ -328,7 +362,7 @@ mod tests {
             assert!(is_https(&item.url));
         }
         for item in &fonts {
-            assert!(is_rel_path(&item.url));
+            assert!(is_rel_path(&item.url) || is_https(&item.url), "{}", item.url);
         }
         let _ = std::fs::remove_dir_all(&out);
     }
@@ -383,8 +417,9 @@ mod tests {
     }
 
     /// The files shipped in `docs/catalog` must match the parsers and checks:
-    /// every listed font is a real font file in the repo, every cursor entry
-    /// is a plain osuskinner preview link, and nothing is duplicated.
+    /// every cursor entry is a plain osuskinner preview link, every font is a
+    /// real open-license file in the Google Fonts repository (or a local file
+    /// for a mirror), and nothing is duplicated.
     #[test]
     fn shipped_catalog_is_consistent() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/catalog");
@@ -396,30 +431,37 @@ mod tests {
             assert!(!c.name.to_ascii_lowercase().starts_with("cursor by "), "cursor name still carries the old prefix: {}", c.name);
             assert!(seen.insert(c.url.clone()), "duplicate cursor {}", c.url);
         }
-        let fonts = parse_font_catalog(&std::fs::read_to_string(dir.join("fonts.json")).unwrap()).unwrap();
-        assert!(fonts.len() >= 24, "only {} cloud fonts", fonts.len());
+        let fonts_text = std::fs::read_to_string(dir.join("fonts.json")).unwrap();
+        assert!(fonts_text.len() <= MAX_CATALOG, "fonts.json is {} bytes", fonts_text.len());
+        let fonts = parse_font_catalog(&fonts_text).unwrap();
+        assert!(fonts.len() >= 1500, "only {} cloud fonts", fonts.len());
         let mut names = std::collections::BTreeSet::new();
-        let mut total = 0u64;
+        let mut seen_urls = std::collections::BTreeSet::new();
         for f in &fonts {
             assert!(names.insert(f.name.to_ascii_lowercase()), "duplicate font {}", f.name);
-            let path = dir.join(&f.url);
-            let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("missing font file {}", f.url));
-            assert!(payload::is_font(&bytes), "{} is not a real font", f.url);
-            assert!((bytes.len() as u64) <= MAX_FONT as u64);
-            let folder = path.parent().unwrap();
-            let license = ["OFL.txt", "LICENSE.txt"].iter().any(|l| folder.join(l).is_file());
-            assert!(license, "{} has no license file", f.url);
-            total += bytes.len() as u64;
+            assert!(seen_urls.insert(f.url.clone()), "duplicate font URL {}", f.url);
+            // Built-in Roblox fonts already show in the Fonts panel; a cloud
+            // row with the same name would show twice.
+            assert!(!payload::FONTS.iter().any(|b| b.name.eq_ignore_ascii_case(&f.name)), "cloud font duplicates a built-in: {}", f.name);
+            let slug = payload::slugify(&f.name);
+            assert!(payload::is_slug(&slug), "{}", f.name);
+            if f.url.starts_with("https://") {
+                // Direct Google Fonts link: open license, no copy in this repo.
+                assert!(f.url.starts_with("https://raw.githubusercontent.com/google/fonts/main/"), "{}", f.url);
+                let lower = f.url.to_ascii_lowercase();
+                assert!(lower.ends_with(".ttf") || lower.ends_with(".otf"), "{}", f.url);
+            } else {
+                // Local mirror entry: a real, licensed font file in docs/catalog.
+                let path = dir.join(&f.url);
+                let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("missing font file {}", f.url));
+                assert!(payload::is_font(&bytes), "{} is not a real font", f.url);
+                assert!((bytes.len() as u64) <= MAX_FONT as u64);
+                let folder = path.parent().unwrap();
+                let license = ["OFL.txt", "LICENSE.txt"].iter().any(|l| folder.join(l).is_file());
+                assert!(license, "{} has no license file", f.url);
+            }
         }
         // The catalog is served from the site, never embedded in Miden.exe.
         assert!(cursors.len() < MAX_ITEMS && fonts.len() < MAX_ITEMS);
-        assert!(total < 8 * 1024 * 1024, "catalog fonts total {total} bytes");
-        // A cloud font is saved under its catalog name.
-        for f in &fonts {
-            let slug = payload::slugify(&f.name);
-            let stem = f.url.rsplit('/').next().unwrap();
-            assert!(stem.to_ascii_lowercase().ends_with(".ttf") || stem.to_ascii_lowercase().ends_with(".otf"));
-            assert!(payload::is_slug(&slug), "{}", f.name);
-        }
     }
 }

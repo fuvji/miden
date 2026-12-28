@@ -978,9 +978,10 @@ impl FontSource {
     }
 }
 
-/// Largest accepted custom font file, and how many Miden keeps.
+/// Largest accepted custom font file, and how many Miden keeps. The limit is
+/// high enough for a large cloud library; files only take space when saved.
 pub const MAX_FONT_BYTES: u64 = 8 * 1024 * 1024;
-pub const CUSTOM_FONT_MAX: usize = 128;
+pub const CUSTOM_FONT_MAX: usize = 4096;
 
 /// Folder that holds imported and cloud fonts, next to Miden.exe.
 pub fn fonts_dir() -> PathBuf {
@@ -1165,6 +1166,30 @@ pub fn slugify(name: &str) -> String {
     out
 }
 
+/// Sidecar file beside a cloud-saved font: `<slug>.name` holds the exact
+/// catalog name (for example "ABeeZee"), so mixed case and spacing survive.
+fn font_name_marker_in(dir: &Path, slug: &str) -> PathBuf {
+    fonts_dir_in(dir).join(format!("{slug}.name"))
+}
+
+/// A clean font display name: 1 to 96 printable ASCII characters.
+fn clean_font_name(name: &str) -> Option<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.len() > 96 || !trimmed.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+/// Saved custom font display name: the exact catalog name from the sidecar
+/// when present, else the tidy file stem.
+fn custom_font_name_in(dir: &Path, slug: &str) -> String {
+    fs::read_to_string(font_name_marker_in(dir, slug))
+        .ok()
+        .and_then(|text| clean_font_name(&text))
+        .unwrap_or_else(|| pretty_name(slug))
+}
+
 /// All custom fonts saved in Miden's fonts folder, sorted by name.
 fn custom_fonts_all_in(dir: &Path) -> Vec<CustomFont> {
     let mut out = Vec::new();
@@ -1180,7 +1205,7 @@ fn custom_fonts_all_in(dir: &Path) -> Vec<CustomFont> {
             if !meta.is_file() || meta.len() > MAX_FONT_BYTES || meta.len() < 64 {
                 continue;
             }
-            out.push(CustomFont { name: pretty_name(stem), slug: stem.to_string(), path });
+            out.push(CustomFont { name: custom_font_name_in(dir, stem), slug: stem.to_string(), path });
         }
     }
     out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.slug.cmp(&b.slug)));
@@ -1341,15 +1366,38 @@ pub fn add_custom_font(bytes: &[u8], hint: &str) -> Result<String, &'static str>
 }
 
 /// Save a cloud font and mark it as cloud origin, so removing it only hides
-/// it until the next Miden start. A font the user already added by hand keeps
-/// its custom origin.
+/// it until the next Miden start. The exact catalog name is kept in a
+/// `<slug>.name` sidecar, so names like "ABeeZee" stay intact. A font the
+/// user already added by hand keeps its custom origin and name.
 pub fn add_cloud_custom_font_in(dir: &Path, bytes: &[u8], hint: &str) -> Result<String, &'static str> {
+    if bytes.len() as u64 > MAX_FONT_BYTES {
+        return Err("Font file is larger than 8 MB.");
+    }
+    if !is_font(bytes) {
+        return Err("not a valid TTF or OTF font file.");
+    }
+    let wanted = clean_font_name(hint);
     let before = custom_fonts_all_in(dir);
-    let name = add_custom_font_in(dir, bytes, hint)?;
-    if let Some(entry) = custom_fonts_all_in(dir).into_iter().find(|f| f.name.eq_ignore_ascii_case(&name)) {
-        if !before.iter().any(|b| b.slug == entry.slug) {
-            let _ = fs::write(font_cloud_marker_in(dir, &entry.slug), b"cloud");
+    // The same cloud font is already saved under this exact name: reuse it.
+    if let Some(name) = &wanted {
+        if let Some(entry) = before.iter().find(|f| f.name.eq_ignore_ascii_case(name)) {
+            if fs::read(&entry.path).ok().as_deref() == Some(bytes) {
+                unhide_font_slug(&entry.slug);
+                return Ok(entry.name.clone());
+            }
         }
+    }
+    let saved = add_custom_font_in(dir, bytes, &wanted.clone().unwrap_or_else(|| hint.to_string()))?;
+    let after = custom_fonts_all_in(dir);
+    // Identical bytes already saved under another name: keep that entry.
+    let Some(entry) = after.iter().find(|f| !before.iter().any(|b| b.slug == f.slug)) else {
+        return Ok(saved);
+    };
+    let slug = entry.slug.clone();
+    let _ = fs::write(font_cloud_marker_in(dir, &slug), b"cloud");
+    let Some(name) = wanted else { return Ok(entry.name.clone()) };
+    if name != entry.name && fs::write(font_name_marker_in(dir, &slug), name.as_bytes()).is_err() {
+        return Ok(entry.name.clone());
     }
     Ok(name)
 }
@@ -1374,6 +1422,7 @@ pub fn remove_custom_font_in(dir: &Path, name: &str) -> Result<bool, &'static st
     let active = s.font == entry_name;
     fs::remove_file(&path).map_err(|_| "could not remove the file.")?;
     let _ = fs::remove_file(font_cloud_marker_in(dir, &entry.slug));
+    let _ = fs::remove_file(font_name_marker_in(dir, &entry.slug));
     if active {
         s.font = FONT_DEFAULT.to_string();
         write_app_settings_in(dir, &s)?;
@@ -3046,6 +3095,37 @@ mod tests {
     }
 
     #[test]
+    fn cloud_fonts_keep_exact_catalog_names() {
+        let dir = temp_dir("cloudnames");
+        fs::create_dir_all(&dir).unwrap();
+        let mut cloud = assets::FONT_MINIMAL.to_vec();
+        cloud.extend_from_slice(b"cloud-tail");
+        let name = add_cloud_custom_font_in(&dir, &cloud, "ABeeZee").unwrap();
+        assert_eq!(name, "ABeeZee");
+        let list = custom_fonts_in(&dir);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "ABeeZee");
+        assert_eq!(list[0].slug, "abeezee");
+        assert!(custom_font_is_cloud_in(&dir, "abeezee"), "cloud origin is marked");
+        assert_eq!(font_source_in(&dir, "abeezee"), Some(FontSource::Custom("ABeeZee".to_string())));
+        // Saving the same cloud font again reuses the exact name.
+        assert_eq!(add_cloud_custom_font_in(&dir, &cloud, "ABeeZee").unwrap(), "ABeeZee");
+        assert_eq!(custom_fonts_in(&dir).len(), 1);
+        // Removing the font also removes its cloud and name sidecars.
+        assert_eq!(remove_custom_font_in(&dir, "ABeeZee"), Ok(false));
+        assert_eq!(custom_fonts_in(&dir).len(), 0);
+        let leftovers: Vec<String> = fs::read_dir(fonts_dir_in(&dir)).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert!(leftovers.is_empty(), "sidecars are removed too: {leftovers:?}");
+        // A hand-added font keeps its custom origin and name even when the
+        // cloud list offers the same bytes.
+        let manual = add_custom_font_in(&dir, assets::FONT_MINIMAL, "My Display").unwrap();
+        assert_eq!(manual, "My Display");
+        assert_eq!(add_cloud_custom_font_in(&dir, assets::FONT_MINIMAL, "ABeeZee").unwrap(), "My Display");
+        assert!(!custom_font_is_cloud_in(&dir, "My Display"), "hand-added fonts stay custom");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn numbers_must_follow_json_syntax() {
         assert!(parse_json("{\"a\": -12.5e+3}").is_ok());
         assert!(parse_json("{\"a\": 0.25}").is_ok());
@@ -3233,7 +3313,10 @@ mod tests {
         let _hidden = hidden_guard();
         let dir = temp_dir("collide");
         fs::create_dir_all(&dir).unwrap();
-        let other_font: &[u8] = include_bytes!("../../../docs/catalog/fonts/bebas-neue/BebasNeue-Regular.ttf");
+        // A second valid font: Minimal plus trailing padding, so the bytes differ.
+        let mut other_storage = assets::FONT_MINIMAL.to_vec();
+        other_storage.extend_from_slice(b"another font");
+        let other_font: &[u8] = &other_storage;
         // Local state: a "Bebas Neue" that is really Minimal, and a saved
         // "prism-hex" cursor that is gallery image 3.
         assert_eq!(add_custom_font_in(&dir, assets::FONT_MINIMAL, "Bebas Neue").unwrap(), "Bebas Neue");

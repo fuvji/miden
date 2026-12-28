@@ -217,7 +217,7 @@ const SLIDER_X1: f32 = 384.0;
 
 /// How many cloud items one page adds (the next page loads at the bottom).
 const CURSOR_CLOUD_PAGE: usize = 18;
-const FONT_CLOUD_PAGE: usize = 8;
+const FONT_CLOUD_PAGE: usize = 12;
 
 #[repr(C)]
 struct WndClassExW {
@@ -2469,11 +2469,13 @@ fn cache_font_state(panel: &mut Panel) {
 fn font_apply(panel: &mut Panel, name: &str) {
     let previous = payload::app_font();
     if previous == name {
+        cache_font_state(panel);
         panel.last_toast = None;
         invalidate(panel.hwnd);
         return;
     }
     if let Err(e) = payload::set_app_font(name) {
+        cache_font_state(panel);
         panel.last_toast = None;
         say_parts(panel, &["Not saved: ", e], Tone::Bad);
         return;
@@ -2491,6 +2493,9 @@ fn font_apply(panel: &mut Panel, name: &str) {
             say_parts(panel, &["Not applied: ", &e], Tone::Bad);
         }
     }
+    // Refresh the paint-only highlight at once, so the marked row moves to
+    // the font that was just picked without closing and reopening the panel.
+    cache_font_state(panel);
     invalidate(panel.hwnd);
 }
 

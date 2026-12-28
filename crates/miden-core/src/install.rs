@@ -757,9 +757,17 @@ unsafe fn write_shortcut_inner(path: &Path, target: &Path, workdir: &Path, argum
 /// Latest GitHub release API path. The reply carries the tag name and the
 /// Windows zip asset URL for the newest shipped release.
 const RELEASE_API_PATH: &str = "/repos/fuvji/Miden/releases/latest";
-/// How often the background updater asks GitHub (six hours).
+/// How often the background updater asks GitHub when the last check worked
+/// (six hours). A failed check never sets this stamp, so launch retries it.
 const UPDATE_CHECK_SECS: u64 = 6 * 60 * 60;
+/// How long the Keep task waits after a failed check before trying again.
+const UPDATE_FAIL_RETRY_SECS: u64 = 15 * 60;
+/// Time of the last up-to-date check or successful install.
 const UPDATE_CHECK_VALUE: &str = "update_check";
+/// Time of the last network attempt (works for failed checks too).
+const UPDATE_ATTEMPT_VALUE: &str = "update_attempt";
+/// Version of a newer release that was found but not installed yet.
+const UPDATE_PENDING_VALUE: &str = "update_pending";
 
 /// A newer release found on GitHub: version text (no leading `v`) and the
 /// HTTPS link to its Windows zip.
@@ -828,12 +836,55 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+fn state_secs(value: &str) -> Option<u64> {
+    win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, value).and_then(|s| s.parse::<u64>().ok())
+}
+
+fn state_clear(value: &str) {
+    win::reg_delete_value(RegRoot::CurrentUser, STATE_KEY, value);
+}
+
+/// True when the updater should contact GitHub now. A fresh successful check
+/// waits six hours. A pending update is retried every run, so a failed
+/// download finishes when the user next launches the app. After a failed
+/// check the GUI launch retries at once, while the Keep task waits 15 minutes
+/// so an offline PC does not run a failing check every five minutes.
+fn update_due(now: u64, last_ok: Option<u64>, last_attempt: Option<u64>, pending: bool, launch: bool) -> bool {
+    if pending {
+        return true;
+    }
+    if let Some(last) = last_ok {
+        if now.saturating_sub(last) < UPDATE_CHECK_SECS {
+            return false;
+        }
+    }
+    if !launch {
+        if let Some(last) = last_attempt {
+            if now.saturating_sub(last) < UPDATE_FAIL_RETRY_SECS {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Update the installed Miden silently to the newest GitHub release. Returns
 /// the version installed, or None when already current or not applicable.
 /// Normally runs from the Miden Keep task and the GUI start; checks GitHub at
-/// most every six hours (forced with `force`). Only the installed copy updates
-/// unless forced, so development builds never overwrite a user install.
+/// most every six hours after a successful check (forced with `force`). Only
+/// the installed copy updates unless forced, so development builds never
+/// overwrite a user install.
 pub fn auto_update_once(force: bool) -> Result<Option<String>, String> {
+    auto_update(force, false)
+}
+
+/// GUI launch path: same as `auto_update_once(false)`, but a failed check or
+/// a pending update is retried on every launch instead of waiting.
+pub fn auto_update_on_launch() -> Result<Option<String>, String> {
+    auto_update(false, true)
+}
+
+fn auto_update(force: bool, launch: bool) -> Result<Option<String>, String> {
     let current = std::env::current_exe().map_err(|e| format!("cannot find Miden.exe: {e}"))?;
     let installed = install_dir().join("Miden.exe");
     let is_installed = same_file(&current, &installed) || current.to_string_lossy().eq_ignore_ascii_case(&installed.to_string_lossy());
@@ -846,24 +897,40 @@ pub fn auto_update_once(force: bool) -> Result<Option<String>, String> {
         }
         return Ok(None);
     }
+    let current_version = std::env::var("MIDEN_UPDATE_CURRENT").unwrap_or_else(|_| VERSION.to_string());
     if !force {
-        if let Some(last) = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_CHECK_VALUE).and_then(|s| s.parse::<u64>().ok()) {
-            if now_secs().saturating_sub(last) < UPDATE_CHECK_SECS {
-                return Ok(None);
+        let now = now_secs();
+        // A pending flag for a release we already run is stale: clear it.
+        let pending = match win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_PENDING_VALUE) {
+            Some(seen) if !seen.trim().is_empty() => {
+                if is_newer_version(seen.trim(), &current_version) {
+                    true
+                } else {
+                    state_clear(UPDATE_PENDING_VALUE);
+                    false
+                }
             }
+            _ => false,
+        };
+        if !update_due(now, state_secs(UPDATE_CHECK_VALUE), state_secs(UPDATE_ATTEMPT_VALUE), pending, launch) {
+            return Ok(None);
         }
+        // Only the attempt stamp moves now. The check stamp moves after a
+        // successful check or install, so a failure is retried next launch.
+        win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_ATTEMPT_VALUE, &now.to_string());
     }
-    // Record the attempt before the network call so an offline PC does not
-    // run a failing check every five minutes.
-    win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_CHECK_VALUE, &now_secs().to_string());
     let body = win::http_get("api.github.com", RELEASE_API_PATH, true, 256 * 1024)
         .map_err(|e| format!("update check failed: {e}"))?;
     let text = String::from_utf8_lossy(&body);
     let release = parse_latest_release(&text).ok_or_else(|| "the update server sent an unexpected reply".to_string())?;
-    let current_version = std::env::var("MIDEN_UPDATE_CURRENT").unwrap_or_else(|_| VERSION.to_string());
     if !is_newer_version(&release.version, &current_version) {
+        state_clear(UPDATE_PENDING_VALUE);
+        win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_CHECK_VALUE, &now_secs().to_string());
         return Ok(None);
     }
+    // Remember that a newer release exists but is not installed yet. Every
+    // run (Keep and each launch) retries until the install succeeds.
+    win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_PENDING_VALUE, &release.version);
     let path = release.url.strip_prefix("https://github.com/").ok_or_else(|| "bad update link".to_string())?;
     let work = std::env::temp_dir().join("Miden").join(format!("update-{}", std::process::id()));
     let _ = fs::remove_dir_all(&work);
@@ -883,6 +950,16 @@ pub fn auto_update_once(force: bool) -> Result<Option<String>, String> {
         Ok(release.version.clone())
     })();
     let _ = fs::remove_dir_all(&work);
+    match &result {
+        Ok(_) => {
+            state_clear(UPDATE_PENDING_VALUE);
+            win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_CHECK_VALUE, &now_secs().to_string());
+        }
+        Err(_) => {
+            // Keep the pending version and the old check stamp: the next
+            // launch or Keep pass tries the install again.
+        }
+    }
     result.map(Some)
 }
 
@@ -939,6 +1016,29 @@ mod tests {
         assert!(parse_latest_release("{\"tag_name\":\"v1.9.0\",\"assets\":[]}").is_none());
         let evil = r#"{"tag_name":"v9.0.0","assets":[{"name":"miden-windows-x64.zip","browser_download_url":"https://evil.example/miden-windows-x64.zip"}]}"#;
         assert!(parse_latest_release(evil).is_none(), "only GitHub release links are accepted");
+    }
+
+    #[test]
+    fn update_gate_retries_failed_checks_and_pending_installs() {
+        let now = 1_000_000u64;
+        // Fresh successful check: nothing to do for six hours.
+        assert!(!update_due(now, Some(now - 60), Some(now - 60), false, true));
+        assert!(!update_due(now, Some(now - 60), Some(now - 60), false, false));
+        assert!(update_due(now + UPDATE_CHECK_SECS, Some(now), Some(now), false, false));
+        // Failed check (no check stamp): Keep waits 15 minutes, launch retries at once.
+        assert!(update_due(now, None, None, false, true));
+        assert!(!update_due(now, None, Some(now - 30), false, false));
+        assert!(!update_due(now, None, Some(now - UPDATE_FAIL_RETRY_SECS + 1), false, false));
+        assert!(update_due(now, None, Some(now - UPDATE_FAIL_RETRY_SECS), false, false));
+        assert!(update_due(now, None, Some(now - 30), false, true), "launch retries a failed check");
+        // Expired success stamp with a newer failed attempt follows the same rules.
+        assert!(!update_due(now, Some(now - UPDATE_CHECK_SECS - 5), Some(now - 30), false, false));
+        assert!(update_due(now, Some(now - UPDATE_CHECK_SECS - 5), Some(now - 30), false, true));
+        // A pending update is retried on every run, even inside the 6 hour window.
+        assert!(update_due(now, Some(now - 60), Some(now - 60), true, true));
+        assert!(update_due(now, Some(now - 60), Some(now - 60), true, false));
+        assert!(is_newer_version("1.9.2", "1.9.1"));
+        assert!(!is_newer_version("1.9.2", "1.9.2"));
     }
 
     #[test]

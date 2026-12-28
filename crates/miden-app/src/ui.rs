@@ -1700,8 +1700,9 @@ pub fn run(info: Info) {
     }
     // Silent self-update: check GitHub in the background so it never delays
     // the window. Only the installed copy updates; the next start uses it.
+    // A failed check or a pending update is retried on every launch.
     std::thread::spawn(|| {
-        let _ = miden_core::install::auto_update_once(false);
+        let _ = miden_core::install::auto_update_on_launch();
     });
     if !init_gdiplus() {
         eprintln!("miden: could not start GDI+");

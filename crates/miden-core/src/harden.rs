@@ -281,15 +281,6 @@ fn clean_content(install: &Install, report: &mut Report) {
     batch.report(report, "Removed Studio and unused player textures");
 
     let mut batch = Batch::default();
-    for name in rules::AVATAR_EDITOR_FILES {
-        batch.purge(&content.join("avatar").join(name));
-    }
-    for name in rules::AVATAR_EDITOR_DIRS {
-        batch.purge(&content.join("avatar").join(name));
-    }
-    batch.report(report, "Removed avatar editor and legacy avatar folders");
-
-    let mut batch = Batch::default();
     for path in avatar_dynamic_files(install) {
         batch.purge(&path);
     }
@@ -511,30 +502,177 @@ fn restore_heads_from(extracted: &Path, target: &Path) -> usize {
     ready
 }
 
-/// Restore missing player head meshes for upgraded installs. Downloads the
-/// official avatar content zip for this exact Roblox version from Roblox's
-/// CDN, extracts it and copies `heads/*.mesh` back. Only runs on Windows and
-/// only when the heads folder has no `.mesh` file.
-fn ensure_player_heads(install: &Install, report: &mut Report) {
-    if install.platform != Platform::Windows || heads_ready(install) || !install.version.starts_with("version-") {
+/// Files that must exist for the Avatar menu and the in-game character to
+/// load. Every one is part of the official Roblox packages. Upgraded installs
+/// that lost them get them back from Roblox's CDN, so the Avatar menu keeps
+/// its editor art and runtime data.
+const AVATAR_RUNTIME_FILES: &[&str] = &[
+    "content/avatar/heads/head.mesh",
+    "content/avatar/character.rbxm",
+    "content/avatar/characterR15.rbxm",
+    "content/avatar/scripts/humanoidAnimateR15.lua",
+    "content/avatar/unification/AdapterReference.rbxm",
+    "content/avatar/compositing/CompositQuad.mesh",
+    "content/textures/AvatarEditorImages/AvatarEditor.png",
+    "ExtraContent/models/AvatarContextMenu/AvatarContextArrow.rbxm",
+    "ExtraContent/models/AccessoryAdjustment/Ring.rbxm",
+];
+
+/// Required avatar runtime files that are missing from this install.
+pub(crate) fn avatar_runtime_missing(install: &Install) -> Vec<&'static str> {
+    AVATAR_RUNTIME_FILES.iter().copied().filter(|rel| !install.root.join(rel).is_file()).collect()
+}
+
+/// A real `version-<hex>` hash. Test installs (`version-test0001`) skip the
+/// network repair pass.
+fn version_hash(version: &str) -> Option<&str> {
+    let hash = version.strip_prefix("version-")?;
+    if hash.len() >= 12 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(hash)
+    } else {
+        None
+    }
+}
+
+/// Copy files from `src` into `dst` that are missing in `dst`. Existing files
+/// are never overwritten. With `skip_dynamic`, dynamic-head marker files are
+/// skipped so the repair never brings removed dynamic assets back. Returns
+/// how many files were copied.
+fn copy_missing_tree(src: &Path, dst: &Path, skip_dynamic: bool) -> usize {
+    let Ok(entries) = fs::read_dir(src) else { return 0 };
+    let mut copied = 0usize;
+    for entry in entries.flatten() {
+        let from = entry.path();
+        let name = entry.file_name();
+        let lower = name.to_string_lossy().to_ascii_lowercase();
+        let dynamic = skip_dynamic && rules::AVATAR_DYNAMIC_MARKERS.iter().any(|m| lower.contains(m));
+        if dynamic {
+            continue;
+        }
+        let to = dst.join(&name);
+        if from.is_dir() {
+            copied += copy_missing_tree(&from, &to, skip_dynamic);
+        } else if !to.exists() {
+            if let Some(parent) = to.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if fs::copy(&from, &to).is_ok() {
+                copied += 1;
+            }
+        }
+    }
+    copied
+}
+
+/// Find a folder by name inside an extracted package (up to `depth` levels).
+fn find_dir(root: &Path, name: &str, depth: usize) -> Option<PathBuf> {
+    if depth == 0 {
+        return None;
+    }
+    let entries = fs::read_dir(root).ok()?;
+    let mut dirs = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if entry.file_name().to_string_lossy().eq_ignore_ascii_case(name) {
+                return Some(path);
+            }
+            dirs.push(path);
+        }
+    }
+    dirs.into_iter().find_map(|d| find_dir(&d, name, depth - 1))
+}
+
+#[cfg(windows)]
+fn fetch_roblox_package(version: &str, package: &str, work: &Path) -> Option<PathBuf> {
+    let zip = work.join(format!("{package}.zip"));
+    let out = work.join(package);
+    let path = format!("/{version}-{package}.zip");
+    if crate::win::download_file("setup.rbxcdn.com", &path, &zip).is_ok() && crate::ops::extract_zip(&zip, &out) {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+/// Restore every avatar runtime piece the Avatar menu and character need:
+/// player heads, the avatar models/scripts/unification/compositing data, the
+/// avatar editor art and the two small Avatar menu model packs. Downloads
+/// only the official packages for this exact Roblox version from Roblox's
+/// CDN; existing files are never overwritten and dynamic-head assets are
+/// never copied back. Only runs on Windows for a real version folder.
+fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
+    if install.platform != Platform::Windows {
+        return;
+    }
+    let missing = avatar_runtime_missing(install);
+    if missing.is_empty() || version_hash(&install.version).is_none() {
         return;
     }
     #[cfg(windows)]
     {
-        let work = std::env::temp_dir().join("Miden").join(format!("heads-{}", std::process::id()));
+        let content = install.content();
+        let extra = install.extra_content();
+        let work = std::env::temp_dir().join("Miden").join(format!("avatar-runtime-{}", std::process::id()));
         let _ = remove_path(&work);
         let _ = fs::create_dir_all(&work);
-        let zip = work.join("avatar.zip");
-        let path = format!("/{}-content-avatar.zip", install.version);
-        let downloaded = crate::win::download_file("setup.rbxcdn.com", &path, &zip).is_ok();
-        let extracted = work.join("out");
-        let ok = downloaded && crate::ops::extract_zip(&zip, &extracted);
-        let copied = if ok { restore_heads_from(&extracted, &install.content().join("avatar").join("heads")) } else { 0 };
+        let mut restored = 0usize;
+        let mut failed = false;
+
+        // Heads, character models, scripts, unification, compositing, abilities.
+        if missing.iter().any(|rel| rel.starts_with("content/avatar/")) {
+            match fetch_roblox_package(&install.version, "content-avatar", &work) {
+                Some(out) => {
+                    let avatar_dst = content.join("avatar");
+                    if !heads_ready(install) {
+                        restored += restore_heads_from(&out, &avatar_dst.join("heads"));
+                    }
+                    let src = if out.join("heads").is_dir() || out.join("character.rbxm").is_file() {
+                        out.clone()
+                    } else {
+                        find_dir(&out, "avatar", 2).unwrap_or_else(|| out.clone())
+                    };
+                    restored += copy_missing_tree(&src, &avatar_dst, true);
+                }
+                None => failed = true,
+            }
+        }
+
+        // Avatar editor art used by the Avatar page.
+        if missing.iter().any(|rel| rel.starts_with("content/textures/AvatarEditorImages/")) {
+            match fetch_roblox_package(&install.version, "content-textures2", &work).and_then(|out| find_dir(&out, "AvatarEditorImages", 3)) {
+                Some(src) => restored += copy_missing_tree(&src, &content.join("textures").join("AvatarEditorImages"), false),
+                None => failed = true,
+            }
+        }
+
+        // The Avatar context menu arrow and accessory adjustment ring packs.
+        let model_missing: Vec<&str> = missing.iter().copied().filter(|rel| rel.starts_with("ExtraContent/models/")).collect();
+        if !model_missing.is_empty() {
+            match fetch_roblox_package(&install.version, "extracontent-models", &work) {
+                Some(out) => {
+                    for name in ["AvatarContextMenu", "AccessoryAdjustment"] {
+                        let prefix = format!("ExtraContent/models/{name}/");
+                        if !model_missing.iter().any(|rel| rel.starts_with(&prefix)) {
+                            continue;
+                        }
+                        match find_dir(&out, name, 3) {
+                            Some(src) => restored += copy_missing_tree(&src, &extra.join("models").join(name), false),
+                            None => failed = true,
+                        }
+                    }
+                }
+                None => failed = true,
+            }
+        }
+
         let _ = remove_path(&work);
-        if copied > 0 {
-            report.step(format!("Restored {copied} player head models for in-game heads"));
-        } else {
-            report.note("Could not restore the missing player heads; Miden will try again in the background");
+        if restored > 0 {
+            report.step(format!("Restored {restored} avatar runtime files for the Avatar menu and character"));
+        }
+        let still_missing = avatar_runtime_missing(install);
+        if failed || !still_missing.is_empty() {
+            report.note("Could not restore some Avatar menu files; Miden will try again in the background");
         }
     }
     #[cfg(not(windows))]
@@ -1151,7 +1289,7 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     ensure_font_families(install, &mut report);
     clean_root_junk(install, &mut report);
     clean_dead_files(install, &mut report);
-    ensure_player_heads(install, &mut report);
+    ensure_avatar_runtime(install, &mut report);
     purge_old_versions(install, &mut report);
     install_client_settings(install, &mut report);
     install_cursors(install, opts.backup_dir, &mut report);
@@ -1271,12 +1409,6 @@ pub fn verify(install: &Install) -> Status {
     for name in rules::STUDIO_TEXTURE_FILES {
         add(&textures.join(name), &mut bytes, &mut items);
     }
-    for name in rules::AVATAR_EDITOR_FILES {
-        add(&content.join("avatar").join(name), &mut bytes, &mut items);
-    }
-    for name in rules::AVATAR_EDITOR_DIRS {
-        add(&content.join("avatar").join(name), &mut bytes, &mut items);
-    }
     let mut dynamic = (0u64, 0u64);
     for path in avatar_dynamic_files(install) {
         add(&path, &mut dynamic.0, &mut dynamic.1);
@@ -1292,8 +1424,8 @@ pub fn verify(install: &Install) -> Status {
     if install.platform == Platform::Windows && !install.root.join("RobloxCrashHandler.exe").is_file() {
         items += 1;
     }
-    if install.platform == Platform::Windows && !heads_ready(install) {
-        items += 1;
+    if install.platform == Platform::Windows {
+        items += avatar_runtime_missing(install).len() as u64;
     }
 
     // Test places, thumbnail scenes and logger config.
@@ -1538,11 +1670,13 @@ mod tests {
             "ExtraContent/models/InExperience",
             "ExtraContent/models/Licenses",
             "ExtraContent/models/AvatarContextMenu",
+            "ExtraContent/models/AccessoryAdjustment",
             "shaders",
             "content/textures/StudioSharedUI",
             "content/textures/DevConsole",
             "content/textures/VRStatus",
             "content/textures/SelfView",
+            "content/textures/AvatarEditorImages",
             "content/textures/ui",
             "content/textures/Cursors",
             "content/models/AssetImporter",
@@ -1582,7 +1716,8 @@ mod tests {
         fs::write(version.join("ExtraContent/models/UniversalApp/boot.json"), b"u").unwrap();
         fs::write(version.join("ExtraContent/models/InExperience/ui.bin"), b"i").unwrap();
         fs::write(version.join("ExtraContent/models/Licenses/license.txt"), b"l").unwrap();
-        fs::write(version.join("ExtraContent/models/AvatarContextMenu/menu.rbxm"), b"a").unwrap();
+        fs::write(version.join("ExtraContent/models/AvatarContextMenu/AvatarContextArrow.rbxm"), b"a").unwrap();
+        fs::write(version.join("ExtraContent/models/AccessoryAdjustment/Ring.rbxm"), b"r").unwrap();
         for pack in ["shaders_d3d10.pack", "shaders_d3d10_1.pack", "shaders_d3d11.pack", "shaders_glsl3.pack", "shaders_vulkan_desktop.pack"] {
             fs::write(version.join("shaders").join(pack), b"pack").unwrap();
         }
@@ -1591,6 +1726,7 @@ mod tests {
         fs::write(version.join("content/textures/VRStatus/vr.png"), b"v").unwrap();
         fs::write(version.join("content/textures/SelfView/cam.png"), b"c").unwrap();
         fs::write(version.join("content/textures/face.png"), b"orig-face").unwrap();
+        fs::write(version.join("content/textures/AvatarEditorImages/AvatarEditor.png"), b"editor").unwrap();
         fs::write(version.join("content/textures/ui/health.png"), b"ui").unwrap();
         fs::write(version.join("content/textures/ArrowCursor.png"), b"keep").unwrap();
         fs::write(version.join("content/textures/ClassImages.PNG"), b"studio").unwrap();
@@ -1600,14 +1736,18 @@ mod tests {
         fs::create_dir_all(version.join("content/configs/ReflectionLoggerConfig")).unwrap();
         fs::write(version.join("content/configs/ReflectionLoggerConfig/logger.json"), b"l").unwrap();
         fs::write(version.join("content/avatar/scripts/humanoid.lua"), b"run").unwrap();
+        fs::write(version.join("content/avatar/scripts/humanoidAnimateR15.lua"), b"run-r15").unwrap();
         fs::write(version.join("content/avatar/scripts/humanoid_DEPRECATED_20260101.lua"), b"dead").unwrap();
         fs::write(version.join("content/avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm"), b"dead").unwrap();
         fs::write(version.join("content/avatar/animations/humanoidR15.rbxm"), b"keep").unwrap();
-        // Avatar files erased on request (dynamic-head extras, deprecated
-        // animation, T-shirt compositing mesh); live files next to them stay.
+        // Only dynamic-head marker files go; the deprecated animation and
+        // T-shirt compositing mesh stay because the engine still reads them.
         fs::create_dir_all(version.join("content/avatar/compositing")).unwrap();
-        for rel in ["characterR15DynamicHeadV2.rbxm", "defaultDynamicHead.rbxm", "animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm", "compositing/CompositTShirt.mesh"] {
-            fs::write(version.join("content/avatar").join(rel), b"avatar-extra").unwrap();
+        for rel in ["characterR15DynamicHeadV2.rbxm", "defaultDynamicHead.rbxm"] {
+            fs::write(version.join("content/avatar").join(rel), b"dynamic-head").unwrap();
+        }
+        for rel in ["animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm", "compositing/CompositTShirt.mesh"] {
+            fs::write(version.join("content/avatar").join(rel), b"runtime-extra").unwrap();
         }
         fs::write(version.join("content/avatar/animations/humanoidR15AnimateChildren.rbxm"), b"keep").unwrap();
         fs::write(version.join("content/avatar/compositing/CompositQuad.mesh"), b"keep").unwrap();
@@ -1615,6 +1755,7 @@ mod tests {
         for dir in ["unification", "abilities"] {
             fs::write(version.join("content/avatar").join(dir).join("data.rbxm"), b"old").unwrap();
         }
+        fs::write(version.join("content/avatar/unification/AdapterReference.rbxm"), b"adapter").unwrap();
         // Player heads stay: the engine reads content/avatar/heads in game.
         fs::write(version.join("content/avatar/heads/head.mesh"), b"head").unwrap();
         fs::write(version.join("content/avatar/heads/headA.mesh"), b"head-a").unwrap();
@@ -1623,6 +1764,7 @@ mod tests {
         }
         fs::write(version.join("content/avatar/morpherEditorR15.rbxmx"), b"u").unwrap();
         fs::write(version.join("content/avatar/character.rbxm"), b"keep").unwrap();
+        fs::write(version.join("content/avatar/characterR15.rbxm"), b"keep-r15").unwrap();
         fs::write(version.join("content/sky/clouds.dds"), vec![3u8; 1024]).unwrap();
         fs::write(version.join("content/sky/bn.dds"), b"skybox").unwrap();
         fs::write(version.join("content/fonts/Roboto-Regular.ttf"), b"font").unwrap();
@@ -1688,6 +1830,44 @@ mod tests {
         assert_eq!(fs::read(target.join("head.mesh")).unwrap(), b"head");
         assert_eq!(fs::read(target.join("headA.mesh")).unwrap(), b"head-a");
         assert!(!target.join("readme.txt").exists(), "only head meshes are copied");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn avatar_runtime_detection_and_copy_missing_tree() {
+        let (base, install) = sandbox("runtimecheck");
+        assert!(avatar_runtime_missing(&install).is_empty(), "{:?}", avatar_runtime_missing(&install));
+        fs::remove_file(install.content().join("textures/AvatarEditorImages/AvatarEditor.png")).unwrap();
+        fs::remove_file(install.content().join("avatar/scripts/humanoidAnimateR15.lua")).unwrap();
+        fs::remove_file(install.extra_content().join("models/AccessoryAdjustment/Ring.rbxm")).unwrap();
+        let missing = avatar_runtime_missing(&install);
+        assert_eq!(
+            missing,
+            vec![
+                "content/avatar/scripts/humanoidAnimateR15.lua",
+                "content/textures/AvatarEditorImages/AvatarEditor.png",
+                "ExtraContent/models/AccessoryAdjustment/Ring.rbxm",
+            ]
+        );
+        // The repair copies only missing files, skips dynamic markers and
+        // never overwrites a file that is already there.
+        let src = base.join("pkg");
+        fs::create_dir_all(src.join("scripts")).unwrap();
+        fs::write(src.join("scripts/humanoidAnimateR15.lua"), b"official").unwrap();
+        fs::write(src.join("scripts/R15MoodsV2.rbxm"), b"dynamic").unwrap();
+        fs::write(src.join("characterR15.rbxm"), b"would-overwrite").unwrap();
+        let dst = base.join("avatar");
+        fs::create_dir_all(dst.join("scripts")).unwrap();
+        fs::write(dst.join("scripts/humanoidAnimateR15.lua"), b"existing").unwrap();
+        fs::write(dst.join("characterR15.rbxm"), b"would-overwrite").unwrap();
+        assert_eq!(copy_missing_tree(&src, &dst, true), 0, "existing files stay and dynamic markers are skipped");
+        fs::remove_file(dst.join("scripts/humanoidAnimateR15.lua")).unwrap();
+        assert_eq!(copy_missing_tree(&src, &dst, true), 1);
+        assert_eq!(fs::read(dst.join("scripts/humanoidAnimateR15.lua")).unwrap(), b"official");
+        assert!(!dst.join("scripts/R15MoodsV2.rbxm").exists());
+        assert_eq!(fs::read(dst.join("characterR15.rbxm")).unwrap(), b"would-overwrite", "existing file stays untouched");
+        assert!(version_hash("version-52ce6b53b208434f").is_some());
+        assert!(version_hash("version-test0001").is_none(), "test folders skip the CDN repair");
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -1766,7 +1946,8 @@ mod tests {
         assert!(!install.extra_content().join("LuaPackages/Packages/_Index/FoundationImages").exists());
         assert!(install.extra_content().join("LuaPackages/Packages/_Index/BuilderIcons/icon.png").exists());
         assert!(!install.extra_content().join("models/Licenses").exists());
-        assert!(!install.extra_content().join("models/AvatarContextMenu").exists());
+        assert!(install.extra_content().join("models/AvatarContextMenu/AvatarContextArrow.rbxm").exists());
+        assert!(install.extra_content().join("models/AccessoryAdjustment/Ring.rbxm").exists());
         assert!(install.extra_content().join("models/UniversalApp/boot.json").exists());
         assert!(install.extra_content().join("models/InExperience/ui.bin").exists());
         assert!(!install.extra_content().join("places/AbuseReportingTest.rbxl").exists());
@@ -1785,17 +1966,24 @@ mod tests {
         assert!(!install.content().join("sky").exists(), "the whole content/sky folder goes");
         assert!(!install.content().join("sounds").exists(), "the whole content/sounds folder goes");
         for dir in ["ugcValidation", "unification", "abilities", "scripts"] {
-            assert!(!install.content().join("avatar").join(dir).exists(), "avatar/{dir} goes");
+            assert!(install.content().join("avatar").join(dir).is_dir(), "avatar/{dir} stays for the Avatar menu");
         }
+        assert_eq!(fs::read(install.content().join("textures/AvatarEditorImages/AvatarEditor.png")).unwrap(), b"editor");
         assert_eq!(fs::read(install.content().join("avatar/heads/head.mesh")).unwrap(), b"head");
         assert_eq!(fs::read(install.content().join("avatar/heads/headA.mesh")).unwrap(), b"head-a");
+        assert!(install.content().join("avatar/scripts/humanoid.lua").exists());
+        assert!(install.content().join("avatar/scripts/humanoid_DEPRECATED_20260101.lua").exists());
+        assert!(install.content().join("avatar/ugcValidation/rig.rbxm").exists());
         for dir in ["DateTimeLocaleConfigs", "PerformanceConfigs", "GameControllerConfigs"] {
             assert!(!install.content().join("configs").join(dir).exists(), "configs/{dir} goes");
         }
         assert!(!install.content().join("avatar/morpherEditorR15.rbxmx").exists());
         assert!(install.content().join("avatar/animations/humanoidR15.rbxm").exists());
-        for rel in ["characterR15DynamicHeadV2.rbxm", "defaultDynamicHead.rbxm", "animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm", "compositing/CompositTShirt.mesh"] {
+        for rel in ["characterR15DynamicHeadV2.rbxm", "defaultDynamicHead.rbxm"] {
             assert!(!install.content().join("avatar").join(rel).exists(), "avatar/{rel} must be erased");
+        }
+        for rel in ["animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm", "compositing/CompositTShirt.mesh"] {
+            assert!(install.content().join("avatar").join(rel).exists(), "avatar/{rel} is still read by the engine");
         }
         assert!(install.content().join("avatar/animations/humanoidR15AnimateChildren.rbxm").exists());
         assert!(install.content().join("avatar/compositing/CompositQuad.mesh").exists());

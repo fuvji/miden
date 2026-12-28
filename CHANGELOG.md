@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag and the GitHub release.
+
+## 1.9.2 — 2026-12-28
+
+- **Fonts panel:** the highlighted row moves to the font you pick at once, without closing and reopening the panel. Built-in, custom and cloud picks all refresh the active font state after apply or rollback.
+- **Cloud fonts:** the cloud list now carries every open-license Google Fonts family: 2,028 fonts linked straight from the `google/fonts` repository, sorted by popularity. Fonts over 8 MB and names that duplicate a built-in font are left out. No font files live in the repository or the `.exe` anymore, so the site drops 3.3 MB. Saved cloud fonts keep their exact catalog names (for example `ABeeZee`), and the library holds up to 4,096 fonts. Each cloud page loads 12 previews.
+- **Roblox Avatar menu fixed:** `content/textures/AvatarEditorImages`, the avatar scripts, `unification`, `abilities`, `ugcValidation`, non-dynamic animations and compositing meshes, `ExtraContent/models/AvatarContextMenu` and `ExtraContent/models/AccessoryAdjustment` are no longer erased. Only dynamic-head marker files (`dynamichead`, `morpher`, `moods`) are removed. Missing Avatar menu files are restored automatically from Roblox's official `<version>-content-avatar.zip`, `<version>-content-textures2.zip` and `<version>-extracontent-models.zip`: only missing, non-dynamic files are copied back.
+- **Auto-update:** the six-hour check stamp moves only after a successful up-to-date check or install. A failed check or a pending install is retried on every Miden launch; the Keep task retries a failed check after 15 minutes. A pending release is retried on every Keep run and launch until it installs.
+- **Website:** new link preview image `og-client.png` (same clean "Optimized Roblox client. Zero bloat." art, new file name so Discord drops its cached old image). "Roblox Launcher" is now "Official Roblox app".
+- **Website video:** added `preview.mp4` (silent 1920×1080, 60 fps H.264, 11.3 s, fast start) and `preview-poster.jpg` as the first slideshow slide, with a play/pause control, a slide counter, a cleaner carousel frame and motion-reduced support.
+- **Docs and backups:** `tools/sync-docs.mjs` syncs version, sizes and counts in `README.md`, `docs/index.html` and `CHANGELOG.md` from the build and catalogs; `CHANGELOG.md` added. Every commit to `main` is auto-pushed to the private source backup repository.
+
+Built size: `Miden.exe` 1,088,000 bytes (1.09 MB).
+
+## 1.9.1
+
+See the 1.9.1 release notes on GitHub.

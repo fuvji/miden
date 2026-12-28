@@ -9,8 +9,9 @@
 
 use crate::model::Platform;
 
-/// `content/textures` folders the player never needs: Roblox Studio tooling,
-/// default particle sheets and the avatar editor art.
+/// `content/textures` folders the player never needs: Roblox Studio tooling
+/// and default particle sheets. Avatar editor art (`AvatarEditorImages`)
+/// stays: the in-game Avatar page uses it.
 pub const STUDIO_TEXTURE_DIRS: &[&str] = &[
     "AssetManager",
     "AvatarImporter",
@@ -26,9 +27,8 @@ pub const STUDIO_TEXTURE_DIRS: &[&str] = &[
     "StudioPlayerEmulator",
     "StudioSharedUI",
     "WindControl",
-    // Unused in game: default particle sheets and the avatar editor art.
+    // Unused in game: default particle sheets.
     "particles",
-    "AvatarEditorImages",
 ];
 
 /// Loose `content/textures` files that belong to Roblox Studio tooling only.
@@ -81,29 +81,13 @@ pub const STUDIO_TEXTURE_FILES: &[&str] = &[
 /// developer console art, VR status icons and the self-view camera icons.
 pub const TEXTURE_JUNK_DIRS: &[&str] = &["DevConsole", "VRStatus", "SelfView"];
 
-/// `content/avatar` files erased on request: the Studio morph editors, the
-/// dynamic-head duplicates, the deprecated R15 animate-children script and
-/// the T-shirt compositing mesh. The live character models, heads, animations
-/// and the other compositing meshes stay.
-pub const AVATAR_EDITOR_FILES: &[&str] = &[
-    "morpherEditorR15.rbxmx",
-    "morpherEditorR6.rbxmx",
-    "characterR15DynamicHeadV2.rbxm",
-    "defaultDynamicHead.rbxm",
-    "animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm",
-    "compositing/CompositTShirt.mesh",
-];
-
-/// `content/avatar` folders removed on request: Studio validation templates,
-/// the legacy avatar unification/abilities data and the avatar scripts.
-/// Animations, meshes, heads and the character models stay: the engine reads
-/// `heads` for player heads in game.
-pub const AVATAR_EDITOR_DIRS: &[&str] = &["ugcValidation", "unification", "abilities", "scripts"];
-
 /// File-name markers (lower case) of Roblox dynamic head and face assets
 /// anywhere under `content/avatar`: 3D dynamic heads, face mood animations
 /// and the morph editors. New builds that rename these files are still
-/// cleaned. Classic heads in `heads` and the shared meshes stay.
+/// cleaned. Everything else under `content/avatar` stays: the character
+/// models, heads, animations, compositing meshes and scripts, plus the
+/// unification, abilities and validation data the Avatar menu and the engine
+/// read at run time.
 pub const AVATAR_DYNAMIC_MARKERS: &[&str] = &["dynamichead", "morpher", "moods"];
 
 /// Root folders that only hold an installer for a runtime Windows already has.
@@ -120,9 +104,11 @@ pub const EXTRA_TEXTURE_DIRS: &[&str] = &["texture", "textures"];
 /// back to the English strings compiled into the binary.
 pub const EXTRA_JUNK_DIRS: &[&str] = &["translations"];
 
-/// `ExtraContent/models` children that stay. Everything else inside that
-/// folder (licenses, avatar and voice patches, other app payloads) is erased.
-pub const EXTRA_MODEL_KEEP: &[&str] = &["UniversalApp", "InExperience"];
+/// `ExtraContent/models` children that stay: the app shells and the two small
+/// packs the Avatar menu uses (the avatar context menu arrow and the
+/// accessory adjustment ring). Everything else inside that folder (licenses,
+/// voice patches, other app payloads) is erased.
+pub const EXTRA_MODEL_KEEP: &[&str] = &["UniversalApp", "InExperience", "AvatarContextMenu", "AccessoryAdjustment"];
 
 /// `ExtraContent` paths removed on request: the FoundationImages pack inside
 /// the Lua package index. The rest of `LuaPackages` stays.

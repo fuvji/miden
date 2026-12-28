@@ -111,51 +111,104 @@
     const dots = carousel.querySelector("[data-dots]");
     const prev = carousel.querySelector("[data-prev]");
     const next = carousel.querySelector("[data-next]");
+    const count = carousel.querySelector("[data-count]");
+    const video = carousel.querySelector("[data-preview-video]");
+    const videoSlide = video ? video.closest(".slide") : null;
+    const videoToggle = carousel.querySelector("[data-video-toggle]");
     const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const pad = (n) => String(n).padStart(2, "0");
     let index = 0;
     let timer = 0;
+    let hovered = false;
+    let focused = false;
 
     const buttons = slides.map((_, i) => {
       const b = document.createElement("button");
       b.type = "button";
       b.setAttribute("aria-label", `Preview ${i + 1} of ${slides.length}`);
-      b.addEventListener("click", () => {
-        show(i);
-        restart();
-      });
+      b.addEventListener("click", () => show(i));
       if (dots) dots.appendChild(b);
       return b;
     });
+
+    const updateVideoToggle = () => {
+      if (!video || !videoToggle) return;
+      const paused = video.paused || video.ended;
+      videoToggle.classList.toggle("is-paused", paused);
+      videoToggle.setAttribute("aria-label", paused ? "Play preview video" : "Pause preview video");
+    };
+
+    const stopVideo = () => {
+      if (!video) return;
+      video.pause();
+      if (video.currentTime > 0) video.currentTime = 0;
+      updateVideoToggle();
+    };
+
+    const playVideo = () => {
+      if (!video) return;
+      const attempt = video.play();
+      if (attempt && typeof attempt.catch === "function") attempt.catch(updateVideoToggle);
+    };
+
+    const startTimer = () => {
+      window.clearInterval(timer);
+      // The video slide advances when the video ends. Other slides wait 5200 ms.
+      if (reduced || hovered || focused || (video && slides[index] === videoSlide)) return;
+      timer = window.setInterval(() => show(index + 1), 5200);
+    };
 
     const show = (i) => {
       index = (i + slides.length) % slides.length;
       if (track) track.style.transform = `translateX(-${index * 100}%)`;
       buttons.forEach((b, n) => b.setAttribute("aria-current", String(n === index)));
       slides.forEach((s, n) => s.setAttribute("aria-hidden", String(n !== index)));
+      if (count) count.textContent = `${pad(index + 1)} / ${pad(slides.length)}`;
+      if (video) {
+        if (slides[index] === videoSlide && !reduced) playVideo();
+        else stopVideo();
+      }
+      startTimer();
     };
 
-    const step = (delta) => {
-      show(index + delta);
-      restart();
-    };
-
-    const restart = () => {
-      window.clearInterval(timer);
-      if (!reduced) timer = window.setInterval(() => show(index + 1), 5200);
-    };
+    const step = (delta) => show(index + delta);
 
     if (prev) prev.addEventListener("click", () => step(-1));
     if (next) next.addEventListener("click", () => step(1));
-    carousel.addEventListener("mouseenter", () => window.clearInterval(timer));
-    carousel.addEventListener("mouseleave", restart);
-    carousel.addEventListener("focusin", () => window.clearInterval(timer));
-    carousel.addEventListener("focusout", restart);
+    carousel.addEventListener("mouseenter", () => {
+      hovered = true;
+      window.clearInterval(timer);
+    });
+    carousel.addEventListener("mouseleave", () => {
+      hovered = false;
+      startTimer();
+    });
+    carousel.addEventListener("focusin", () => {
+      focused = true;
+      window.clearInterval(timer);
+    });
+    carousel.addEventListener("focusout", () => {
+      focused = false;
+      startTimer();
+    });
     carousel.addEventListener("keydown", (event) => {
       if (event.key === "ArrowLeft") step(-1);
       if (event.key === "ArrowRight") step(1);
     });
+
+    if (video) {
+      video.addEventListener("ended", () => show(index + 1));
+      video.addEventListener("play", updateVideoToggle);
+      video.addEventListener("pause", updateVideoToggle);
+      if (videoToggle) {
+        videoToggle.addEventListener("click", () => {
+          if (video.paused || video.ended) playVideo();
+          else video.pause();
+        });
+      }
+    }
+
     show(0);
-    restart();
   }
 
   // ---------- Reveal on scroll ----------
