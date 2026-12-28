@@ -12,7 +12,7 @@ All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag an
 - **Smallest Miden yet:** embedded PNG assets are losslessly recompressed with every pixel identical (`face.png` 65,737 to 2,891 bytes; three cursor variants shrunk), cutting `Miden.exe` below 1.10 MB.
 - **Lean runtime and docs:** all docs, README, site metadata and the installed app are updated to 1.10.0; the local Roblox install is verified at 0 B bloat with every erased path gone, the Keep task re-enabled, and the 1.9.6 to 1.10.0 silent auto-update tested end to end.
 
-Built size: `Miden.exe` 1,085,440 bytes (1.09 MB).
+Built size: `Miden.exe` 1,074,688 bytes (1.07 MB).
 
 ## 1.9.6 — 2026-12-28
 
