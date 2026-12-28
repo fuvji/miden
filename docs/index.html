@@ -28,8 +28,8 @@
         "description": "Miden is a light optimized Roblox client: wipes junk, locks every build, restores the Avatar menu files, adds cloud cursors and every open-license Google Fonts family, caps FPS and shows clean fullscreen Performance stats.",
         "url": "https://fuvji.github.io/miden/",
         "downloadUrl": "https://github.com/fuvji/Miden/releases/latest",
-        "softwareVersion": "1.9.2",
-        "fileSize": "1088000",
+        "softwareVersion": "1.9.3",
+        "fileSize": "1089024",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
         "author": { "@type": "Person", "name": "epufk", "url": "https://github.com/fuvji" },
         "sameAs": ["https://github.com/fuvji/Miden", "https://discord.gg/fvrdYzrQjq"]
@@ -186,11 +186,11 @@
                 <figcaption><strong>17 built-in, 362 cloud cursors.</strong> Type in the search box to find any bundled, saved or cloud cursor. Every cursor fits the Miden Aura size. Scroll to the bottom and more load themselves.</figcaption>
               </figure>
               <figure class="slide">
-                <div class="slide-media"><img src="./shots/fonts.png" width="878" height="650" loading="lazy" alt="Fonts panel: 2,040 fonts, each row drawn in its own font with a star favorite button, scrollbar, Text size slider set to Small · default with minus and plus buttons, Reset, Add font and Remove" /></div>
+                <div class="slide-media"><img src="./shots/fonts.png" width="878" height="650" loading="lazy" alt="Fonts panel: 24 fonts — built-in Oswald and Source Sans Pro, then cloud rows Nunito, Josefin Sans, Jura and Ubuntu, each row drawn in its own font with a star favorite button, scrollbar, Loaded 2,028 cloud fonts status, Text size slider set to Small · default with minus and plus buttons, Reset, Add font and Remove" /></div>
                 <figcaption><strong>12 built-in, 2,028 cloud fonts.</strong> Every open-license Google Fonts family. Type to find any. Every row shows its own font. Slide the text size. Add your own. Remove one.</figcaption>
               </figure>
               <figure class="slide">
-                <div class="slide-media"><img src="./shots/app.png" width="878" height="502" loading="lazy" alt="Miden panel v1.9.2: six rows for ClientSettings, Cursors, Font, FPS cap, Text size and Performance stats, then Export, Import and Reset" /></div>
+                <div class="slide-media"><img src="./shots/app.png" width="878" height="502" loading="lazy" alt="Miden panel v1.9.3: six rows for ClientSettings, Cursors, Font, FPS cap, Text size and Performance stats, then Export, Import and Reset" /></div>
                 <figcaption><strong>One profile.</strong> Export to Downloads. Import. Reset.</figcaption>
               </figure>
             </div>
@@ -214,7 +214,7 @@
           <div class="stat"><span class="stat-num c-green">1.09<small>MB</small></span><span class="stat-label">App size · one .exe</span></div>
           <div class="stat"><span class="stat-num c-green">14<small>MB</small></span><span class="stat-label">Miden RAM while Roblox runs</span></div>
           <div class="stat"><span class="stat-num c-blue">0<small>%</small></span><span class="stat-label">Miden CPU while you play</span></div>
-          <div class="stat"><span class="stat-num c-amber">27<small>MB</small></span><span class="stat-label">Junk erased on the first pass</span></div>
+          <div class="stat"><span class="stat-num c-amber">14<small>MB</small></span><span class="stat-label">Leftover Roblox installer erased</span></div>
           <div class="stat"><span class="stat-num c-teal">29</span><span class="stat-label">Roblox logo icons replaced by Miden's mark</span></div>
           <div class="stat"><span class="stat-num c-violet">29</span><span class="stat-label">Tuned flags · kept exact</span></div>
           <div class="stat"><span class="stat-num c-blue">379</span><span class="stat-label">Cursors in the app and cloud · 0 B in the .exe</span></div>
@@ -248,7 +248,7 @@
             <span class="bar-val c-green">11.3 MB</span>
           </div>
         </div>
-        <p class="fine-note">Measured on this PC, December 2026: Miden.exe 1,088,000 bytes; Roblox font pack 114 files and 11.3 MB erased, 42 family maps merged with Miden's font; Roblox 1,049 MB and Miden 14 MB working set during a live session; Miden CPU time 0.00 s. Your numbers depend on your PC.</p>
+        <p class="fine-note">Measured on this PC, December 2026: Miden.exe 1,089,024 bytes; Roblox font pack 114 files and 11.3 MB erased, 42 family maps merged with Miden's font; Roblox 1,049 MB and Miden 14 MB working set during a live session; Miden CPU time 0.00 s. Your numbers depend on your PC.</p>
       </section>
 
       <section class="section" id="features" aria-labelledby="features-title">
@@ -261,7 +261,7 @@
           <article class="card">
             <span class="icon icon-green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M6.5 7l.8 11.6A1.6 1.6 0 0 0 8.9 20h6.2a1.6 1.6 0 0 0 1.6-1.4L17.5 7M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
             <h3>Junk gone</h3>
-            <p>ssl, translations, extra textures, texture junk folders, sky, sounds, models, Studio tools, particle sheets, the VR tutorial place, the 14 MB leftover installer, test places, old builds, and every file under <code>content\avatar</code> whose name contains <code>dynamichead</code>, <code>morpher</code> or <code>moods</code> (3D dynamic heads, face mood animations, morph editors) on each pass. Classic heads and shared meshes stay. Particle, glow, sparkle, gradient and shadow textures and the old lobby, legacy GUI, old stats, Moments, VR and video-server UI textures are cleared to fully transparent PNGs. The Avatar menu stays whole: <code>AvatarEditorImages</code>, the avatar scripts, unification, abilities and validation data, <code>AvatarContextMenu</code> and <code>AccessoryAdjustment</code> stay, and any missing piece is restored automatically from Roblox's official packages for that exact version. After every session: logs, crash dumps, telemetry folders, traces, caches, <code>frm.cfg</code> and memory dumps erased. The 11.3 MB font pack moves to Miden's cache, and Roblox's 42 font families are mapped to Miden's active font so in-game text never loses its font. 29 Roblox logo, Robux and Tix icons become Miden's mark. New default face: Green Galaxy Gaze.</p>
+            <p>ssl, translations, Studio-only and desktop-unused textures, extra shader packs, extra <code>ExtraContent\models</code> folders, the VR tutorial place and other test places, the 14 MB leftover installer and old builds are erased. Particle, glow, sparkle, gradient and shadow textures and the old lobby, legacy GUI, old stats, Moments, VR and video-server UI textures are cleared to fully transparent PNGs. The Avatar menu and its 3D preview stay whole: <code>content\avatar</code> (models, dynamic heads, scripts, unification, abilities, validation data), <code>AvatarEditorImages</code>, the sky, plastic, water and material textures, <code>ExtraContent\textures</code>, <code>FoundationImages</code>, <code>content\sky</code>, <code>content\sounds</code>, <code>content\models</code>, <code>content\configs</code>, <code>AvatarContextMenu</code> and <code>AccessoryAdjustment</code> stay, and any missing piece is restored automatically from Roblox's official packages for that exact version. After every session: logs, crash dumps, telemetry folders, traces, caches, <code>frm.cfg</code> and memory dumps erased. The 11.3 MB font pack moves to Miden's cache, and Roblox's 42 font families are mapped to Miden's active font so in-game text never loses its font. 29 Roblox logo, Robux and Tix icons become Miden's mark. New default face: Green Galaxy Gaze.</p>
           </article>
           <article class="card">
             <span class="icon icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14.5v1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></span>

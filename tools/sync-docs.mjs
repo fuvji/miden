@@ -63,7 +63,6 @@ html = html.replace(/\b\d+ built-in and [\d,]+ cloud fonts\b/g, `${builtinFonts}
 html = html.replace(/\b\d+ built-in, [\d,]+ cloud fonts\b/g, `${builtinFonts} built-in, ${fmt(cloudFonts)} cloud fonts`);
 html = html.replace(/<strong class="c-violet">[\d,]+<\/strong> cursors/g, `<strong class="c-violet">${fmt(totalCursors)}</strong> cursors`);
 html = html.replace(/<strong class="c-teal">[\d,]+<\/strong> fonts/g, `<strong class="c-teal">${fmt(totalFonts)}</strong> fonts`);
-html = html.replace(/Fonts panel: [\d,]+ fonts/g, `Fonts panel: ${fmt(totalFonts)} fonts`);
 html = html.replace(
   /<span class="stat-num c-blue">[\d,]+<\/span><span class="stat-label">Cursors in the app and cloud/g,
   `<span class="stat-num c-blue">${fmt(totalCursors)}</span><span class="stat-label">Cursors in the app and cloud`,
@@ -88,7 +87,6 @@ readme = readme.replace(/\b\d+ built-in cursors \(Miden Aura/g, `${builtinCursor
 readme = readme.replace(/(`docs\/catalog\/fonts\.json` \()[\d,]+( open-license Google Fonts families)/g, `$1${fmt(cloudFonts)}$2`);
 readme = readme.replace(/(`docs\/catalog\/cursors\.json` \()[\d,]+( osuskinner\.com cursors)/g, `$1${fmt(cloudCursors)}$2`);
 readme = readme.replace(/and [\d,]+ cloud fonts:/g, `and ${fmt(cloudFonts)} cloud fonts:`);
-readme = readme.replace(/Fonts panel: [\d,]+ fonts/g, `Fonts panel: ${fmt(totalFonts)} fonts`);
 readme = readme.replace(/[\d,]+ cloud cursors, [\d,]+ cloud fonts/g, `${fmt(cloudCursors)} cloud cursors, ${fmt(cloudFonts)} cloud fonts`);
 write("README.md", readme);
 
@@ -96,7 +94,7 @@ write("README.md", readme);
 try {
   let changelog = read("CHANGELOG.md");
   changelog = changelog.replace(
-    /Built size: `Miden\.exe` [\d,]+ bytes \([\d.]+ MB\)/g,
+    /Built size: `Miden\.exe` [\d,]+ bytes \([\d.]+ MB\)/,
     `Built size: \`Miden.exe\` ${fmt(exeBytes)} bytes (${appMb} MB)`,
   );
   write("CHANGELOG.md", changelog);

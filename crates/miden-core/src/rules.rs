@@ -1,11 +1,12 @@
 //! Debloat tables and the per-platform shader policy.
 //!
 //! The lists only name assets that the Roblox Player never needs: Studio-only
-//! editors and tools, dead or test files, and sky/cloud lighting textures that
-//! only cost GPU time. Runtime assets (UI textures, fonts, avatar meshes,
-//! sounds, animation scripts, Lua packages) are kept. The translations
-//! folder and the extra `ExtraContent` packs are removed on request: the
-//! English strings live in the binary.
+//! editors and tools, dead or test files, and desktop-unused UI textures.
+//! Runtime assets stay: UI and ExtraContent textures, the sky and material
+//! textures the 3D Avatar preview draws with, fonts, avatar models and
+//! dynamic heads, sounds, thumbnail scenes, configs and Lua packages. The
+//! translations folder and the extra `ExtraContent` model packs are removed
+//! on request: the English strings live in the binary.
 
 use crate::model::Platform;
 
@@ -81,23 +82,11 @@ pub const STUDIO_TEXTURE_FILES: &[&str] = &[
 /// developer console art, VR status icons and the self-view camera icons.
 pub const TEXTURE_JUNK_DIRS: &[&str] = &["DevConsole", "VRStatus", "SelfView"];
 
-/// File-name markers (lower case) of Roblox dynamic head and face assets
-/// anywhere under `content/avatar`: 3D dynamic heads, face mood animations
-/// and the morph editors. New builds that rename these files are still
-/// cleaned. Everything else under `content/avatar` stays: the character
-/// models, heads, animations, compositing meshes and scripts, plus the
-/// unification, abilities and validation data the Avatar menu and the engine
-/// read at run time.
-pub const AVATAR_DYNAMIC_MARKERS: &[&str] = &["dynamichead", "morpher", "moods"];
-
 /// Root folders that only hold an installer for a runtime Windows already has.
 pub const ROOT_JUNK_DIRS: &[&str] = &["WebView2RuntimeInstaller"];
 
 /// Loose root files that are installer leftovers and never needed to play.
 pub const ROOT_JUNK_FILES: &[&str] = &["RobloxPlayerInstaller.exe"];
-
-/// `ExtraContent` texture folders removed on request.
-pub const EXTRA_TEXTURE_DIRS: &[&str] = &["texture", "textures"];
 
 /// Other `ExtraContent` folders that are never needed to run the player.
 /// `translations` holds the CoreScript localization tables; the client falls
@@ -109,10 +98,6 @@ pub const EXTRA_JUNK_DIRS: &[&str] = &["translations"];
 /// accessory adjustment ring). Everything else inside that folder (licenses,
 /// voice patches, other app payloads) is erased.
 pub const EXTRA_MODEL_KEEP: &[&str] = &["UniversalApp", "InExperience", "AvatarContextMenu", "AccessoryAdjustment"];
-
-/// `ExtraContent` paths removed on request: the FoundationImages pack inside
-/// the Lua package index. The rest of `LuaPackages` stays.
-pub const EXTRA_LUA_JUNK: &[&str] = &["LuaPackages/Packages/_Index/FoundationImages"];
 
 /// Everything Roblox writes into `%LOCALAPPDATA%\Roblox` while a session
 /// runs that only costs space or leaves a trace: logs and crash dumps, the
@@ -152,19 +137,6 @@ pub const EXTRA_PLACES_DIR: &str = "places";
 /// Test places shipped with every client, plus the VR first-run tutorial
 /// place that desktop players never open.
 pub const JUNK_PLACE_MARKERS: &[&str] = &["Test.rbxl", "UnitTest", "VRFTUX"];
-
-/// `content` folders removed on request: sky and cloud textures, default
-/// sounds, preview models, locale date tables, the Lua profiler and the
-/// gamepad mapping database (plus the old reflection logger config).
-pub const CONTENT_JUNK_DIRS: &[&str] = &[
-    "sky",
-    "sounds",
-    "models",
-    "configs/ReflectionLoggerConfig",
-    "configs/DateTimeLocaleConfigs",
-    "configs/PerformanceConfigs",
-    "configs/GameControllerConfigs",
-];
 
 /// `content/fonts` files that stay: the four Builder Sans UI slots (written
 /// by the font logic) and the Builder Sans family map the engine reads them
