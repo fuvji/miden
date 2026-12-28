@@ -291,27 +291,24 @@ fn clean_content(install: &Install, report: &mut Report) {
     batch.report(report, "Removed Studio, sky, water, particle and unused player files");
 }
 
-/// Strip `content/avatar` as deep as the player allows: everything outside
-/// `content/avatar/compositing` is erased (runtime scripts, heads, meshes,
-/// animations, abilities, unification, UGC rigs, character models and the
-/// dynamic head), and inside `compositing` only the three meshes named in
-/// `eraseremove.zip` go. No other compositing mesh is ever touched.
+/// Erase only the `content/avatar` folders and files named in
+/// `eraseremove.zip`: the abilities, scripts, ugcValidation and unification
+/// folders, defaultDynamicHead.rbxm, the deprecated animate-children file,
+/// headA to headP, and the three compositing meshes. Every other avatar file
+/// stays untouched.
 fn clean_avatar(install: &Install, report: &mut Report) {
     let dir = install.content().join("avatar");
     let mut batch = Batch::default();
-    let Ok(entries) = fs::read_dir(&dir) else { return };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        let path = entry.path();
-        if name == "compositing" && path.is_dir() {
-            for erase in rules::COMPOSITING_ERASE_FILES {
-                batch.purge(&path.join(erase));
-            }
-        } else {
-            batch.purge(&path);
-        }
+    for name in rules::AVATAR_JUNK_DIRS {
+        batch.purge(&dir.join(name));
     }
-    batch.report(report, "Erased Avatar runtime bloat (kept the unlisted compositing meshes)");
+    for rel in rules::AVATAR_JUNK_FILES {
+        batch.purge(&dir.join(rel));
+    }
+    for rel in rules::COMPOSITING_ERASE_FILES {
+        batch.purge(&dir.join("compositing").join(rel));
+    }
+    batch.report(report, "Erased eraseremove.zip Avatar files (kept every unlisted Avatar file)");
 }
 
 /// Erase the font families Roblox ships inside `content/fonts` that the player
@@ -1738,21 +1735,17 @@ pub fn verify(install: &Install) -> Status {
     for name in rules::TEXTURE_JUNK_FILES {
         add(&textures.join(name), &mut bytes, &mut items);
     }
-    // Avatar runtime bloat: everything outside compositing, plus the three
-    // erased compositing meshes. No other compositing mesh counts as bloat.
+    // Avatar bloat: only the folders and files named in eraseremove.zip.
+    // Every unlisted avatar file stays and never counts as bloat.
     let avatar = content.join("avatar");
-    if let Ok(entries) = fs::read_dir(&avatar) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            let path = entry.path();
-            if name == "compositing" && path.is_dir() {
-                for erase in rules::COMPOSITING_ERASE_FILES {
-                    add(&path.join(erase), &mut bytes, &mut items);
-                }
-            } else {
-                add(&path, &mut bytes, &mut items);
-            }
-        }
+    for name in rules::AVATAR_JUNK_DIRS {
+        add(&avatar.join(name), &mut bytes, &mut items);
+    }
+    for rel in rules::AVATAR_JUNK_FILES {
+        add(&avatar.join(rel), &mut bytes, &mut items);
+    }
+    for rel in rules::COMPOSITING_ERASE_FILES {
+        add(&avatar.join("compositing").join(rel), &mut bytes, &mut items);
     }
     for name in rules::ROOT_JUNK_DIRS {
         add(&install.root.join(name), &mut bytes, &mut items);
@@ -2294,6 +2287,11 @@ mod tests {
         fs::write(version.join("content/avatar/morpherEditorR15.rbxmx"), b"u").unwrap();
         fs::write(version.join("content/avatar/character.rbxm"), b"keep").unwrap();
         fs::write(version.join("content/avatar/characterR15.rbxm"), b"keep-r15").unwrap();
+        for rel in ["characterR6NoFace.rbxm", "defaultPants.rbxm", "defaultShirt.rbxm", "morpherEditorR6.rbxmx", "meshes/torso.mesh"] {
+            let path = version.join("content/avatar").join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"keep-unlisted").unwrap();
+        }
         fs::write(version.join("content/sky/clouds.dds"), vec![3u8; 1024]).unwrap();
         fs::write(version.join("content/sky/bn.dds"), b"skybox").unwrap();
         fs::write(version.join("content/sky/moon.jpg"), b"moon").unwrap();
@@ -2353,24 +2351,42 @@ mod tests {
     }
 
     #[test]
-    fn clean_avatar_keeps_only_unlisted_compositing_meshes() {
+    fn clean_avatar_erases_only_eraseremove_paths_and_keeps_the_rest() {
         let (base, install) = sandbox("avatarclean");
         let mut report = Report::default();
         clean_avatar(&install, &mut report);
         let avatar = install.content().join("avatar");
         assert!(report.removed_items > 0);
         for dir in rules::AVATAR_JUNK_DIRS {
-            assert!(!avatar.join(dir).exists(), "avatar/{dir} must be erased");
+            assert!(!avatar.join(dir).exists(), "avatar/{dir} is named in eraseremove.zip and must be erased");
         }
         for rel in rules::AVATAR_JUNK_FILES {
-            assert!(!avatar.join(rel).exists(), "avatar/{rel} must be erased");
+            assert!(!avatar.join(rel).exists(), "avatar/{rel} is named in eraseremove.zip and must be erased");
         }
         for rel in rules::COMPOSITING_ERASE_FILES {
             assert!(!avatar.join("compositing").join(rel).exists(), "compositing/{rel} must be erased");
         }
-        assert_eq!(fs::read(avatar.join("compositing/CompositQuad.mesh")).unwrap(), b"keep");
-        assert_eq!(fs::read(avatar.join("compositing/CompositPantsTemplate.mesh")).unwrap(), b"keep-pants");
-        assert_eq!(fs::read(avatar.join("compositing/R15CompositTorsoBase.mesh")).unwrap(), b"keep-r15");
+        // Every avatar file not named in eraseremove.zip stays.
+        for (rel, want) in [
+            ("compositing/CompositQuad.mesh", b"keep".as_slice()),
+            ("compositing/CompositPantsTemplate.mesh", b"keep-pants"),
+            ("compositing/R15CompositTorsoBase.mesh", b"keep-r15"),
+            ("animations/humanoidR15.rbxm", b"keep"),
+            ("animations/humanoidR15_DEPRECATED_20260902.rbxm", b"dead"),
+            ("animations/humanoidR15AnimateChildren.rbxm", b"keep"),
+            ("character.rbxm", b"keep"),
+            ("characterR15.rbxm", b"keep-r15"),
+            ("characterR15DynamicHeadV2.rbxm", b"dynamic-head"),
+            ("characterR6NoFace.rbxm", b"keep-unlisted"),
+            ("defaultPants.rbxm", b"keep-unlisted"),
+            ("defaultShirt.rbxm", b"keep-unlisted"),
+            ("heads/head.mesh", b"head"),
+            ("meshes/torso.mesh", b"keep-unlisted"),
+            ("morpherEditorR15.rbxmx", b"u"),
+            ("morpherEditorR6.rbxmx", b"keep-unlisted"),
+        ] {
+            assert_eq!(fs::read(avatar.join(rel)).unwrap(), want, "avatar/{rel} is not in eraseremove.zip and must stay");
+        }
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -2506,8 +2522,8 @@ mod tests {
             assert!(crate::custom::has_emote_marker(&data), "{} carries the Miden marker", spec.rel);
             assert_eq!(fs::read(backup.join("Emotes").join(spec.rel)).unwrap(), b"orig-emote", "{} original backed up", spec.rel);
         }
-        // Avatar runtime bloat is erased outside compositing; only the
-        // compositing meshes not named in eraseremove.zip stay.
+        // Only the avatar folders and files named in eraseremove.zip go; every
+        // other shipped avatar file stays.
         for dir in rules::AVATAR_JUNK_DIRS {
             assert!(!install.content().join("avatar").join(dir).exists(), "avatar/{dir} must be erased");
         }
@@ -2517,9 +2533,18 @@ mod tests {
         for rel in rules::COMPOSITING_ERASE_FILES {
             assert!(!install.content().join("avatar/compositing").join(rel).exists(), "compositing/{rel} must be erased");
         }
-        assert_eq!(fs::read(install.content().join("avatar/compositing/CompositQuad.mesh")).unwrap(), b"keep");
-        assert_eq!(fs::read(install.content().join("avatar/compositing/CompositPantsTemplate.mesh")).unwrap(), b"keep-pants");
-        assert_eq!(fs::read(install.content().join("avatar/compositing/R15CompositTorsoBase.mesh")).unwrap(), b"keep-r15");
+        for (rel, want) in [
+            ("compositing/CompositQuad.mesh", b"keep".as_slice()),
+            ("compositing/CompositPantsTemplate.mesh", b"keep-pants"),
+            ("compositing/R15CompositTorsoBase.mesh", b"keep-r15"),
+            ("character.rbxm", b"keep"),
+            ("characterR15.rbxm", b"keep-r15"),
+            ("characterR15DynamicHeadV2.rbxm", b"dynamic-head"),
+            ("heads/head.mesh", b"head"),
+            ("morpherEditorR15.rbxmx", b"u"),
+        ] {
+            assert_eq!(fs::read(install.content().join("avatar").join(rel)).unwrap(), want, "avatar/{rel} stays");
+        }
         assert!(!install.content().join("textures/AvatarEditorImages").exists(), "AvatarEditorImages is erased");
         assert!(!install.content().join("textures/plastic").exists(), "plastic textures are erased");
         for rel in rules::TEXTURE_JUNK_FILES {
@@ -2664,19 +2689,22 @@ mod tests {
         optimize(&install, &opts);
         assert!(verify(&install).optimized);
 
-        // A restored UI texture and restored Avatar runtime files count as
-        // bloat and the next pass restyles and erases them again.
+        // A restored UI texture and a restored avatar file named in
+        // eraseremove.zip count as bloat; the next pass restyles and erases
+        // them again. An unlisted avatar file never counts as bloat.
         release_locks(&install);
         let old_ui = crate::png::encode(&crate::png::Image { w: 1, h: 1, rgba: vec![10, 20, 30, 255] });
         fs::write(install.content().join("textures/ui/health.png"), &old_ui).unwrap();
         fs::create_dir_all(install.content().join("avatar/heads")).unwrap();
-        fs::write(install.content().join("avatar/heads/head.mesh"), b"restored-head").unwrap();
+        fs::write(install.content().join("avatar/heads/headA.mesh"), b"restored-head").unwrap();
+        fs::write(install.content().join("avatar/heads/headQ.mesh"), b"unlisted-head").unwrap();
         let restored = verify(&install);
         assert!(!restored.optimized);
         assert!(restored.bloat_items >= 2, "{restored:?}");
         optimize(&install, &opts);
         assert!(crate::custom::has_ui_marker(&fs::read(install.content().join("textures/ui/health.png")).unwrap()));
-        assert!(!install.content().join("avatar/heads").exists(), "the repair must not bring avatar heads back");
+        assert!(!install.content().join("avatar/heads/headA.mesh").exists(), "a listed avatar head must be erased again");
+        assert!(install.content().join("avatar/heads/headQ.mesh").is_file(), "an unlisted avatar head must stay");
         assert!(verify(&install).optimized);
 
         release_locks(&install);

@@ -2,6 +2,13 @@
 
 All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag and the GitHub release.
 
+## 1.10.2 — 2026-12-28
+
+- **Avatar restored except the eraseremove.zip paths:** Miden now erases only the `content/avatar` folders and files named in `eraseremove.zip`: `abilities`, `scripts`, `ugcValidation`, `unification`, `defaultDynamicHead.rbxm`, the deprecated `animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm`, `heads/headA.mesh` to `heads/headP.mesh` and the three compositing meshes. Every other shipped avatar file stays: animations, character models, `heads/head.mesh`, all `meshes`, both morpher editors, default clothing and the other 16 compositing meshes. `verify` flags only the listed paths, and regression tests cover the kept files.
+- **Smaller Miden mark on emote wheels:** the centre mark is now 27% of the wheel diameter instead of 40%, so it sits compact inside the dark-glass medallion and the rim stays the focus. A test checks the smaller mark bounds.
+- **Web performance graph and smoother motion:** the benchmark section now has a 60 s frame-rate graph with Miden in green above the Bootstrapper line in red, three comparison metrics (average FPS, 1% low and frame time), smooth line drawing when scrolled into view and pulsing endpoint. Cards, tabs, carousel, reveal, the aura backdrop and hero mark use smoother easing; reduced-motion turns all of it off. The missing space in the social meta descriptions is fixed.
+- **Live install and tests:** the 52 unlisted avatar files are restored on the live install, the install is verified optimized and locked, the Roblox launch and the 1.10.1 to 1.10.2 auto-update are tested. README, site and changelog match the new avatar rule, emote mark and benchmark.
+
 ## 1.10.1 — 2026-12-28
 
 - **Restore can never bring erased files back:** Uninstall and `--restore` now restore only the single `BuilderSans-Regular.otf` slot from `backup/Fonts`, so stale copies of the erased Bold, ExtraBold and Medium weights can never return. Revert also refuses a backup `face.png` that is a copy of a Miden face and skips generated 64x64 ForceField maps in `backup/Particles`; a generated ForceField map with no valid original backup is removed instead of restored. Regression tests cover all three cases.

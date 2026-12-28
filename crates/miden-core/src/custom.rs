@@ -274,9 +274,9 @@ fn draw_center(layer: &mut Layer, dx: f32, dy: f32, s: f32, hole_r: f32) {
     let ring_w = (s * 0.0032).max(1.0);
     let ring_cov = clamp01(ring_w * 0.5 + 0.5 - (dist - (hole_r - ring_w * 0.6)).abs());
     layer.over(ring_col, ring_cov * 0.62 * cov);
-    // Miden mark.
+    // Miden mark: compact inside the medallion so the rim stays the star.
     let logo = logo_image();
-    let l = s * 0.40;
+    let l = s * 0.27;
     let u = (dx + l * 0.5) / l;
     let v = (dy + l * 0.5) / l;
     let a = logo_alpha(logo, u, v);
@@ -1303,9 +1303,29 @@ mod tests {
         assert!((115..=190).contains(&medallion), "medallion is translucent glass: {medallion}");
         assert!(a(394, 200) > 140, "hairline rim is crisp: {}", a(394, 200));
         // The mark is bright near the centre; the medallion background is dark.
+        // It stays compact: the bright mark fits inside the centre medal.
         let i = ((200 * 400 + 200) * 4) as usize;
         let bright = decoded.rgba.chunks_exact(4).filter(|p| p[3] > 220 && p[0] > 180).count();
         assert!(bright > 100, "the Miden mark is drawn in the centre (centre pixel {:?})", &decoded.rgba[i..i + 4]);
+        // Only the mark is bright inside the dark medallion (radius under 82).
+        // A 0.27 scale keeps every mark pixel inside 57 px of the centre; the
+        // old 0.40 logo reached 80 px.
+        let mut max_extent = 0.0f32;
+        for y in 0..400u32 {
+            for x in 0..400u32 {
+                let dx = x as f32 + 0.5 - 200.0;
+                let dy = y as f32 + 0.5 - 200.0;
+                if (dx * dx + dy * dy).sqrt() >= 82.0 {
+                    continue;
+                }
+                let p = &decoded.rgba[((y * 400 + x) * 4) as usize..((y * 400 + x) * 4 + 4) as usize];
+                if p[3] > 210 && p[0] > 180 {
+                    max_extent = max_extent.max(dx.abs()).max(dy.abs());
+                }
+            }
+        }
+        assert!(max_extent > 20.0, "the Miden mark is visible in the centre: {max_extent}");
+        assert!(max_extent <= 400.0 * 0.27 * 0.5 + 3.0, "the Miden mark stays compact: {max_extent}");
     }
 
     #[test]

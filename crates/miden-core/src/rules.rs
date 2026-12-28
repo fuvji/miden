@@ -4,12 +4,12 @@
 //! editors and tools, dead or test files, Avatar bloat, and desktop-unused UI
 //! textures. The build is stripped to the launch anchors: seven patch configs,
 //! two place shells, BuilderIcons fonts and map, the two runtime model packs,
-//! one UI font slot (`BuilderSans-Regular.otf`), and the three compositing
-//! meshes not named in the eraseremove list. Everything else in
-//! `content/avatar` is erased, as are sky, sounds, thumbnail models, the app
+//! one UI font slot (`BuilderSans-Regular.otf`), and every `content/avatar`
+//! file not named in the eraseremove list. Only the avatar folders and files
+//! named in that list are erased. Sky, sounds, thumbnail models, the app
 //! texture pack, FoundationImages, the console-only TenFoot emote art, the
-//! Avatar editor art and every other shipped font. `content/textures/ui`
-//! stays and gets the Miden frosted-glass style.
+//! Avatar editor art and every other shipped font are erased.
+//! `content/textures/ui` stays and gets the Miden frosted-glass style.
 
 use crate::model::Platform;
 
@@ -180,21 +180,30 @@ pub const JUNK_PLACE_MARKERS: &[&str] = &["Test.rbxl", "UnitTest", "VRFTUX", "Ma
 pub const FONT_SLOTS: [&str; 1] = ["BuilderSans-Regular.otf"];
 pub const FONT_FAMILY_KEEP: &str = "families/BuilderSans.json";
 
-/// Extra `content/avatar` folders and loose files erased after the
-/// eraseremove list. The `compositing` folder stays except for the three
-/// meshes listed in [`COMPOSITING_ERASE_FILES`]; no other compositing mesh
-/// is touched.
-pub const AVATAR_JUNK_DIRS: &[&str] = &["abilities", "animations", "heads", "meshes", "scripts", "ugcValidation", "unification"];
+/// Exactly the `content/avatar` folders and files named in `eraseremove.zip`.
+/// Every other shipped `content/avatar` file stays: animations, character
+/// models, heads other than headA to headP, meshes, morpher editors, default
+/// clothing and every compositing mesh not in [`COMPOSITING_ERASE_FILES`].
+pub const AVATAR_JUNK_DIRS: &[&str] = &["abilities", "scripts", "ugcValidation", "unification"];
 pub const AVATAR_JUNK_FILES: &[&str] = &[
-    "character.rbxm",
-    "characterR15.rbxm",
-    "characterR15DynamicHeadV2.rbxm",
-    "characterR6NoFace.rbxm",
     "defaultDynamicHead.rbxm",
-    "defaultPants.rbxm",
-    "defaultShirt.rbxm",
-    "morpherEditorR15.rbxmx",
-    "morpherEditorR6.rbxmx",
+    "animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm",
+    "heads/headA.mesh",
+    "heads/headB.mesh",
+    "heads/headC.mesh",
+    "heads/headD.mesh",
+    "heads/headE.mesh",
+    "heads/headF.mesh",
+    "heads/headG.mesh",
+    "heads/headH.mesh",
+    "heads/headI.mesh",
+    "heads/headJ.mesh",
+    "heads/headK.mesh",
+    "heads/headL.mesh",
+    "heads/headM.mesh",
+    "heads/headN.mesh",
+    "heads/headO.mesh",
+    "heads/headP.mesh",
 ];
 pub const COMPOSITING_ERASE_FILES: &[&str] = &["CompositFullAtlasBaseTexture.mesh", "CompositFullAtlasOverlayTexture.mesh", "CompositTShirt.mesh"];
 

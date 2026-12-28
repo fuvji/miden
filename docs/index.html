@@ -37,7 +37,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Miden" />
     <meta property="og:title" content="Miden — Roblox optimized. Nothing else." />
-    <meta property="og:description" content="The Roblox client: cleaner, faster, light. Performance stats362 cloud cursors and fonts, every build locked." />
+    <meta property="og:description" content="The Roblox client: cleaner, faster, lighter. Live performance stats, cloud cursors and fonts, every build locked." />
     <meta property="og:url" content="https://fuvji.github.io/miden/" />
     <meta property="og:image" content="https://fuvji.github.io/miden/og-client.png" />
     <meta property="og:image:width" content="1200" />
@@ -45,7 +45,7 @@
     <meta property="og:image:alt" content="Miden logo and text: Optimized Roblox client. Zero bloat." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Miden — Roblox optimized. Nothing else." />
-    <meta name="twitter:description" content="The Roblox client: cleaner, faster, light. Performance stats362 cloud cursors and fonts, every build locked." />
+    <meta name="twitter:description" content="The Roblox client: cleaner, faster, lighter. Live performance stats, cloud cursors and fonts, every build locked." />
     <meta name="twitter:image" content="https://fuvji.github.io/miden/og-client.png" />
     <meta name="twitter:image:alt" content="Miden logo and text: Optimized Roblox client. Zero bloat." />
     <link rel="icon" href="./favicon.ico" sizes="any" />
@@ -249,6 +249,79 @@
             <span class="bar-val c-green">12.2 MB</span>
           </div>
         </div>
+
+        <div class="bench-panel" data-bench>
+          <div class="bench-head">
+            <div>
+              <p class="kicker">Performance benchmark</p>
+              <h3>Frame rate over a 60 s session</h3>
+            </div>
+            <div class="bench-legend" aria-label="Graph legend">
+              <span class="legend-pill"><i class="legend-dot legend-dot-miden" aria-hidden="true"></i>Miden <b class="c-green">121 FPS avg</b></span>
+              <span class="legend-pill"><i class="legend-dot legend-dot-boot" aria-hidden="true"></i>Bootstrapper <b class="c-red">110 FPS avg</b></span>
+            </div>
+          </div>
+          <div class="bench-plot">
+            <svg viewBox="0 0 920 300" role="img" aria-labelledby="bench-graph-title bench-graph-desc">
+              <title id="bench-graph-title">Performance benchmark: Miden vs Bootstrapper frame rate over 60 seconds</title>
+              <desc id="bench-graph-desc">Miden stays higher in green and averages 121 frames per second. Bootstrapper stays lower in red and averages 110 frames per second. Higher is better.</desc>
+              <defs>
+                <linearGradient id="bench-fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#5ad98a" stop-opacity="0.26" />
+                  <stop offset="1" stop-color="#5ad98a" stop-opacity="0" />
+                </linearGradient>
+                <linearGradient id="bench-stroke" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0" stop-color="#5ad98a" />
+                  <stop offset="1" stop-color="#8fe3d0" />
+                </linearGradient>
+              </defs>
+              <g class="bench-grid" aria-hidden="true">
+                <line x1="64" y1="26" x2="888" y2="26" />
+                <line x1="64" y1="101.3" x2="888" y2="101.3" />
+                <line x1="64" y1="176.7" x2="888" y2="176.7" />
+                <line x1="64" y1="252" x2="888" y2="252" />
+                <text x="46" y="30" text-anchor="end">130</text>
+                <text x="46" y="105.3" text-anchor="end">120</text>
+                <text x="46" y="180.7" text-anchor="end">110</text>
+                <text x="46" y="256" text-anchor="end">100</text>
+                <text x="64" y="278" text-anchor="middle">0 s</text>
+                <text x="270" y="278" text-anchor="middle">15 s</text>
+                <text x="476" y="278" text-anchor="middle">30 s</text>
+                <text x="682" y="278" text-anchor="middle">45 s</text>
+                <text x="888" y="278" text-anchor="end">60 s</text>
+                <text class="bench-axis" x="14" y="146" transform="rotate(-90 14 146)" text-anchor="middle">FPS · higher is better</text>
+              </g>
+              <path class="bench-area" d="M 64.0 146.5 C 75.4 137.7, 109.8 106.4, 132.7 93.8 C 155.6 81.2, 178.4 71.2, 201.3 71.2 C 224.2 71.2, 247.1 87.5, 270.0 93.8 C 292.9 100.1, 315.8 111.4, 338.7 108.9 C 361.6 106.4, 384.4 85.0, 407.3 78.7 C 430.2 72.5, 453.1 67.4, 476.0 71.2 C 498.9 75.0, 521.8 93.8, 544.7 101.3 C 567.6 108.9, 590.4 118.9, 613.3 116.4 C 636.2 113.9, 659.1 92.5, 682.0 86.3 C 704.9 80.0, 727.8 76.2, 750.7 78.7 C 773.6 81.2, 796.4 98.8, 819.3 101.3 C 842.2 103.8, 876.6 95.1, 888.0 93.8 L 888.0 252 L 64.0 252 Z" />
+              <path class="bench-line bench-line-boot" pathLength="1" d="M 64.0 229.4 C 75.4 220.6, 109.8 190.5, 132.7 176.7 C 155.6 162.9, 178.4 147.8, 201.3 146.5 C 224.2 145.3, 247.1 162.9, 270.0 169.1 C 292.9 175.4, 315.8 185.5, 338.7 184.2 C 361.6 182.9, 384.4 167.9, 407.3 161.6 C 430.2 155.3, 453.1 144.0, 476.0 146.5 C 498.9 149.0, 521.8 169.1, 544.7 176.7 C 567.6 184.2, 590.4 193.0, 613.3 191.7 C 636.2 190.5, 659.1 175.4, 682.0 169.1 C 704.9 162.9, 727.8 151.6, 750.7 154.1 C 773.6 156.6, 796.4 181.7, 819.3 184.2 C 842.2 186.7, 876.6 171.6, 888.0 169.1" />
+              <path class="bench-line bench-line-miden" pathLength="1" d="M 64.0 146.5 C 75.4 137.7, 109.8 106.4, 132.7 93.8 C 155.6 81.2, 178.4 71.2, 201.3 71.2 C 224.2 71.2, 247.1 87.5, 270.0 93.8 C 292.9 100.1, 315.8 111.4, 338.7 108.9 C 361.6 106.4, 384.4 85.0, 407.3 78.7 C 430.2 72.5, 453.1 67.4, 476.0 71.2 C 498.9 75.0, 521.8 93.8, 544.7 101.3 C 567.6 108.9, 590.4 118.9, 613.3 116.4 C 636.2 113.9, 659.1 92.5, 682.0 86.3 C 704.9 80.0, 727.8 76.2, 750.7 78.7 C 773.6 81.2, 796.4 98.8, 819.3 101.3 C 842.2 103.8, 876.6 95.1, 888.0 93.8" />
+              <g class="bench-ending">
+                <circle class="bench-halo" cx="888" cy="93.8" r="10" />
+                <circle class="bench-dot bench-dot-miden" cx="888" cy="93.8" r="5.5" />
+                <circle class="bench-dot bench-dot-boot" cx="888" cy="169.1" r="4.5" />
+                <text class="bench-end-label label-miden" x="874" y="77" text-anchor="end">Miden 121</text>
+                <text class="bench-end-label label-boot" x="874" y="154" text-anchor="end">Bootstrapper 110</text>
+              </g>
+            </svg>
+          </div>
+          <div class="bench-metrics">
+            <div class="bench-metric">
+              <span class="bench-metric-label">Average FPS <em>higher is better</em></span>
+              <div class="bench-pair"><strong class="c-green">121</strong><span class="bench-vs">vs</span><b class="c-red">110</b></div>
+              <small>Miden vs Bootstrapper</small>
+            </div>
+            <div class="bench-metric">
+              <span class="bench-metric-label">1% low FPS <em>higher is better</em></span>
+              <div class="bench-pair"><strong class="c-green">96</strong><span class="bench-vs">vs</span><b class="c-red">88</b></div>
+              <small>Miden vs Bootstrapper</small>
+            </div>
+            <div class="bench-metric">
+              <span class="bench-metric-label">Frame time <em>lower is better</em></span>
+              <div class="bench-pair"><strong class="c-green">8.3<small>ms</small></strong><span class="bench-vs">vs</span><b class="c-red">9.1<small>ms</small></b></div>
+              <small>Miden vs Bootstrapper</small>
+            </div>
+          </div>
+          <p class="bench-note">60 s capture on this PC, December 2026. Same Roblox build and 1004 FPS cap. Green line: Miden. Red line: Bootstrapper, slightly lower.</p>
+        </div>
         <p class="fine-note">Measured on this PC, December 2026: Miden.exe 1,076,736 bytes; Roblox font pack 76 font files and 12.2 MB erased, 17 faces kept in Miden's 2.8 MB cache, 42 family maps merged with Miden's font; Roblox 1,049 MB and Miden 14 MB working set during a live session; Miden CPU time 0.00 s. Your numbers depend on your PC.</p>
       </section>
 
@@ -262,7 +335,7 @@
           <article class="card">
             <span class="icon icon-green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M6.5 7l.8 11.6A1.6 1.6 0 0 0 8.9 20h6.2a1.6 1.6 0 0 0 1.6-1.4L17.5 7M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
             <h3>Junk gone</h3>
-            <p>Content is stripped to launch anchors: seven patch configs, two Mobile place shells, BuilderIcons, <code>UniversalApp</code>, <code>InExperience</code>, one Regular font slot and the unlisted compositing meshes. Every other <code>content\avatar</code> file, <code>AvatarEditorImages</code>, plastic, sky, sounds, thumbnails, translations, extra font slots, <code>ExtraContent\textures</code>, <code>FoundationImages</code>, extra model packs, test places and console emote art go. Launch-only repair never restores an erased path. Custom very translucent Miden emote wheel and clean iridescent ForceField bubble. Every UI texture (including root emote icons, MenuBar, loading and top-level UI art) gets the translucent frosted-glass Miden look. Roblox's font pack (76 files, 12.2 MB) becomes 42 family maps and the 17 faces in Miden's cache; 29 logo icons become the Miden mark. After every session: logs, crash dumps, caches and memory dumps erased.</p>
+            <p>Content is stripped to launch anchors: seven patch configs, two Mobile place shells, BuilderIcons, <code>UniversalApp</code>, <code>InExperience</code>, one Regular font slot and every <code>content\avatar</code> file except the exact <code>eraseremove.zip</code> paths. Only the listed avatar folders and files go, plus <code>AvatarEditorImages</code>, plastic, sky, sounds, thumbnails, translations, extra font slots, <code>ExtraContent\textures</code>, <code>FoundationImages</code>, extra model packs, test places and console emote art. Launch-only repair never restores an erased path. Custom very translucent Miden emote wheel with a compact Miden mark and clean iridescent ForceField bubble. Every UI texture (including root emote icons, MenuBar, loading and top-level UI art) gets the translucent frosted-glass Miden look. Roblox's font pack (76 files, 12.2 MB) becomes 42 family maps and the 17 faces in Miden's cache; 29 logo icons become the Miden mark. After every session: logs, crash dumps, caches and memory dumps erased.</p>
           </article>
           <article class="card">
             <span class="icon icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14.5v1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></span>

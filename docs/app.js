@@ -188,6 +188,30 @@
     show(0);
   }
 
+  // ---------- Benchmark graph animation ----------
+
+  const bench = document.querySelector("[data-bench]");
+  if (bench) {
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || !("IntersectionObserver" in window)) {
+      bench.classList.add("is-live");
+    } else {
+      bench.classList.add("bench-anim");
+      const benchObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              bench.classList.add("is-live");
+              benchObserver.unobserve(entry.target);
+            }
+          }
+        },
+        { threshold: 0.28 },
+      );
+      benchObserver.observe(bench);
+    }
+  }
+
   // ---------- Reveal on scroll ----------
 
   if ("IntersectionObserver" in window) {
