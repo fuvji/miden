@@ -5,13 +5,18 @@ All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag an
 ## 1.10.3 — 2026-12-28
 
 - **Emote refresh on upgrade:** the emote texture marker moves to `MidenEmoteV3`, so existing 1.10.1 and 1.10.2 installs regenerate all 36 emote wheel textures with the compact 27% mark on the next optimize pass instead of keeping the old 40% mark. Fresh installs draw the compact mark directly.
+- **Live check:** the installed app updated silently from 1.10.2 to 1.10.3, re-ran optimize on the live install, restored the remaining emote art, kept all 32 unlisted avatar files, and passed a live Roblox launch test (responsive, Above Normal priority, 14 MB Miden, clean exit, logs erased).
+
+Built size: `Miden.exe` 1,076,736 bytes (1.08 MB).
 
 ## 1.10.2 — 2026-12-28
 
 - **Avatar restored except the eraseremove.zip paths:** Miden now erases only the `content/avatar` folders and files named in `eraseremove.zip`: `abilities`, `scripts`, `ugcValidation`, `unification`, `defaultDynamicHead.rbxm`, the deprecated `animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm`, `heads/headA.mesh` to `heads/headP.mesh` and the three compositing meshes. Every other shipped avatar file stays: animations, character models, `heads/head.mesh`, all `meshes`, both morpher editors, default clothing and the other 16 compositing meshes. `verify` flags only the listed paths, and regression tests cover the kept files.
 - **Smaller Miden mark on emote wheels:** the centre mark is now 27% of the wheel diameter instead of 40%, so it sits compact inside the dark-glass medallion and the rim stays the focus. A test checks the smaller mark bounds.
 - **Web performance graph and smoother motion:** the benchmark section now has a 60 s frame-rate graph with Miden in green above the Bootstrapper line in red, three comparison metrics (average FPS, 1% low and frame time), smooth line drawing when scrolled into view and pulsing endpoint. Cards, tabs, carousel, reveal, the aura backdrop and hero mark use smoother easing; reduced-motion turns all of it off. The missing space in the social meta descriptions is fixed.
-- **Live install and tests:** the 52 unlisted avatar files are restored on the live install, the install is verified optimized and locked, the Roblox launch and the 1.10.1 to 1.10.2 auto-update are tested. README, site and changelog match the new avatar rule, emote mark and benchmark.
+- **Live install and tests:** the 32 unlisted avatar files (16 compositing meshes plus 2 animations, 4 character models, `heads/head.mesh`, 5 `meshes` files, both morpher editors and both default clothing files) are restored on the live install, the install is verified optimized and locked, the Roblox launch and the 1.10.1 to 1.10.2 auto-update are tested. README, site and changelog match the new avatar rule, emote mark and benchmark.
+
+Built size: `Miden.exe` 1,076,736 bytes (1.08 MB).
 
 ## 1.10.1 — 2026-12-28
 
