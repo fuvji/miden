@@ -284,6 +284,30 @@ pub const LOGO_TEXTURES: &[&str] = &[
     "ui/InspectMenu/ico_robux@3x.png",
 ];
 
+/// Top-level UI art in `content/textures` outside `ui/` that also gets the
+/// Miden frosted-glass style. Cursors, the face decal, logos and cleared
+/// bloated files are not in this list.
+pub const UI_EXTRA_FILES: &[&str] = &[
+    "DarkThemeLoadingCircle.png",
+    "Icon_Stream_Off.png",
+    "Icon_Stream_Off@2x.png",
+    "Icon_Stream_Off@3x.png",
+    "LightThemeLoadingCircle.png",
+    "SurfacesDefault.png",
+    "blackBkg_round.png",
+    "blackBkg_square.png",
+    "blockUpperLeft.png",
+    "chatBubble_bot_notifyGray_dotDotDot.png",
+    "collapsibleArrowDown.png",
+    "collapsibleArrowRight.png",
+    "menuDownArrow.png",
+    "meshPartFallback.png",
+    "smallWhiteCircle.png",
+    "translateIcon.png",
+    "translateIconDark.png",
+    "whiteCircle.png",
+];
+
 /// Bloated particle, default-effect and environment textures in
 /// `content/textures`, replaced by a 1x1 fully transparent PNG: nothing is
 /// drawn, but a valid PNG stays so Roblox's asset loading never breaks.

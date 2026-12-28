@@ -315,8 +315,8 @@ fn clean_avatar(install: &Install, report: &mut Report) {
 }
 
 /// Erase the font families Roblox ships inside `content/fonts` that the player
-/// does not use: only the four Builder Sans UI slots (written by the font
-/// logic) and `families/BuilderSans.json` stay as shipped. Before erasing, the
+/// does not use: only the single Builder Sans Regular UI slot (written by the
+/// font logic) and `families/BuilderSans.json` stay as shipped. Before erasing, the
 /// faces of the built-in fonts Miden's Fonts menu offers move to Miden's own
 /// `roblox-fonts` folder, so every built-in font stays one click away without
 /// adding a byte to Miden.exe. `ensure_font_families` then writes one tiny
@@ -369,8 +369,8 @@ fn is_mapped_family(rel_path: &str) -> bool {
 }
 
 /// Write the mapped font family files: every family Roblox knows points at
-/// the four Builder Sans slots, so in-game text in any font family renders
-/// with the active Miden font. BuilderSans.json stays Roblox's own file when
+/// the single Builder Sans Regular slot, so in-game text in any font family
+/// renders with the active Miden font. BuilderSans.json stays Roblox's own file when
 /// present; a missing one gets a mapped copy so verify can always pass.
 fn ensure_font_families(install: &Install, report: &mut Report) {
     let dir = install.content().join("fonts").join("families");
@@ -970,8 +970,9 @@ fn fonts_match_with(install: &Install, source: &payload::FontSource, backup_dir:
     true
 }
 
-/// Put the selected font into Roblox's four Builder Sans UI slots. Roblox's
-/// originals are backed up once so Builder Sans and Uninstall can put them back.
+/// Put the selected font into Roblox's single Builder Sans Regular UI slot.
+/// Roblox's original is backed up once so Builder Sans and Uninstall can put
+/// it back.
 fn install_fonts_with(install: &Install, source: &payload::FontSource, backup_dir: Option<&Path>, font_cache: &Path, report: &mut Report) {
     let target = install.content().join("fonts");
     if *source == payload::FontSource::Original {
@@ -1307,6 +1308,12 @@ fn save_backup_once(path: &Path, data: &[u8]) {
     let _ = fs::write(path, data);
 }
 
+/// True for one of Miden's own 64x64 DXT5 ForceField bubble maps. Used to
+/// refuse to back up or restore a generated map in place of Roblox's original.
+fn is_generated_forcefield(data: &[u8]) -> bool {
+    data.len() == 128 + 64 * 64 * 16 && data.starts_with(b"DDS ") && data.get(84..88) == Some(b"DXT5")
+}
+
 /// Draw the Miden emote wheel over Roblox's wheel textures and write the two
 /// ForceField bubble maps. Roblox's originals are backed up once under
 /// `backup/Emotes` and `backup/Particles` so Uninstall can put them back.
@@ -1346,7 +1353,9 @@ fn install_custom_textures(install: &Install, backup_dir: Option<&Path>, report:
             continue;
         }
         if let (Some(dir), Some(orig)) = (backup_dir, current.as_deref()) {
-            save_backup_once(&dir.join("Particles").join(name), orig);
+            if !is_generated_forcefield(orig) {
+                save_backup_once(&dir.join("Particles").join(name), orig);
+            }
         }
         let _ = fs::create_dir_all(&particles);
         clear_readonly(&target);
@@ -1367,20 +1376,35 @@ fn install_custom_textures(install: &Install, backup_dir: Option<&Path>, report:
 
 // ---------- Miden UI style ----------
 
-/// Every PNG under `content/textures/ui` that gets the Miden look, as (full
-/// path, slash rel path). Left alone: the Miden emote wheel, the cleared
-/// obsolete folders, the Roblox logo slots and the Miden logo itself.
+/// Every UI PNG in `content/textures` that gets the Miden look, as (full
+/// path, slash rel path): everything under `ui/` except the emote wheel
+/// specs, the cleared obsolete folders and the logo slots, plus `MenuBar/`,
+/// `loading/` and the top-level UI art in `UI_EXTRA_FILES`.
 fn ui_targets(textures: &Path) -> Vec<(PathBuf, String)> {
     let mut files = Vec::new();
-    walk_files(&textures.join("ui"), &mut files);
+    for dir in ["ui", "MenuBar", "loading"] {
+        walk_files(&textures.join(dir), &mut files);
+    }
+    for rel in rules::UI_EXTRA_FILES {
+        let path = textures.join(rel);
+        if path.is_file() {
+            files.push(path);
+        }
+    }
     files.sort();
+    files.dedup();
     files
         .into_iter()
         .filter(|p| is_png_path(p))
         .filter_map(|path| {
             let rel = path.strip_prefix(textures).ok()?.to_string_lossy().replace('\\', "/");
-            if rel.starts_with("ui/Emotes/") {
-                return None;
+            if let Some(spec_rel) = rel.strip_prefix("ui/Emotes/") {
+                if crate::custom::EMOTE_SPECS.iter().any(|s| s.rel == spec_rel) {
+                    return None;
+                }
+                if crate::custom::EMOTE_JUNK_SUBDIRS.iter().any(|d| spec_rel == *d || spec_rel.starts_with(&format!("{d}/"))) {
+                    return None;
+                }
             }
             if rules::TRANSPARENT_TEXTURE_DIRS.iter().any(|d| rel == *d || rel.starts_with(&format!("{d}/"))) {
                 return None;
@@ -1425,7 +1449,8 @@ fn install_ui_style(install: &Install, backup_dir: Option<&Path>, report: &mut R
     let clear = clear_png();
     let backup_root = backup_dir.map(|d| d.join("UI"));
     let mut styled = 0u32;
-    let mut saved = 0u64;
+    let mut bytes_in = 0u64;
+    let mut bytes_out = 0u64;
     let mut failed = false;
     for (path, rel) in ui_targets(&textures) {
         let Ok(current) = fs::read(&path) else { continue };
@@ -1443,7 +1468,8 @@ fn install_ui_style(install: &Install, backup_dir: Option<&Path>, report: &mut R
         match fs::write(&path, &styled_png) {
             Ok(()) => {
                 styled += 1;
-                saved += (current.len() as u64).saturating_sub(styled_png.len() as u64);
+                bytes_in += current.len() as u64;
+                bytes_out += styled_png.len() as u64;
             }
             Err(_) => failed = true,
         }
@@ -1451,7 +1477,12 @@ fn install_ui_style(install: &Install, backup_dir: Option<&Path>, report: &mut R
     if failed {
         report.note("Could not style some UI textures; run Miden as administrator");
     } else if styled > 0 {
-        report.step(format!("Styled {styled} UI textures to the translucent Miden look ({} saved)", human_bytes(saved)));
+        let delta = if bytes_out <= bytes_in {
+            format!("{} saved", human_bytes(bytes_in - bytes_out))
+        } else {
+            format!("{} larger for sharper icons", human_bytes(bytes_out - bytes_in))
+        };
+        report.step(format!("Styled {styled} UI textures to the translucent Miden look ({delta})"));
     }
 }
 
@@ -1940,11 +1971,14 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
         }
         let face_backup = dir.join("Face").join("face.png");
         if let Ok(orig) = fs::read(&face_backup) {
-            let target = face_path(install);
-            lock::prepare_modify(&install.content());
-            clear_readonly(&target);
-            if fs::write(&target, orig).is_ok() {
-                report.step("Restored Roblox's original face texture");
+            // Never restore a stale copy of a Miden face as if it were Roblox's.
+            if orig != assets::FACE_PNG {
+                let target = face_path(install);
+                lock::prepare_modify(&install.content());
+                clear_readonly(&target);
+                if fs::write(&target, orig).is_ok() {
+                    report.step("Restored Roblox's original face texture");
+                }
             }
         }
         let font_backup = dir.join("Fonts");
@@ -1952,17 +1986,18 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
             let target = install.content().join("fonts");
             lock::prepare_modify(&install.content());
             let mut restored = 0u32;
-            if let Ok(entries) = fs::read_dir(&font_backup) {
-                for entry in entries.flatten() {
-                    let path = target.join(entry.file_name());
-                    clear_readonly(&path);
-                    if fs::copy(entry.path(), &path).is_ok() {
-                        restored += 1;
-                    }
+            // Restore only the single Builder Sans Regular slot. Anything else
+            // in the backup (such as the erased bold weights) must never come back.
+            for slot in payload::FONT_SLOTS {
+                let Ok(orig) = fs::read(font_backup.join(slot)) else { continue };
+                let path = target.join(slot);
+                clear_readonly(&path);
+                if fs::write(&path, &orig).is_ok() {
+                    restored += 1;
                 }
             }
             if restored > 0 {
-                report.step("Restored Roblox's original fonts");
+                report.step("Restored Roblox's original Builder Sans font");
             }
         }
         let logo_backup = dir.join("Logos");
@@ -2022,12 +2057,13 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
         let mut restored = 0u32;
         for (name, current) in crate::custom::forcefield_files() {
             let target = particles.join(name);
-            if let Ok(orig) = fs::read(dir.join("Particles").join(name)) {
+            let backup = fs::read(dir.join("Particles").join(name)).ok().filter(|d| !is_generated_forcefield(d));
+            if let Some(orig) = backup {
                 clear_readonly(&target);
-                if fs::write(&target, orig).is_ok() {
+                if fs::write(&target, &orig).is_ok() {
                     restored += 1;
                 }
-            } else if fs::read(&target).ok().as_deref() == Some(current.as_slice()) && remove_path(&target).is_some() {
+            } else if fs::read(&target).map(|d| is_generated_forcefield(&d) || d == current).unwrap_or(false) && remove_path(&target).is_some() {
                 restored += 1;
             }
         }
@@ -2176,7 +2212,16 @@ mod tests {
         }
         let ui_png = |rgba: Vec<u8>| crate::png::encode(&crate::png::Image { w: 1, h: 1, rgba });
         fs::write(version.join("content/textures/ui/health.png"), ui_png(vec![240, 250, 245, 255])).unwrap();
-        for rel in ["content/textures/ScreenshotHud_keep.png", "content/textures/ui/Settings/panel.png", "content/textures/ui/Shell/Icons/PlatformLogo.png"] {
+        for rel in [
+            "content/textures/ScreenshotHud_keep.png",
+            "content/textures/ui/Settings/panel.png",
+            "content/textures/ui/Shell/Icons/PlatformLogo.png",
+            "content/textures/ui/Emotes/EmotesIcon.png",
+            "content/textures/ui/Emotes/EmotesRadialIcon@2x.png",
+            "content/textures/MenuBar/icon.png",
+            "content/textures/loading/loadingCircle.png",
+            "content/textures/translateIcon.png",
+        ] {
             let path = version.join(rel);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, ui_png(vec![20, 24, 32, 255])).unwrap();
@@ -2504,7 +2549,16 @@ mod tests {
         assert!(clear_textures_match(&install));
         // Every UI PNG is restyled to the translucent Miden look; originals
         // are backed up under backup/UI. The Miden logo slots are not restyled.
-        for rel in ["ui/health.png", "ui/Settings/panel.png", "ui/TopBar/icon_menu.png"] {
+        for rel in [
+            "ui/health.png",
+            "ui/Settings/panel.png",
+            "ui/TopBar/icon_menu.png",
+            "ui/Emotes/EmotesIcon.png",
+            "ui/Emotes/EmotesRadialIcon@2x.png",
+            "MenuBar/icon.png",
+            "loading/loadingCircle.png",
+            "translateIcon.png",
+        ] {
             let data = fs::read(install.content().join("textures").join(rel)).unwrap();
             assert!(crate::custom::has_ui_marker(&data), "{rel} is Miden-styled");
             assert!(backup.join("UI").join(rel).is_file(), "{rel} original is backed up");
@@ -2810,9 +2864,33 @@ mod tests {
         opts.clean_logs = false;
         optimize(&install, &opts);
 
+        // Seed stale backup entries that must never be restored: erased bold
+        // fonts and a generated ForceField map saved as if it were Roblox's.
+        for extra in ["BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf", "BuilderSans-Medium.otf"] {
+            fs::write(backup.join("Fonts").join(extra), b"erased-extra").unwrap();
+        }
+        let mut stale_map = vec![0u8; 128 + 64 * 64 * 16];
+        stale_map[..4].copy_from_slice(b"DDS ");
+        stale_map[84..88].copy_from_slice(b"DXT5");
+        let particle_backup = backup.join("Particles");
+        fs::create_dir_all(&particle_backup).unwrap();
+        for (name, _) in crate::custom::forcefield_files() {
+            fs::write(particle_backup.join(name), &stale_map).unwrap();
+        }
+
         let report = revert(&install, Some(&backup));
         assert!(report.changed);
         assert!(!install.settings.join("ClientAppSettings.json").exists());
+        for extra in ["BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf", "BuilderSans-Medium.otf"] {
+            assert!(!install.content().join("fonts").join(extra).exists(), "erased font {extra} must never be restored");
+        }
+        for (name, _) in crate::custom::forcefield_files() {
+            assert!(!install.content().join("textures/particles").join(name).exists(), "generated bubble map {name} must not be restored as an original");
+        }
+        let ui_orig = crate::png::encode(&crate::png::Image { w: 1, h: 1, rgba: vec![20, 24, 32, 255] });
+        for rel in ["ui/Emotes/EmotesIcon.png", "ui/Emotes/EmotesRadialIcon@2x.png", "MenuBar/icon.png", "loading/loadingCircle.png", "translateIcon.png"] {
+            assert_eq!(fs::read(install.content().join("textures").join(rel)).unwrap(), ui_orig, "{rel} returns to Roblox's original on revert");
+        }
         assert_eq!(fs::read(install.content().join("textures/Cursors/ArrowCursor.png")).unwrap(), b"old-cursor");
         assert_eq!(fs::read(install.content().join("textures/face.png")).unwrap(), b"orig-face");
         assert_eq!(fs::read(install.content().join("fonts/BuilderSans-Regular.otf")).unwrap(), b"orig-font");

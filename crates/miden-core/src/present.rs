@@ -25,25 +25,6 @@ pub struct FrameRates {
     pub low: Option<f64>,
 }
 
-/// Frames per second from `frames` presents over `seconds`. `None` when no
-/// frame arrived (loading screen, minimized window): that is no reading, not 0.
-pub fn fps_over(frames: u64, seconds: f64) -> Option<f64> {
-    (frames > 0 && seconds > 0.0).then_some(frames as f64 / seconds)
-}
-
-/// The 1% low from per-sample frame rates: the average of the slowest 1% of
-/// the samples (at least one). `None` when there are no samples.
-pub fn one_percent_low(samples: &[f64]) -> Option<f64> {
-    if samples.is_empty() {
-        return None;
-    }
-    let mut sorted: Vec<f64> = samples.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let count = (sorted.len() / 100).max(1);
-    let slow: f64 = sorted[..count].iter().sum();
-    Some(slow / count as f64)
-}
-
 /// Frame rate and 1% low from per-frame intervals in milliseconds (oldest
 /// first, newest last).
 ///
@@ -128,9 +109,9 @@ mod imp {
     const INVALID_HANDLE: u64 = u64::MAX;
     /// `EVENT_TRACE_USE_MS_FLUSH_TIMER` (ntwmi.h): FlushTimer is in milliseconds.
     const EVENT_TRACE_USE_MS_FLUSH_TIMER: u32 = 0x0000_0010;
-    /// Flush every 50 ms at most; `sample` also calls ControlTrace(FLUSH) so
+    /// Flush every 100 ms at most; `sample` also calls ControlTrace(FLUSH) so
     /// events arrive every tick instead of in one-second batches.
-    const FLUSH_MS: u32 = 50;
+    const FLUSH_MS: u32 = 100;
     /// `EVENT_FILTER_TYPE_EVENT_ID` (evntrace.h).
     const EVENT_FILTER_TYPE_EVENT_ID: u32 = 0x8000_0200;
     /// DxgKrnl (Windows 11) and DXGI (Windows 10) providers and events.
@@ -810,24 +791,7 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::{fps_over, frame_stats, one_percent_low, FrameRates};
-
-    #[test]
-    fn frames_in_a_second_are_the_frame_rate_and_none_is_no_reading() {
-        assert_eq!(fps_over(60, 1.0), Some(60.0));
-        assert_eq!(fps_over(90, 1.5), Some(60.0));
-        assert_eq!(fps_over(0, 1.0), None);
-        assert_eq!(fps_over(10, 0.0), None);
-    }
-
-    #[test]
-    fn one_percent_low_is_the_slowest_slice() {
-        assert_eq!(one_percent_low(&[]), None);
-        assert_eq!(one_percent_low(&[120.0]), Some(120.0));
-        let samples: Vec<f64> = (1..=200).map(|n| n as f64).collect();
-        // Slowest 1% of 200 samples = the two lowest (1 and 2).
-        assert_eq!(one_percent_low(&samples), Some(1.5));
-    }
+    use super::{frame_stats, FrameRates};
 
     #[test]
     fn frame_stats_use_frame_intervals_for_fps_and_true_one_percent_low() {
