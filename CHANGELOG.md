@@ -5,7 +5,7 @@
 - **Safer Roblox storage merge:** if `LocalStorage/appStorage.json` is malformed or not a JSON object, Miden now leaves the file unchanged instead of replacing it, so user data is never wiped. Clean-start settings still rewrite listed keys on the first pass and only add missing keys later.
 - **Tested pick order and fresh docs:** cursor and font sorting now share one helper with a test that favorites stay first, the active pick sits right after them, and every other item follows. The Cursors, Fonts and panel screenshots show the new defaults and ordering.
 
-Built size: `Miden.exe` 1,346,048 bytes (1.35 MB).
+Built size: `Miden.exe` 1,335,296 bytes (1.34 MB).
 
 ## 1.14.0 — 2026-12-29
 
