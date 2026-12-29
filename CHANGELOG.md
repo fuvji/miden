@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.3 — 2026-12-29
+
+- **Automatic retry after a macOS queue timeout:** when GitHub cancels the macOS build jobs in the runner queue before a runner takes them, `release-macos.yml` now starts itself again for the same tag with `workflow_dispatch` and the next attempt number, so a queue timeout recovers without a manual rerun. Automatic retries stop after 10 runs for a tag (about 2.5 hours of queue time), after 24 hours from the release, or at once when a build failed for another reason or was cancelled after a runner started. The publish job gets `actions: write` for the dispatch; the build jobs keep read-only permissions.
+- **macOS publish script in `tools/`:** the publish job's inline shell code moved to `tools/publish-macos-release.sh`. It attaches the macOS tarballs with their `.sha256` files, rebuilds `SHA256SUMS.txt` from every asset on the release, verifies the release against it, and decides on the automatic retry. `tools/test-publish-macos-release.sh` runs it locally against a sandbox release and a mock `gh` (78 checks: both tarballs, rerun, one tarball, queue timeout, attempt numbers and cap, leading-zero attempt, real build failure, cancel after start, missing job, old release, missing release, missing run id, invalid inputs, release wait timeout, tampered asset, missing checksum line and failed dispatch).
+- **Checks:** `tools/test-publish-macos-release.sh` passes all 78 checks, both workflows pass actionlint, and the `gh` filters in the script were run against the live v1.16.2 release API.
+
+Built size: `Miden.exe` 1,251,328 bytes (1.25 MB).
+
 ## 1.16.2 — 2026-12-29
 
 - **Release workflow hardened for macOS queue timeouts:** the macOS builds now run in their own `release-macos.yml` workflow on the same tag. Before, they ran inside `release.yml` with `continue-on-error`, but GitHub cancels macOS jobs that stay queued for 15 minutes, and a cancelled job still marked the release run as failed (v1.15.0 and v1.16.1). Now `release.yml` only builds Windows and Linux and publishes the release, so a macOS queue timeout cannot fail the release run. When the macOS runners pick the jobs up, `release-macos.yml` attaches both tarballs with their `.sha256` files, rebuilds `SHA256SUMS.txt` from every asset on the release (so it covers both macOS tarballs as well as Setup, the Windows zip and the Linux tarball), uploads it and checks every asset against it. A rerun of the failed jobs retries the macOS builds later.

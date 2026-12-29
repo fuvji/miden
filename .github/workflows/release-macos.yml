@@ -3,19 +3,28 @@ name: release-macos
 # Best-effort macOS builds for a release tag. They live in their own workflow
 # so that a macOS runner queue timeout (GitHub cancels jobs that stay queued
 # for 15 minutes) can only fail this run, never the release run that publishes
-# the Windows and Linux assets. When the runners pick the jobs up, the publish
-# job attaches both tarballs with their .sha256 files, rebuilds SHA256SUMS.txt
+# the Windows and Linux assets. The publish job runs tools/publish-macos-release.sh:
+# it attaches both tarballs with their .sha256 files, rebuilds SHA256SUMS.txt
 # from every asset on the release (so it covers the macOS tarballs too),
-# uploads it and verifies the release against it. Re-run this workflow's failed
-# jobs to retry after a queue timeout.
+# uploads it and verifies the release against it. When the macOS jobs were
+# cancelled in the runner queue, the script starts this workflow again for the
+# same tag with workflow_dispatch and the next attempt number, up to 10 runs,
+# so a queue timeout recovers without a manual rerun. To try by hand:
+#   gh workflow run release-macos.yml --ref <tag>
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      attempt:
+        description: "Run number for this tag (used by the automatic retry)"
+        required: false
+        default: "1"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -64,7 +73,12 @@ jobs:
     needs: build
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
     steps:
+      - uses: actions/checkout@v5
+
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
@@ -72,59 +86,8 @@ jobs:
           pattern: miden-macos-*
           merge-multiple: true
 
-      - name: Upload tarballs and rebuild SHA256SUMS.txt
+      - name: Attach macOS builds, rebuild SHA256SUMS.txt and retry a queue timeout
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          shopt -s nullglob
-          tarballs=(dist/miden-macos-*.tar.gz)
-          if [ "${#tarballs[@]}" -eq 0 ]; then
-            echo "No macOS builds were produced; the release is unchanged."
-            exit 0
-          fi
-
-          # Wait until release.yml has published the release and its own assets.
-          ready=0
-          for attempt in $(seq 1 90); do
-            listed=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null || true)
-            ready=1
-            for name in Miden-Setup.exe miden-windows-x64.zip miden-linux-x64.tar.gz SHA256SUMS.txt; do
-              printf '%s\n' "$listed" | grep -qx "$name" || ready=0
-            done
-            if [ "$ready" = 1 ]; then break; fi
-            sleep 10
-          done
-          if [ "$ready" != 1 ]; then
-            echo "release $tag with its Windows, Linux and checksum assets was not published within 15 minutes" >&2
-            exit 1
-          fi
-
-          # Attach each macOS tarball and its own checksum file.
-          for file in "${tarballs[@]}"; do
-            gh release upload "$tag" "$file" --repo "$GITHUB_REPOSITORY" --clobber
-            sha256sum "$file" | awk '{print $1}' > "$file.sha256"
-            gh release upload "$tag" "$file.sha256" --repo "$GITHUB_REPOSITORY" --clobber
-          done
-
-          # Rebuild SHA256SUMS.txt from every asset on the release, so it covers
-          # the macOS tarballs as well as the Windows and Linux files.
-          rm -rf sums verify
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir sums --clobber
-          rm -f sums/SHA256SUMS.txt sums/*.sha256
-          (cd sums && sha256sum Miden-Setup.exe miden-* | LC_ALL=C sort -k 2 > SHA256SUMS.txt)
-          cat sums/SHA256SUMS.txt
-          gh release upload "$tag" sums/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
-
-          # Verify the published release: every checksum must pass and every
-          # binary asset must be listed in SHA256SUMS.txt.
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir verify --clobber
-          cd verify
-          sha256sum -c SHA256SUMS.txt
-          for file in Miden-Setup.exe miden-*; do
-            case "$file" in *.sha256) continue ;; esac
-            awk -v f="$file" '{ name=$2; sub(/^\*/, "", name) } name == f { found=1 } END { exit !found }' SHA256SUMS.txt \
-              || { echo "SHA256SUMS.txt is missing $file" >&2; exit 1; }
-          done
-          echo "release $tag assets verified"
+          MACOS_ATTEMPT: ${{ inputs.attempt }}
+        run: bash tools/publish-macos-release.sh

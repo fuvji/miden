@@ -6,7 +6,9 @@ name: release
 # cancel the job, and a cancelled job in this workflow would mark the release
 # run as failed, so the macOS jobs are kept out of here. A macOS queue timeout
 # can never fail this run; when the macOS builds finish they attach to the
-# release and refresh SHA256SUMS.txt so it covers the macOS tarballs too.
+# release and refresh SHA256SUMS.txt so it covers the macOS tarballs too, and
+# release-macos.yml starts itself again after a queue timeout until the builds
+# run (up to 10 runs).
 
 on:
   push:
