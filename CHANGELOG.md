@@ -5,7 +5,10 @@ All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag an
 ## 1.10.4 — 2026-12-28
 
 - **Deeper config debloat:** the optimizer now erases `content/configs/ReflectionLoggerConfig/EphemeralCounterWhitelistMock.json` (234 B, unused mock). `verify` flags it, launch repair never restores it, and the optimize fixture test checks that the mock is gone while the real whitelist stays.
-- **Honest benchmark graph and phone layout:** the comparison panel is labeled an illustrative example in the kicker, title, SVG description, note and README, so it no longer reads as a measured capture. The area fill is derived from the Miden line path at load instead of repeating its coordinates, SVG labels are larger, and on phones the graph scrolls sideways at a readable minimum width with a swipe hint. Duplicate boot-line transition rules are merged.
+- **Honest benchmark graph and phone layout:** the comparison panel is labeled an illustrative example in the kicker, title, SVG description, note and README, so it no longer reads as a measured capture. The area fill is derived from the Miden line path at load instead of repeating its coordinates, SVG labels are larger with a dark stroke halo, and on phones the graph scrolls sideways at a 760 px minimum with a swipe hint. Duplicate boot-line transition rules are merged.
+- **Motion and live check:** a browser run confirmed the line draw transition runs from 1 px to 0 px with a running 500 ms `stroke-dashoffset` transition, the generated area path ends at the baseline, and the graph scrolls cleanly in a 390 px phone viewport. The installed app updated silently from 1.10.3 to 1.10.4, `--optimize` erased the 234 B mock, kept all 32 unlisted avatar files and 6/6 locks, and a live Roblox launch test passed (responsive, Above Normal priority, 14 MB Miden, clean exit, logs erased).
+
+Built size: `Miden.exe` 1,077,760 bytes (1.08 MB).
 
 ## 1.10.3 — 2026-12-28
 

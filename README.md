@@ -104,8 +104,8 @@ Measured on this PC, December 2026, during a live Roblox session or in a clean s
 
 | Metric | Value |
 | --- | --- |
-| `Miden.exe` size | 1,076,736 bytes (1.08 MB) |
-| `MidenLaunch.exe` size | 639,488 bytes (0.64 MB) |
+| `Miden.exe` size | 1,077,760 bytes (1.08 MB) |
+| `MidenLaunch.exe` size | 640,000 bytes (0.64 MB) |
 | Miden RAM while Roblox runs | 14 MB |
 | Roblox RAM while playing | 1,049 MB |
 | Miden CPU time while watching | 0.00 s |
