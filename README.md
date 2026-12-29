@@ -50,7 +50,7 @@ Measured December 2026 on Windows 11, Ryzen 7 5700G, RX 580, Roblox 0.751.0.7511
 
 | Metric | Value |
 | --- | --- |
-| `Miden.exe` size | 1,251,328 bytes (1.25 MB) |
+| `Miden.exe` size | 1,251,840 bytes (1.25 MB) |
 | Miden RAM in game | 14 MB |
 | Miden CPU in game | 0.00 s |
 | Miden | 362.0 FPS average, 2.76 ms frame time, 106.5 1% low |

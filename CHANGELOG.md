@@ -6,7 +6,7 @@
 - **macOS publish script in `tools/`:** the publish job's inline shell code moved to `tools/publish-macos-release.sh`. It attaches the macOS tarballs with their `.sha256` files, rebuilds `SHA256SUMS.txt` from every asset on the release, verifies the release against it, and decides on the automatic retry. `tools/test-publish-macos-release.sh` runs it locally against a sandbox release and a mock `gh` (78 checks: both tarballs, rerun, one tarball, queue timeout, attempt numbers and cap, leading-zero attempt, real build failure, cancel after start, missing job, old release, missing release, missing run id, invalid inputs, release wait timeout, tampered asset, missing checksum line and failed dispatch).
 - **Checks:** `tools/test-publish-macos-release.sh` passes all 78 checks, both workflows pass actionlint, and the `gh` filters in the script were run against the live v1.16.2 release API.
 
-Built size: `Miden.exe` 1,251,328 bytes (1.25 MB).
+Built size: `Miden.exe` 1,251,840 bytes (1.25 MB).
 
 ## 1.16.2 — 2026-12-29
 
