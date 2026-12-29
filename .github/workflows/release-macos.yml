@@ -11,6 +11,13 @@ name: release-macos
 # same tag with workflow_dispatch and the next attempt number, up to 10 runs,
 # so a queue timeout recovers without a manual rerun. To try by hand:
 #   gh workflow run release-macos.yml --ref <tag>
+#
+# A backup mirror or fork that must not spend macOS minutes sets the
+# repository variable MIDEN_SKIP_MACOS to true: both jobs are skipped there,
+# so no macOS or Ubuntu runner starts and the automatic retry never begins.
+# With no variable (the public repo) the macOS builds and retries run as
+# usual. This is a per-repository variable, not a repository name check, so
+# renaming either repository never changes the behavior.
 
 on:
   push:
@@ -29,6 +36,7 @@ permissions:
 jobs:
   build:
     name: ${{ matrix.artifact }}
+    if: vars.MIDEN_SKIP_MACOS != 'true'
     runs-on: macos-latest
     strategy:
       fail-fast: false
@@ -71,7 +79,7 @@ jobs:
   publish:
     name: attach macOS builds
     needs: build
-    if: always()
+    if: always() && vars.MIDEN_SKIP_MACOS != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write

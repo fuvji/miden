@@ -1128,6 +1128,7 @@ fn auto_update(force: bool, launch: bool) -> Result<Option<String>, String> {
         Ok(release.version.clone())
     })();
     let _ = fs::remove_dir_all(&work);
+    crate::harden::remove_own_temp_dir();
     match &result {
         Ok(_) => {
             state_clear(UPDATE_PENDING_VALUE);

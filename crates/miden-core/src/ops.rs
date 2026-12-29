@@ -241,6 +241,7 @@ pub fn install_roblox() -> Result<Install, String> {
             install = wait_for_version(Duration::from_secs(150));
         }
         let _ = std::fs::remove_file(&installer);
+        harden::remove_own_temp_dir();
         let (installer_pid, exit_code) = match result {
             Some((pid, code)) => (Some(pid), Some(code)),
             None => (None, None),

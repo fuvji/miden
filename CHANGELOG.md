@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.4 — 2026-12-29
+
+- **Backup mirrors skip the macOS builds and retries:** `release-macos.yml` now checks the repository variable `MIDEN_SKIP_MACOS`. When a mirror sets it to `true`, the build and publish jobs are skipped and the run ends without starting a macOS runner, an Ubuntu runner or an automatic retry. The public repo has no variable and keeps the macOS builds and retries as before. The check is a per-repository variable, not a repository name, so renaming either repository never changes it. The private source mirror sets the variable.
+- **Lighter Performance strip:** the PING and LOSS trackers are removed, together with their worker thread, ICMP probes, TCP table scans, DNS lookups and socket code. The strip now shows six metrics: FPS, FRM, 1% LOW, CPU, GPU, RAM. It is resized to a cleaner 16 px row with tighter padding and gaps, and the fixed labels are rendered once per DPI: each tick copies the background and draws only the six values over it.
+- **RAM in GB:** from 0.9 GB up, the RAM cell shows GB with one decimal, cut down, so 998 MB reads `0.9G` instead of `998M`. Smaller values stay in whole MB.
+- **More junk gone:** the optimizer erases the mobile touch art (`content/textures/ui/Input`, `TouchControlsSheet.png`, `DPadSheet.png`, `move.png`) and the console on-screen keyboard (`content/textures/ui/Keyboard`). Controller prompt glyphs and the virtual cursor stay, so a gamepad still shows its buttons. Miden also removes its own empty `%TEMP%\Miden` folder after installs, updates and launch repair, and in post-play cleanup.
+- **Docs:** the website and README describe the six-metric strip and its GB RAM format. `docs/shots/overlay.png` is regenerated from the real paint path at 2x (674x32), and the preview video and poster show the new strip.
+- **Checks:** workspace tests pass (113 tests: 7 app, 105 core, 1 integration), including a 1x DPI paint test for the pre-rendered base; `tools/test-publish-macos-release.sh` passes all 78 checks; both workflows pass actionlint; and the overlay preview is rendered by the real paint path.
+
+Built size: `Miden.exe` 1,251,840 bytes (1.25 MB).
+
 ## 1.16.3 — 2026-12-29
 
 - **Automatic retry after a macOS queue timeout:** when GitHub cancels the macOS build jobs in the runner queue before a runner takes them, `release-macos.yml` now starts itself again for the same tag with `workflow_dispatch` and the next attempt number, so a queue timeout recovers without a manual rerun. Automatic retries stop after 10 runs for a tag (about 2.5 hours of queue time), after 24 hours from the release, or at once when a build failed for another reason or was cancelled after a runner started. The publish job gets `actions: write` for the dispatch; the build jobs keep read-only permissions.

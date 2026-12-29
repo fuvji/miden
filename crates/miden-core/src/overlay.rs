@@ -1,5 +1,5 @@
 //! Performance stats overlay: one slim, flat, translucent horizontal strip
-//! in the top-right corner of the Roblox window: eight label/value pairs in a
+//! in the top-right corner of the Roblox window: six label/value pairs in a
 //! single row, Valorant style. It is click-through, never takes focus and is
 //! visible only while Roblox is fullscreen in the foreground. A matching Miden
 //! mark covers the Roblox top-left menu icon in fullscreen. Because Miden's
@@ -11,30 +11,25 @@
 //!     (see `present.rs`), the same source Intel PresentMon uses.
 //!   * CPU: Roblox's own CPU time over all cores.
 //!   * GPU: Roblox's 3D engine utilization from the GPU Engine counter.
-//!   * RAM: working set of the Roblox processes.
-//!   * PING and LOSS: a worker thread sends ICMP echo probes (8-byte
-//!     payload, 160 ms timeout, 250 ms cadence) to the public Roblox TCP peer
-//!     the player is connected to, or to www.roblox.com when no peer is found.
-//!     LOSS is the share of failed probes in the last 20 (packet loss). This is the latency and
-//!     loss on the network path to Roblox's edge, not the game server's
-//!     in-experience UDP ping. Both values show "—" when there is no target
-//!     or when the network blocks echo requests (loss needs at least one
-//!     answered probe in the window before it reports a number).
-//!     The worker idles while the panel is hidden.
+//!   * RAM: working set of the Roblox processes. Values from 0.9 GB up show
+//!     in GB with one decimal (998 MB reads "0.9G") so the cell stays short.
 //!
-//! Drawing is done straight into a premultiplied 32-bit surface and pushed
-//! with UpdateLayeredWindow, so the background is truly translucent while the
-//! text stays crisp. Nothing here runs while Roblox is not in the foreground:
-//! the timer only samples and repaints while a Roblox window owns the screen.
+//! There is no network worker: no ICMP probes, no TCP table scans, no DNS
+//! lookups and no extra thread. Drawing goes straight into a premultiplied
+//! 32-bit surface and is pushed with UpdateLayeredWindow, so the background is
+//! truly translucent while the text stays crisp. The flat background and the
+//! fixed labels are rendered once per DPI; each tick copies that buffer and
+//! draws only the six live values. Nothing here runs while Roblox is not in
+//! the foreground: the timer only samples and repaints while a Roblox window
+//! owns the screen.
 
 #![cfg(windows)]
 
 use crate::present::PresentWatch;
 use crate::win;
-use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -79,7 +74,7 @@ const ALL_PROCESSOR_GROUPS: u16 = 0xFFFF;
 /// Logical overlay height (scaled by the Roblox window's DPI): one slim
 /// horizontal strip that sits flush in the top-right corner, with no outer
 /// margin. The width is measured from the text so no cell has spare room.
-const OH: f32 = 18.0;
+const OH: f32 = 16.0;
 /// Roblox's in-game top-left menu button in fullscreen: a 44 px circle, 16 px
 /// from the left edge and 12 px below the top edge (TopBar constants at
 /// 96 DPI). The overlay draws the same 44 px circle at the same spot, with
@@ -91,24 +86,27 @@ const ESC_INSET_Y: f32 = 12.0;
 /// fullscreen. The stats and the Miden icon stay hidden in every windowed mode.
 const FULLSCREEN_PERCENT: i64 = 98;
 /// Window width when the window is created, before the text is measured.
-const OW_GUESS: f32 = 520.0;
+const OW_GUESS: f32 = 360.0;
 /// Translucent dark strip: flat, no rounded corners, see-through so the game
 /// stays readable under it.
 const BG_ALPHA: f32 = 92.0;
 const BG_RGB: (u32, u32, u32) = (9, 11, 15);
 /// Metric labels, left to right. Each cell holds a label on the left and its
 /// value on the right, both in the same font and size, on one baseline.
-const LABELS: [&str; 8] = ["FPS", "FRM", "1% LOW", "CPU", "GPU", "RAM", "PING", "LOSS"];
+const LABELS: [&str; 6] = ["FPS", "FRM", "1% LOW", "CPU", "GPU", "RAM"];
+/// Number of metric cells. Every fixed-size array and loop follows it, so
+/// adding or removing a metric only touches `LABELS` and `MAX_VALUES`.
+const METRICS: usize = LABELS.len();
 /// Longest text each value can show: every cell is measured against its
 /// longest value, so a changing number never moves the row.
-const MAX_VALUES: [&str; 8] = ["1004", "1000.0 ms", "1004", "100%", "100%", "63.9G", "9999 ms", "100.0%"];
-/// One font for labels and values alike: Segoe UI Semilight, 10 px.
+const MAX_VALUES: [&str; METRICS] = ["1004", "1000.0 ms", "1004", "100%", "100%", "63.9G"];
+/// One font for labels and values alike: Segoe UI Semilight, 9.5 px.
 /// Weight 350 is a little less bold than regular (400) for a cleaner row.
 const TEXT_PX: f32 = 9.5;
 const TEXT_WEIGHT: i32 = 350;
-const PAD_X: f32 = 6.0;
-const COL_GAP: f32 = 6.0;
-const CELL_GAP: f32 = 4.0;
+const PAD_X: f32 = 5.0;
+const COL_GAP: f32 = 5.0;
+const CELL_GAP: f32 = 3.0;
 
 type Rgb = (u32, u32, u32);
 const C_TEXT: Rgb = (242, 244, 248);
@@ -300,28 +298,6 @@ fn fps_color(v: f64) -> Rgb {
     }
 }
 
-/// Ping color: green up to 60 ms, amber up to 120 ms, red above.
-fn ping_color(v: f64) -> Rgb {
-    if v <= 60.0 {
-        C_GOOD
-    } else if v <= 120.0 {
-        C_WARN
-    } else {
-        C_BAD
-    }
-}
-
-/// Packet loss color: green at 0%, amber up to 2%, red above.
-fn loss_color(v: f64) -> Rgb {
-    if v < 0.05 {
-        C_GOOD
-    } else if v <= 2.0 {
-        C_WARN
-    } else {
-        C_BAD
-    }
-}
-
 fn value_color(v: Option<f64>, f: impl Fn(f64) -> Rgb) -> Rgb {
     match v {
         Some(v) => f(v),
@@ -357,25 +333,17 @@ fn format_percent(v: Option<f64>) -> String {
     }
 }
 
+/// RAM as a short string: below 0.9 GB in whole MB ("812M"); from 0.9 GB up
+/// in GB with one decimal, truncated, so 998 MB reads "0.9G" and the cell
+/// stays short. `RAM_GB_FROM_MB` is 0.9 GiB in MB, so the smallest GB value
+/// shown is "0.9G".
+const RAM_GB_FROM_MB: f64 = 0.9 * 1024.0;
+
 fn format_ram(mb: Option<f64>) -> String {
     match mb {
-        Some(v) if v >= 1024.0 => format!("{:.1}G", v / 1024.0),
+        Some(v) if v >= RAM_GB_FROM_MB => format!("{:.1}G", ((v / 1024.0) * 10.0).floor() / 10.0),
         Some(v) => format!("{}M", v.round().max(0.0) as i64),
         None => "—".to_string(),
-    }
-}
-
-fn format_ping(ms: Option<f64>) -> String {
-    match ms {
-        Some(v) if v.is_finite() && v >= 0.0 => format!("{} ms", v.round() as i64),
-        _ => "—".to_string(),
-    }
-}
-
-fn format_loss(pct: Option<f64>) -> String {
-    match pct {
-        Some(v) if v.is_finite() => format!("{:.1}%", v.clamp(0.0, 100.0)),
-        _ => "—".to_string(),
     }
 }
 
@@ -541,330 +509,6 @@ impl Drop for GpuMeter {
     }
 }
 
-// ---------- Network meter (ping + packet loss) ----------
-
-const AF_INET: u32 = 2;
-const SOCK_STREAM: i32 = 1;
-const IPPROTO_TCP: i32 = 6;
-const TCP_TABLE_OWNER_PID_CONNECTIONS: u32 = 4;
-const MIB_TCP_STATE_ESTAB: u32 = 5;
-const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
-const PROBE_PERIOD_MS: u64 = 250;
-const PROBE_TIMEOUT_MS: u32 = 160;
-const PROBE_WINDOW: usize = 20;
-
-type GetExtendedTcpTableFn = unsafe extern "system" fn(*mut c_void, *mut u32, i32, u32, u32, u32) -> u32;
-type IcmpCreateFileFn = unsafe extern "system" fn() -> Handle;
-type IcmpSendEchoFn = unsafe extern "system" fn(Handle, u32, *const c_void, u16, *const c_void, *mut c_void, u32, u32) -> u32;
-type IcmpCloseHandleFn = unsafe extern "system" fn(Handle) -> i32;
-type WsaStartupFn = unsafe extern "system" fn(u16, *mut Wsadata) -> i32;
-type GetAddrInfoFn = unsafe extern "system" fn(*const u8, *const u8, *const AddrInfo, *mut *mut AddrInfo) -> i32;
-type FreeAddrInfoFn = unsafe extern "system" fn(*mut AddrInfo);
-
-#[repr(C)]
-struct Wsadata {
-    version: u16,
-    high_version: u16,
-    max_sockets: u16,
-    max_udp_dg: u16,
-    vendor: *mut i8,
-    desc: [i8; 257],
-    status: [i8; 129],
-}
-
-#[repr(C)]
-struct AddrInfo {
-    flags: i32,
-    family: i32,
-    socktype: i32,
-    protocol: i32,
-    addrlen: usize,
-    canonname: *mut i8,
-    addr: *mut u8,
-    next: *mut AddrInfo,
-}
-
-/// 128-byte reply buffer, 16-byte aligned (the API wants a 32-bit boundary and
-/// enough room for the ICMP header plus the 8-byte payload).
-#[repr(align(16))]
-struct ReplyBuf([u8; 128]);
-
-/// IPv4 address (network byte order) that is not private, loopback, link-local,
-/// carrier-grade NAT, 0/8 or multicast.
-fn is_public_v4(addr: u32) -> bool {
-    let [a, b, _, _] = addr.to_ne_bytes();
-    !(a == 0
-        || a == 10
-        || a == 127
-        || a >= 224
-        || (a == 172 && (16..=31).contains(&b))
-        || (a == 192 && b == 168)
-        || (a == 169 && b == 254)
-        || (a == 100 && (64..=127).contains(&b)))
-}
-
-/// Pick the public remote IPv4 peers Roblox's processes are connected to,
-/// most-connected first. `table` is a MIB_TCPTABLE_OWNER_PID byte image.
-fn roblox_peers(table: &[u8], pids: &[u32]) -> Vec<u32> {
-    if table.len() < 4 {
-        return Vec::new();
-    }
-    let count = u32::from_ne_bytes([table[0], table[1], table[2], table[3]]) as usize;
-    let mut hits: Vec<(u32, usize)> = Vec::new();
-    for i in 0..count {
-        let off = 4 + i * 24;
-        if off + 24 > table.len() {
-            break;
-        }
-        let state = u32::from_ne_bytes([table[off], table[off + 1], table[off + 2], table[off + 3]]);
-        let remote = u32::from_ne_bytes([table[off + 12], table[off + 13], table[off + 14], table[off + 15]]);
-        let pid = u32::from_ne_bytes([table[off + 20], table[off + 21], table[off + 22], table[off + 23]]);
-        if state != MIB_TCP_STATE_ESTAB || !pids.contains(&pid) || !is_public_v4(remote) {
-            continue;
-        }
-        if let Some(entry) = hits.iter_mut().find(|(addr, _)| *addr == remote) {
-            entry.1 += 1;
-        } else {
-            hits.push((remote, 1));
-        }
-    }
-    hits.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    hits.into_iter().map(|(addr, _)| addr).collect()
-}
-
-struct Resolver {
-    get: GetAddrInfoFn,
-    free: FreeAddrInfoFn,
-}
-
-impl Resolver {
-    fn load() -> Option<Self> {
-        unsafe {
-            let lib = win::LoadLibraryW(win::wide("ws2_32.dll").as_ptr());
-            if lib.is_null() {
-                return None;
-            }
-            let startup: Option<WsaStartupFn> = sym(lib, b"WSAStartup\0");
-            let get: Option<GetAddrInfoFn> = sym(lib, b"getaddrinfo\0");
-            let free: Option<FreeAddrInfoFn> = sym(lib, b"freeaddrinfo\0");
-            let (Some(startup), Some(get), Some(free)) = (startup, get, free) else { return None };
-            let mut data: Wsadata = std::mem::zeroed();
-            if startup(0x0202, &mut data) != 0 {
-                return None;
-            }
-            Some(Self { get, free })
-        }
-    }
-
-    /// First IPv4 address of `host` in network byte order.
-    fn resolve(&self, host: &str) -> Option<u32> {
-        let name = format!("{host}\0");
-        let hints = AddrInfo { flags: 0, family: AF_INET as i32, socktype: SOCK_STREAM, protocol: IPPROTO_TCP, addrlen: 0, canonname: ptr::null_mut(), addr: ptr::null_mut(), next: ptr::null_mut() };
-        let mut res: *mut AddrInfo = ptr::null_mut();
-        unsafe {
-            if (self.get)(name.as_ptr(), ptr::null(), &hints, &mut res) != 0 || res.is_null() {
-                return None;
-            }
-            let mut cur = res;
-            let mut found = None;
-            while !cur.is_null() {
-                let info = &*cur;
-                if info.family == AF_INET as i32 && !info.addr.is_null() && info.addrlen >= 8 {
-                    // sockaddr_in: sin_family (2), sin_port (2), sin_addr (4, network order).
-                    found = Some(ptr::read_unaligned(info.addr.add(4) as *const u32));
-                    break;
-                }
-                cur = info.next;
-            }
-            (self.free)(res);
-            found.filter(|a| *a != 0 && is_public_v4(*a))
-        }
-    }
-}
-
-/// Worker that measures latency and packet loss to Roblox's edge. Runs on its
-/// own thread, every 250 ms, and publishes the last RTT (ms, `u32::MAX` =
-/// none) and the failed share of the last 20 probes (percent * 100, `u32::MAX`
-/// = none).
-struct NetMeter {
-    ping: Arc<AtomicU32>,
-    loss: Arc<AtomicU32>,
-    /// True only while the panel is on screen over fullscreen Roblox; the worker sleeps
-    /// without probing while it is false.
-    active: Arc<AtomicBool>,
-    stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl NetMeter {
-    fn spawn(pids: Arc<Mutex<Vec<u32>>>) -> Self {
-        let ping = Arc::new(AtomicU32::new(u32::MAX));
-        let loss = Arc::new(AtomicU32::new(u32::MAX));
-        let active = Arc::new(AtomicBool::new(false));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (p, l, a, s) = (Arc::clone(&ping), Arc::clone(&loss), Arc::clone(&active), Arc::clone(&stop));
-        let thread = std::thread::Builder::new().name("miden-netmeter".to_string()).spawn(move || net_worker(pids, p, l, a, s)).ok();
-        Self { ping, loss, active, stop, thread }
-    }
-}
-
-impl NetMeter {
-    /// Turn probing on or off. Turning it on wakes the worker from its idle
-    /// park; it parks again with zero wakeups while the overlay is hidden.
-    fn set_active(&self, on: bool) {
-        if self.active.swap(on, Ordering::Relaxed) != on && on {
-            self.wake();
-        }
-    }
-
-    fn wake(&self) {
-        if let Some(t) = &self.thread {
-            t.thread().unpark();
-        }
-    }
-}
-
-impl Drop for NetMeter {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        self.wake();
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
-    }
-}
-
-fn net_worker(pids: Arc<Mutex<Vec<u32>>>, ping: Arc<AtomicU32>, loss: Arc<AtomicU32>, active: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
-    unsafe {
-        let lib = win::LoadLibraryW(win::wide("iphlpapi.dll").as_ptr());
-        if lib.is_null() {
-            return;
-        }
-        let tcp: Option<GetExtendedTcpTableFn> = sym(lib, b"GetExtendedTcpTable\0");
-        let icmp_open: Option<IcmpCreateFileFn> = sym(lib, b"IcmpCreateFile\0");
-        let send: Option<IcmpSendEchoFn> = sym(lib, b"IcmpSendEcho\0");
-        let icmp_close: Option<IcmpCloseHandleFn> = sym(lib, b"IcmpCloseHandle\0");
-        let (Some(tcp), Some(icmp_open), Some(send), Some(icmp_close)) = (tcp, icmp_open, send, icmp_close) else { return };
-        let handle = icmp_open();
-        if handle.is_null() || handle == usize::MAX as Handle {
-            return;
-        }
-        let resolver = Resolver::load();
-        let mut table: Vec<u32> = Vec::new();
-        let mut target: Option<u32> = None;
-        let mut resolved: Option<u32> = None;
-        let mut last_resolve: Option<Instant> = None;
-        let mut window: VecDeque<bool> = VecDeque::with_capacity(PROBE_WINDOW);
-        let payload = [0x4du8; 8];
-        let mut reply = ReplyBuf([0u8; 128]);
-
-        while !stop.load(Ordering::Relaxed) {
-            // Idle while the panel is hidden: no probes, no TCP table scans
-            // and no wakeups. `set_active(true)` or Drop unparks the thread.
-            if !active.load(Ordering::Relaxed) {
-                if !window.is_empty() {
-                    window.clear();
-                    ping.store(u32::MAX, Ordering::Relaxed);
-                    loss.store(u32::MAX, Ordering::Relaxed);
-                }
-                while !active.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
-                    std::thread::park();
-                }
-                continue;
-            }
-            let started = Instant::now();
-            let current_pids = pids.lock().map(|p| p.clone()).unwrap_or_default();
-
-            // Roblox's public TCP peers, if it has any.
-            let mut peers: Vec<u32> = Vec::new();
-            let mut size = 0u32;
-            if tcp(ptr::null_mut(), &mut size, 0, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0) == ERROR_INSUFFICIENT_BUFFER && size > 0 {
-                table.clear();
-                table.resize((size as usize).div_ceil(4) + 1, 0);
-                let mut size2 = (table.len() * 4) as u32;
-                if tcp(table.as_mut_ptr().cast(), &mut size2, 0, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0) == 0 {
-                    let bytes = std::slice::from_raw_parts(table.as_ptr() as *const u8, (size2 as usize).min(table.len() * 4));
-                    peers = roblox_peers(bytes, &current_pids);
-                }
-            }
-
-            let mut next_target: Option<u32> = None;
-            if let Some(cur) = target {
-                if peers.contains(&cur) {
-                    next_target = Some(cur);
-                }
-            }
-            if next_target.is_none() {
-                next_target = peers.first().copied();
-            }
-            if next_target.is_none() && peers.is_empty() {
-                // No peer: fall back to Roblox's website. Resolve once a minute,
-                // including after a failed lookup, so a DNS outage is not
-                // hammered four times a second.
-                let need = last_resolve.map_or(true, |t| t.elapsed().as_secs() >= 60);
-                if need {
-                    last_resolve = Some(Instant::now());
-                    if let Some(r) = &resolver {
-                        if let Some(ip) = r.resolve("www.roblox.com") {
-                            resolved = Some(ip);
-                        }
-                    }
-                }
-                next_target = resolved;
-            }
-            if next_target != target {
-                target = next_target;
-                window.clear();
-                ping.store(u32::MAX, Ordering::Relaxed);
-                loss.store(u32::MAX, Ordering::Relaxed);
-            }
-
-            if let Some(dest) = target {
-                let ret = send(handle, dest, payload.as_ptr().cast(), payload.len() as u16, ptr::null(), reply.0.as_mut_ptr().cast(), reply.0.len() as u32, PROBE_TIMEOUT_MS);
-                let ok = if ret != 0 {
-                    let status = u32::from_ne_bytes([reply.0[4], reply.0[5], reply.0[6], reply.0[7]]);
-                    let rtt = u32::from_ne_bytes([reply.0[8], reply.0[9], reply.0[10], reply.0[11]]);
-                    if status == 0 {
-                        ping.store(rtt.min(9999), Ordering::Relaxed);
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                };
-                window.push_back(ok);
-                while window.len() > PROBE_WINDOW {
-                    window.pop_front();
-                }
-                // Loss needs at least one answered probe in the window: a
-                // network that blocks echo requests shows "—", not 100%.
-                if window.iter().any(|ok| *ok) {
-                    let failed = window.iter().filter(|ok| !**ok).count() as f64;
-                    let pct = (failed / window.len() as f64 * 100.0 * 100.0).round() as u32;
-                    loss.store(pct.min(10_000), Ordering::Relaxed);
-                } else {
-                    loss.store(u32::MAX, Ordering::Relaxed);
-                }
-                // Three missed probes in a row: no current latency to show.
-                if window.len() >= 3 && window.iter().rev().take(3).all(|ok| !*ok) {
-                    ping.store(u32::MAX, Ordering::Relaxed);
-                }
-            }
-
-            // Sleep out the rest of the 250 ms period; Drop wakes us early.
-            let period = std::time::Duration::from_millis(PROBE_PERIOD_MS);
-            while let Some(left) = period.checked_sub(started.elapsed()) {
-                if stop.load(Ordering::Relaxed) || left.is_zero() {
-                    break;
-                }
-                std::thread::park_timeout(left);
-            }
-        }
-        icmp_close(handle);
-    }
-}
-
 // ---------- Process samples ----------
 
 struct ProcSample {
@@ -1008,8 +652,6 @@ struct Metrics {
     cpu: Option<f64>,
     gpu: Option<f64>,
     ram_mb: Option<f64>,
-    ping_ms: Option<f64>,
-    loss_pct: Option<f64>,
 }
 
 struct Overlay {
@@ -1030,7 +672,9 @@ struct Overlay {
     last_frame_at: Option<Instant>,
     watch_retry_after: Instant,
     prefer_dxgkrnl: bool,
-    net: NetMeter,
+    /// Flat background with the fixed labels, pre-rendered for this DPI.
+    /// Each tick copies it and draws only the six live values on top.
+    base: Vec<u32>,
     mem_dc: Hdc,
     dib: Hbitmap,
     dib_bits: *mut u32,
@@ -1038,7 +682,7 @@ struct Overlay {
     mask_dib: Hbitmap,
     mask_bits: *mut u32,
     font: Hfont,
-    col_w: [f32; 8],
+    col_w: [f32; METRICS],
     desired_w: f32,
     scale: f32,
     w: i32,
@@ -1118,6 +762,28 @@ impl Overlay {
             self.desired_w = total.ceil();
         }
         self.resize(s);
+        self.build_base();
+    }
+
+    /// Pre-render the flat background and the fixed labels once per DPI.
+    /// Each tick starts from this copy and only draws the live values.
+    fn build_base(&mut self) {
+        let bg = premul_bgra(BG_RGB, BG_ALPHA / 255.0);
+        self.pixels.fill(bg);
+        self.base.clear();
+        if self.w <= 0 || self.h <= 0 {
+            return;
+        }
+        let s = self.scale;
+        let h = self.h as f32;
+        let font = self.font;
+        let mut x = PAD_X * s;
+        for i in 0..LABELS.len() {
+            let cw = self.col_w[i] * s;
+            self.run(LABELS[i], font, x, 0.0, cw, h, DT_LEFT, C_LABEL);
+            x += cw + COL_GAP * s;
+        }
+        self.base.extend_from_slice(&self.pixels);
     }
 
     fn resize(&mut self, s: f32) {
@@ -1198,41 +864,34 @@ impl Overlay {
     }
 
     fn paint(&mut self, m: &Metrics) {
+        if self.base.len() != self.pixels.len() {
+            self.build_base();
+        }
+        // Flat square translucent background plus the fixed labels, copied
+        // in one block. Only the six live values are drawn below.
+        self.pixels.copy_from_slice(&self.base);
         let s = self.scale;
         let h = self.h as f32;
-        // Flat square translucent background: every pixel the same.
-        let bg = premul_bgra(BG_RGB, BG_ALPHA / 255.0);
-        for p in self.pixels.iter_mut() {
-            *p = bg;
-        }
-
-        // One horizontal row: label left, value right in each metric cell,
-        // every name and value in the same font, size and baseline.
-        let values: [String; 8] = [
+        let values: [String; METRICS] = [
             format_fps(m.fps),
             format_ms(m.fps),
             format_low(m.low),
             format_percent(m.cpu),
             format_percent(m.gpu),
             format_ram(m.ram_mb),
-            format_ping(m.ping_ms),
-            format_loss(m.loss_pct),
         ];
-        let colors: [Rgb; 8] = [
+        let colors: [Rgb; METRICS] = [
             value_color(m.fps, fps_color),
             if m.fps.is_some() { C_TEXT } else { C_DIM },
             value_color(m.low, fps_color),
             value_color(m.cpu, |_| C_CPU),
             value_color(m.gpu, |_| C_GPU),
             value_color(m.ram_mb, |_| C_RAM),
-            value_color(m.ping_ms, ping_color),
-            value_color(m.loss_pct, loss_color),
         ];
         let font = self.font;
         let mut x = PAD_X * s;
         for i in 0..LABELS.len() {
             let cw = self.col_w[i] * s;
-            self.run(LABELS[i], font, x, 0.0, cw, h, DT_LEFT, C_LABEL);
             self.run(&values[i], font, x, 0.0, cw, h, DT_RIGHT, colors[i]);
             x += cw + COL_GAP * s;
         }
@@ -1266,13 +925,12 @@ impl Overlay {
     }
 
     /// Hide everything and reset once on the transition; later hidden ticks do
-    /// no ETW, ping or process work at all.
+    /// no ETW or process work at all.
     fn hide_stats(&mut self, pids: &[u32]) {
         if self.stats_live || self.shown || self.esc_shown {
             self.hide();
             self.reset_metrics();
             self.stats_live = false;
-            self.net.set_active(false);
             self.sync_procs(pids);
         }
     }
@@ -1437,10 +1095,6 @@ impl Overlay {
         }
 
         out.gpu = self.gpu.sample(pids);
-        let p = self.net.ping.load(Ordering::Relaxed);
-        out.ping_ms = (p != u32::MAX).then_some(p as f64);
-        let l = self.net.loss.load(Ordering::Relaxed);
-        out.loss_pct = (l != u32::MAX).then_some(l as f64 / 100.0);
         // Light smoothing (45% new, 55% last sample) removes single-frame CPU,
         // GPU and RAM spikes without adding visible delay at 20 Hz.
         fn smooth(prev: &mut Option<f64>, next: Option<f64>) -> Option<f64> {
@@ -1541,7 +1195,6 @@ impl Overlay {
             // Fresh grace period on show: a trace created or kept while the
             // overlay was hidden is not treated as silent at once.
             self.reset_metrics();
-            self.net.set_active(true);
         }
         self.sync_procs(&pids);
         let metrics = self.sample(&pids);
@@ -1719,7 +1372,6 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
     let (dib, mem_dc) = make_dib(ptr::null_mut(), OW_GUESS as i32, OH as i32, &mut bits);
     let mut mbits: *mut u32 = ptr::null_mut();
     let (mask_dib, mask_dc) = make_dib(ptr::null_mut(), OW_GUESS as i32, OH as i32, &mut mbits);
-    let net = NetMeter::spawn(Arc::clone(&pids));
     let mut overlay = Box::new(Overlay {
         hwnd,
         esc_hwnd,
@@ -1736,7 +1388,7 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
         last_frame_at: None,
         watch_retry_after: Instant::now(),
         prefer_dxgkrnl: false,
-        net,
+        base: Vec::new(),
         mem_dc,
         dib,
         dib_bits: bits,
@@ -1744,7 +1396,7 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
         mask_dib,
         mask_bits: mbits,
         font: ptr::null_mut(),
-        col_w: [0.0; 8],
+        col_w: [0.0; 6],
         desired_w: OW_GUESS,
         scale: 1.0,
         w: OW_GUESS as i32,
@@ -1792,15 +1444,6 @@ mod tests {
         assert_eq!(fps_color(90.0), C_GOOD);
         assert_eq!(fps_color(60.0), C_WARN);
         assert_eq!(fps_color(49.9), C_BAD);
-        assert_eq!(ping_color(12.0), C_GOOD);
-        assert_eq!(ping_color(60.0), C_GOOD);
-        assert_eq!(ping_color(61.0), C_WARN);
-        assert_eq!(ping_color(120.0), C_WARN);
-        assert_eq!(ping_color(121.0), C_BAD);
-        assert_eq!(loss_color(0.0), C_GOOD);
-        assert_eq!(loss_color(1.0), C_WARN);
-        assert_eq!(loss_color(2.0), C_WARN);
-        assert_eq!(loss_color(2.1), C_BAD);
         assert_eq!(value_color(None, fps_color), C_DIM);
         assert_eq!(value_color(Some(144.0), fps_color), C_GOOD);
     }
@@ -1816,23 +1459,20 @@ mod tests {
         assert_eq!(format_percent(Some(12.6)), "13%");
         assert_eq!(format_percent(None), "—");
         assert_eq!(format_ram(Some(1536.0)), "1.5G");
+        assert_eq!(format_ram(Some(1024.0)), "1.0G");
+        assert_eq!(format_ram(Some(998.0)), "0.9G", "998 MB reads 0.9G, not 998M");
+        assert_eq!(format_ram(Some(921.0)), "921M");
         assert_eq!(format_ram(Some(812.0)), "812M");
+        assert_eq!(format_ram(Some(0.0)), "0M");
         assert_eq!(format_ram(None), "—");
-        assert_eq!(format_ping(Some(23.4)), "23 ms");
-        assert_eq!(format_ping(Some(0.0)), "0 ms");
-        assert_eq!(format_ping(None), "—");
-        assert_eq!(format_loss(Some(0.0)), "0.0%");
-        assert_eq!(format_loss(Some(5.26)), "5.3%");
-        assert_eq!(format_loss(Some(140.0)), "100.0%");
-        assert_eq!(format_loss(None), "—");
+        // Six metrics only: no ping and no packet loss trackers.
+        assert_eq!(LABELS, ["FPS", "FRM", "1% LOW", "CPU", "GPU", "RAM"]);
         // Strip geometry: one slim row, both text roles share one light font.
-        assert!((18.0..=22.0).contains(&OH), "strip stays slim");
+        assert!((15.0..=16.0).contains(&OH), "strip stays slim");
         assert!(TEXT_PX <= 10.0 && TEXT_WEIGHT <= 350, "labels and values share one lighter font");
-        assert_eq!(LABELS.len(), 8);
-        assert_eq!(LABELS[1], "FRM");
-        assert_eq!(LABELS[7], "LOSS");
-        assert_eq!(MAX_VALUES.len(), LABELS.len());
-        assert!(OH <= 18.0 && PAD_X <= 6.0 && COL_GAP <= 6.0 && CELL_GAP <= 4.0, "stats strip stays compact");
+        assert_eq!(MAX_VALUES.len(), METRICS);
+        assert_eq!(METRICS, 6);
+        assert!(OH <= 16.0 && PAD_X <= 5.0 && COL_GAP <= 5.0 && CELL_GAP <= 3.0, "stats strip stays compact");
     }
 
     #[test]
@@ -1909,37 +1549,6 @@ mod tests {
         assert!(BG_ALPHA <= 110.0);
     }
 
-    #[test]
-    fn only_public_peers_of_roblox_processes_are_picked() {
-        for (octets, public) in [([8u8, 8, 8, 8], true), ([1, 1, 1, 1], true), ([10, 0, 0, 1], false), ([127, 0, 0, 1], false), ([192, 168, 1, 5], false), ([172, 16, 0, 1], false), ([172, 32, 0, 1], true), ([169, 254, 1, 1], false), ([100, 64, 0, 1], false), ([100, 128, 0, 1], true), ([224, 0, 0, 1], false), ([0, 0, 0, 0], false)] {
-            assert_eq!(is_public_v4(u32::from_ne_bytes(octets)), public, "{octets:?}");
-        }
-        // Synthetic MIB_TCPTABLE_OWNER_PID: two connections to 8.8.8.8 (pid 10),
-        // one to 1.1.1.1 (pid 10), one to 10.0.0.1 (ignored), one closed (ignored)
-        // and one from another process (ignored).
-        let row = |state: u32, remote: [u8; 4], pid: u32| -> Vec<u8> {
-            let mut r = Vec::new();
-            r.extend_from_slice(&state.to_ne_bytes());
-            r.extend_from_slice(&0u32.to_ne_bytes()); // local addr
-            r.extend_from_slice(&0u32.to_ne_bytes()); // local port
-            r.extend_from_slice(&u32::from_ne_bytes(remote).to_ne_bytes());
-            r.extend_from_slice(&0u32.to_ne_bytes()); // remote port
-            r.extend_from_slice(&pid.to_ne_bytes());
-            r
-        };
-        let mut table = 6u32.to_ne_bytes().to_vec();
-        table.extend(row(5, [8, 8, 8, 8], 10));
-        table.extend(row(5, [10, 0, 0, 1], 10));
-        table.extend(row(5, [1, 1, 1, 1], 10));
-        table.extend(row(5, [8, 8, 8, 8], 10));
-        table.extend(row(8, [4, 2, 2, 2], 10)); // not ESTABLISHED
-        table.extend(row(5, [9, 9, 9, 9], 99)); // other process
-        let peers = roblox_peers(&table, &[10]);
-        assert_eq!(peers, vec![u32::from_ne_bytes([8, 8, 8, 8]), u32::from_ne_bytes([1, 1, 1, 1])]);
-        assert!(roblox_peers(&table, &[]).is_empty());
-        assert!(roblox_peers(&[], &[10]).is_empty());
-    }
-
     #[cfg(windows)]
     #[test]
     fn gdi_surfaces_and_gpu_meter_start() {
@@ -1987,12 +1596,10 @@ mod tests {
         std::fs::write(&path, crate::png::encode(&img)).expect("write esc preview");
     }
 
-    /// Renders the docs overlay preview with the real paint path at 2x.
-    /// Run: MIDEN_OVERLAY_PNG=docs/shots/overlay.png cargo test -p miden-core --lib render_preview_png -- --ignored
-    #[test]
-    #[ignore = "writes the docs overlay preview when MIDEN_OVERLAY_PNG is set"]
-    fn render_preview_png() {
-        let Some(path) = std::env::var_os("MIDEN_OVERLAY_PNG") else { return };
+    /// Build an overlay surface for tests and the docs preview without a
+    /// window or a timer. The caller's scale is applied and fonts are made.
+    #[cfg(windows)]
+    fn preview_overlay(scale: f32) -> Box<Overlay> {
         let mut bits: *mut u32 = ptr::null_mut();
         let (dib, mem_dc) = make_dib(ptr::null_mut(), 1, 1, &mut bits);
         let mut mbits: *mut u32 = ptr::null_mut();
@@ -2013,7 +1620,7 @@ mod tests {
             last_frame_at: None,
             watch_retry_after: Instant::now(),
             prefer_dxgkrnl: false,
-            net: NetMeter { ping: Arc::new(AtomicU32::new(u32::MAX)), loss: Arc::new(AtomicU32::new(u32::MAX)), active: Arc::new(AtomicBool::new(false)), stop: Arc::new(AtomicBool::new(false)), thread: None },
+            base: Vec::new(),
             mem_dc,
             dib,
             dib_bits: bits,
@@ -2021,9 +1628,9 @@ mod tests {
             mask_dib,
             mask_bits: mbits,
             font: ptr::null_mut(),
-            col_w: [0.0; 8],
+            col_w: [0.0; METRICS],
             desired_w: OW_GUESS,
-            scale: 1.0,
+            scale,
             w: 1,
             h: 1,
             pixels: Vec::new(),
@@ -2037,9 +1644,47 @@ mod tests {
             gpu_smooth: None,
             ram_smooth: None,
         });
-        ov.scale = 2.0;
         ov.make_fonts();
-        let metrics = Metrics { fps: Some(118.0), low: Some(96.0), cpu: Some(24.0), gpu: Some(63.0), ram_mb: Some(1536.0), ping_ms: Some(23.0), loss_pct: Some(0.0) };
+        ov
+    }
+
+    /// 1x DPI strip: 16 px tall and much narrower than the old eight-metric
+    /// row. Labels live in the pre-rendered base; every paint starts from it,
+    /// so a value change never leaves a ghost of the older text.
+    #[cfg(windows)]
+    #[test]
+    fn strip_is_resized_and_paints_from_the_prerendered_base() {
+        let mut ov = preview_overlay(1.0);
+        assert_eq!(ov.h, 16, "strip is 16 px tall at 100% DPI");
+        assert!((300..=360).contains(&ov.w), "six-metric strip width: {}", ov.w);
+        assert!((ov.desired_w - ov.w as f32).abs() <= 1.0, "width follows the measured text");
+        assert_eq!(ov.base.len(), ov.pixels.len());
+        let bg = premul_bgra(BG_RGB, BG_ALPHA / 255.0);
+        let lit = |px: &[u32]| px.iter().filter(|p| **p != bg).count();
+        let base_lit = lit(&ov.base);
+        assert!(base_lit > 0, "labels are pre-rendered into the base");
+        let metrics = Metrics { fps: Some(118.0), low: Some(96.0), cpu: Some(24.0), gpu: Some(63.0), ram_mb: Some(998.0) };
+        ov.paint(&metrics);
+        let first = ov.pixels.clone();
+        assert!(lit(&first) > base_lit, "values are drawn over the base");
+        assert_eq!(ov.base.len(), ov.pixels.len(), "paint keeps the base size");
+        ov.paint(&metrics);
+        assert_eq!(ov.pixels, first, "same metrics give the exact same pixels");
+        ov.paint(&Metrics::default());
+        assert_ne!(ov.pixels, first, "missing values still draw dashes");
+        ov.paint(&metrics);
+        assert_eq!(ov.pixels, first, "a repaint from the base leaves no ghost of older values");
+        assert_eq!(ov.base.len(), ov.pixels.len(), "base stays ready for the next tick");
+    }
+
+    /// Renders the docs overlay preview with the real paint path at 2x.
+    /// Run: MIDEN_OVERLAY_PNG=docs/shots/overlay.png cargo test -p miden-core --lib render_preview_png -- --ignored
+    #[test]
+    #[ignore = "writes the docs overlay preview when MIDEN_OVERLAY_PNG is set"]
+    fn render_preview_png() {
+        let Some(path) = std::env::var_os("MIDEN_OVERLAY_PNG") else { return };
+        let mut ov = preview_overlay(2.0);
+        let metrics = Metrics { fps: Some(118.0), low: Some(96.0), cpu: Some(24.0), gpu: Some(63.0), ram_mb: Some(1536.0) };
         ov.paint(&metrics);
         // Premultiplied BGRA -> straight RGBA for the PNG. The alpha stays
         // translucent, exactly like the panel over the game.

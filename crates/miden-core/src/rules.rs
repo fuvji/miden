@@ -81,14 +81,18 @@ pub const STUDIO_TEXTURE_FILES: &[&str] = &[
 /// `content/textures` folders wiped for the lightest build: the developer
 /// console art, VR status icons, the self-view camera icons, the huge
 /// skybox cube maps and water maps, the Avatar editor art and the plastic
-/// material maps. None is needed to start Roblox, and the game builds its
-/// own materials from the cloud.
-pub const TEXTURE_JUNK_DIRS: &[&str] = &["DevConsole", "VRStatus", "SelfView", "sky", "water", "AvatarEditorImages", "plastic"];
+/// material maps, and the mobile touch buttons (`ui/Input`) plus the console
+/// on-screen keyboard (`ui/Keyboard`) that a Windows desktop never draws.
+/// None is needed to start Roblox, and the game builds its own materials from
+/// the cloud. Controller prompt glyphs (`ui/Controls`) and the virtual cursor
+/// (`ui/VirtualCursor`) stay, so a plugged-in gamepad keeps its prompts.
+pub const TEXTURE_JUNK_DIRS: &[&str] = &["DevConsole", "VRStatus", "SelfView", "sky", "water", "AvatarEditorImages", "plastic", "ui/Input", "ui/Keyboard"];
 
 /// Loose `content/textures` files that the Player does not need to start:
-/// the BRDF lookup, studs, wang index and noise maps. The custom Miden face
-/// (`face.png`) and ForceField maps stay.
-pub const TEXTURE_JUNK_FILES: &[&str] = &["brdfLUT.dds", "studs.dds", "wangIndex.dds", "noise.dds"];
+/// the BRDF lookup, studs, wang index and noise maps, and the mobile touch
+/// sheets (`TouchControlsSheet.png`, `DPadSheet.png`, `move.png`). The custom
+/// Miden face (`face.png`) and ForceField maps stay.
+pub const TEXTURE_JUNK_FILES: &[&str] = &["brdfLUT.dds", "studs.dds", "wangIndex.dds", "noise.dds", "ui/TouchControlsSheet.png", "ui/DPadSheet.png", "ui/move.png"];
 
 /// `content` subfolders wiped for the lightest build. The Avatar menu and its
 /// 3D character preview draw from `content/avatar` and `content/textures`

@@ -877,6 +877,7 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
         save_runtime_absent(install, &absent);
 
         let _ = remove_path(&work);
+        remove_own_temp_dir();
         if restored > 0 {
             report.step(format!("Restored {restored} Roblox launch files"));
         }
@@ -1676,12 +1677,30 @@ fn clean_post_play_in(base: &Path, report: &mut Report) {
     batch.report(report, "Erased Roblox logs, traces and caches");
 }
 
-/// Erase Roblox per-session temp folders (sounds, textures, WebView2 data).
+/// Remove Miden's own `%TEMP%\Miden` folder once it is empty. Installer,
+/// update and launch-repair work all clean their files; `remove_dir` only
+/// deletes an empty folder, so a running download is never disturbed.
+/// Returns true when the folder existed and was removed.
+pub fn remove_own_temp_dir() -> bool {
+    remove_own_temp_dir_in(&std::env::temp_dir())
+}
+
+fn remove_own_temp_dir_in(temp: &Path) -> bool {
+    let dir = temp.join("Miden");
+    let existed = dir.is_dir();
+    fs::remove_dir(&dir).is_ok() && existed
+}
+
+/// Erase Roblox per-session temp folders (sounds, textures, WebView2 data)
+/// and Miden's own empty temp folder.
 #[cfg(windows)]
 fn clean_temp_junk_in(temp: &Path, report: &mut Report) {
     let mut batch = Batch::default();
     for name in rules::TEMP_JUNK_DIRS {
         batch.purge(&temp.join(name));
+    }
+    if remove_own_temp_dir_in(temp) {
+        report.step("Removed Miden's empty temp folder");
     }
     batch.report(report, "Erased Roblox temp caches");
 }

@@ -35,10 +35,10 @@
 ## Features
 
 - **1.25 MB, one native .exe.** No runtime, no dependencies, no telemetry.
-- **Junk gone.** Studio art, test places, extra fonts, shaders, sky, sounds and thumbnails go. Logs, crash dumps, caches, `RobloxPlayerBeta.exe.WebView2`, `RobloxStudioInstaller.exe` and `%TEMP%\Roblox` are erased after play and while Roblox is closed.
+- **Junk gone.** Studio art, test places, extra fonts, shaders, sky, sounds, thumbnails, mobile touch buttons and the console keyboard go. Logs, crash dumps, caches, `RobloxPlayerBeta.exe.WebView2`, `RobloxStudioInstaller.exe`, `%TEMP%\Roblox` and Miden's own empty `%TEMP%\Miden` folder are erased after play and while Roblox is closed. Controller prompt glyphs and the virtual cursor stay, so a gamepad keeps working.
 - **Locked.** Seven folders per build, including the version root, get a protected ACL. Miden Keep re-tunes and re-locks every new build at logon and every 5 minutes.
 - **Fast.** 29 allowlisted ClientSettings flags, Above Normal priority, power throttling off, GPU preference, Game Mode, borderless fullscreen and a 1–1004 FPS cap.
-- **Performance stats.** FPS, frame time, 1% low, CPU, GPU, RAM, ping and loss in one slim fullscreen strip. Ping and loss are echo probes to Roblox's edge servers, not the game server's UDP ping.
+- **Performance stats.** FPS, frame time, 1% low, CPU, GPU and RAM in one slim fullscreen strip. RAM shows in GB from 0.9G up, so 998 MB reads 0.9G. No network probes and no extra thread.
 - **Your look.** 19 built-in and 361 cloud cursors. 13 built-in and 2,026 cloud fonts (every open-license Google Fonts family; Outfit default). Roblox Default pinned first, favorites first, smart search, custom imports and a text size slider. Every cursor auto-fits to one size with its aim point (pointer tip or shape centre) on Roblox's exact hotspot; every font auto-fits to one visual size. Cursor tiles and the preview fit the visible shape, not its padding. Emote wheels are logo-free translucent glass; spawn ForceField art is a 512 px BC3/DXT5 cool aurora bubble with soul motes, a dark inner limb and a 36% alpha cap.
 - **Clean profile.** Every change auto-saves, applies and re-locks. Export/import one JSON file or reset all. Roblox's config folder stays writable with clean-start settings.
 - **Silent update and links.** Self-updates in the background, stays the `roblox-player:` handler, runs one window, and turns Launch into a dark red Quit button while Roblox runs.
@@ -96,13 +96,13 @@ curl -fsSL https://raw.githubusercontent.com/fuvji/Miden/main/installer/install.
 
 - Every release ships `SHA256SUMS.txt`: `certutil -hashfile Miden-Setup.exe SHA256` or `sha256sum Miden-Setup.exe`.
 - No paid code-signing certificate yet, so SmartScreen may show "Unknown publisher". Miden is free to download and use; see [COPYRIGHT.txt](COPYRIGHT.txt).
-- No telemetry, analytics or logs. Network calls: Roblox packages only when files are missing; the cloud catalog and previews when you open Cursors or Fonts; ping probes while the stats strip shows; one GitHub update check at most every six hours.
+- No telemetry, analytics or logs. Network calls: Roblox packages only when files are missing; the cloud catalog and previews when you open Cursors or Fonts; one GitHub update check at most every six hours.
 
 ## Notes
 
 - **Fonts:** Outfit Regular (OFL) is bundled. Roblox's font pack is erased down to one UI slot, `BuilderSans-Regular.otf`; 42 family maps point every Roblox font family at it. On startup, cloud copies of built-in fonts and the retired Black Ops One are removed; picks or favorites that used them point to the built-in font, and saved fonts are refitted to Outfit's 0.694 cap height. `docs/catalog/fonts.json` (2,026 open-license Google Fonts families) and `docs/catalog/cursors.json` (361 osuskinner.com cursors) hold the cloud catalogs with their source URLs; `tools/build-font-catalog.ts` and `tools/build-catalog.sh` rebuild them. Font licence sources stay in `Fonts/Outfit-OFL.txt` and `Fonts/minimal.txt`, so every source list is kept in the repo.
 - **Art:** Emote wheels use `MidenEmoteV4` and have no Miden logo. Spawn ForceField maps are 512 px BC3/DXT5 cool aurora glass bubbles (teal, azure, indigo, orchid) with a dark inner limb, a fine double rim and orbiting soul motes, capped at 36% alpha. Originals are backed up under `backup\Emotes`, `backup\Particles`, `backup\UI`, `backup\Logos` and `backup\ClearTextures`; Uninstall restores them.
-- **Cleanup:** After each session and in the Keep pass while Roblox is closed, Miden erases logs, crash dumps, caches, WebView2 data, `%TEMP%\Roblox` and memory dumps. The version root is locked, so `RobloxPlayerBeta.exe.WebView2` cannot be recreated there.
+- **Cleanup:** After each session and in the Keep pass while Roblox is closed, Miden erases logs, crash dumps, caches, WebView2 data, `%TEMP%\Roblox`, its own empty `%TEMP%\Miden` folder and memory dumps. The version root is locked, so `RobloxPlayerBeta.exe.WebView2` cannot be recreated there.
 - **Updates:** Roblox installs a new `version-*` folder. Miden strips, tunes and locks it on the next launch, window open or Keep run, and removes older builds. A running build is never modified.
 - **Linux and macOS:** the shared core and CLI run there; the GUI, overlay, tweaks and uninstaller are Windows only.
 - Not affiliated with Roblox Corporation.
