@@ -8,7 +8,7 @@
 - **Junk removed and locked out:** `RobloxPlayerBeta.exe.WebView2`, `RobloxStudioInstaller.exe` in `Versions`, WebView2 user data and `%TEMP%\Roblox` are erased. The version root is now locked too, so 7/7 folders are protected and the WebView2 folder cannot return. Keep and post-play cleanup also clear Roblox temp caches while Roblox is closed.
 - **Trimmed docs:** README and website copy are shorter, with Outfit, 7/7 locks and the new cleanup reflected.
 
-Built size: `Miden.exe` 1,259,008 bytes (1.26 MB).
+Built size: `Miden.exe` 1,247,744 bytes (1.25 MB).
 
 ## 1.14.1 — 2026-12-29
 
