@@ -57,7 +57,7 @@ jobs:
           if (-not $version) { throw "Cargo.toml has no workspace package version" }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
-          & $iscc "/DMyAppVersion=$version" "/DMyBinDir=..\${{ matrix.target }}\release" "installer\miden.iss"
+          & $iscc "/DMyAppVersion=$version" "/DMyBinDir=..\target\${{ matrix.target }}\release" "installer\miden.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
           if (-not (Test-Path "dist/Miden-Setup.exe")) { throw "missing release file: dist/Miden-Setup.exe" }
 
