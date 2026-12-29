@@ -8,8 +8,10 @@
 - **More junk gone:** the optimizer erases the mobile touch art (`content/textures/ui/Input`, `TouchControlsSheet.png`, `DPadSheet.png`, `move.png`) and the console on-screen keyboard (`content/textures/ui/Keyboard`). Controller prompt glyphs and the virtual cursor stay, so a gamepad still shows its buttons. Miden also removes its own empty `%TEMP%\Miden` folder after installs, updates and launch repair, and in post-play cleanup.
 - **Docs:** the website and README describe the six-metric strip and its GB RAM format. `docs/shots/overlay.png` is regenerated from the real paint path at 2x (674x32), and the preview video and poster show the new strip.
 - **Checks:** workspace tests pass (113 tests: 7 app, 105 core, 1 integration), including a 1x DPI paint test for the pre-rendered base; `tools/test-publish-macos-release.sh` passes all 78 checks; both workflows pass actionlint; and the overlay preview is rendered by the real paint path.
+- **Mirror skip verified live:** the tag push on `fuvji/Miden-source` started `release-macos` run #6, which finished `skipped` in about seven seconds with both jobs `skipped`, no runner and no retry run. The public `release-macos` run #4 built both macOS tarballs on the first try. `SHA256SUMS.txt` checks out for all public assets and for the mirror's three assets.
+- **Live check:** installed 1.16.4 through its own `--update`. The installed `Miden.exe` is 1,240,576 bytes (1.24 MB), the version reads 1.16.4 and its hash matches `miden-windows-x64.zip`. `--keep` erased 145 KB in 5 items (37 files: mobile touch art, console keyboard art, touch sheets), left the install optimized with 7/7 folders locked, and did not touch controller prompts or the virtual cursor. A `--launch` session ran Roblox at Above Normal priority with Miden at 15.4 MB RAM; after Roblox closed, Miden exited on its own and cleaned 13 items (6.7 MB), with the logs folder empty and `%TEMP%\Miden` absent.
 
-Built size: `Miden.exe` 1,251,840 bytes (1.25 MB).
+Built size: `Miden.exe` 1,240,576 bytes (1.24 MB).
 
 ## 1.16.3 — 2026-12-29
 
