@@ -10,7 +10,7 @@ All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag an
 - **Miden Setup installer:** Windows releases now ship `Miden-Setup.exe` (Inno Setup 6) next to the portable `miden-windows-x64.zip`. Run Setup to install Miden in `%LOCALAPPDATA%\Programs\Miden`, add the Desktop shortcut (`Miden`) and Start Menu shortcuts (`Miden`, `Uninstall Miden`), register Apps & Features, the Roblox link handlers and the Miden Keep task, prepare Roblox and launch Miden when done. Setup runs Miden's own `Miden.exe --install` steps and leaves one uninstaller (`Uninstall Miden.exe`), silent auto-update and the portable zip unchanged. If `Miden.exe --install` fails, Setup aborts with an error (exit code 7 in silent mode) before the Finish page and never reports a failed install as success. The website's **Download Setup** button and the `irm ... | iex` command now use `Miden-Setup.exe`.
 - **Version 1.13.0 everywhere:** `Cargo.toml`, `Cargo.lock`, the website metadata and screenshot alt text, the README, this changelog and `installer/miden.iss` match 1.13.0; `tools/sync-docs.mjs` now also keeps the installer version in sync and fails when the installer version define is missing. The main window, README hero and Settings panel screenshots were recaptured from the 1.13.0 app.
 
-Built size: `Miden.exe` 1,149,440 bytes (1.15 MB).
+Built size: `Miden.exe` 1,139,200 bytes (1.14 MB).
 
 ## 1.12.0 — 2026-12-29
 
