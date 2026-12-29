@@ -32,6 +32,9 @@ pub const WM_APP_DONE: u32 = 0x8000 + 1;
 /// Posted by a tool panel when it closes so the main window can refresh.
 #[cfg(windows)]
 pub const WM_APP_PANELS_CHANGED: u32 = 0x8000 + 3;
+/// Posted by a second Miden launch to bring the hidden resident window back.
+#[cfg(windows)]
+pub const WM_APP_REOPEN: u32 = 0x8000 + 4;
 
 /// Everything the window shows about the current Roblox install.
 #[cfg(windows)]
@@ -185,6 +188,96 @@ Environment:
   MIDEN_RUNNER          Launch command on Linux and macOS
   MIDEN_BACKUP_DIR      Where the original Roblox cursors are kept";
 
+/// Native message box for errors in browser link launches, which have no console.
+#[cfg(windows)]
+fn alert(text: &str) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(hwnd: *mut core::ffi::c_void, text: *const u16, caption: *const u16, utype: u32) -> i32;
+    }
+    let body = miden_core::win::wide(text);
+    let title = miden_core::win::wide("Miden");
+    unsafe {
+        MessageBoxW(std::ptr::null_mut(), body.as_ptr(), title.as_ptr(), 0x10 /* MB_ICONERROR */);
+    }
+}
+
+/// Quote one argument for a Windows command line.
+#[cfg(windows)]
+fn quote_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.chars().any(|c| c == ' ' || c == '\t' || c == '"') {
+        return arg.to_string();
+    }
+    let mut out = String::from("\"");
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+            continue;
+        }
+        if ch == '"' {
+            out.extend(std::iter::repeat('\\').take(backslashes * 2 + 1));
+            out.push('"');
+        } else {
+            out.extend(std::iter::repeat('\\').take(backslashes));
+            out.push(ch);
+        }
+        backslashes = 0;
+    }
+    out.extend(std::iter::repeat('\\').take(backslashes * 2));
+    out.push('"');
+    out
+}
+
+/// Start a second copy of Miden with administrator rights. Returns false when
+/// the user says No to the Windows prompt or it cannot start.
+#[cfg(windows)]
+fn relaunch_elevated(args: &[String]) -> bool {
+    let Ok(current) = std::env::current_exe() else { return false };
+    let params = args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" ");
+    miden_core::win::shell_execute(
+        "runas",
+        &current.to_string_lossy(),
+        if params.is_empty() { None } else { Some(&params) },
+        current.parent(),
+        1,
+    )
+}
+
+/// Same as `relaunch_elevated`, but keeps this process alive until the elevated
+/// copy finishes and returns its exit code. Used by command-line actions and
+/// Setup so they report the real result and exit status.
+#[cfg(windows)]
+fn relaunch_elevated_wait(args: &[String]) -> Option<u32> {
+    let current = std::env::current_exe().ok()?;
+    let params = args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" ");
+    miden_core::win::shell_execute_wait(
+        "runas",
+        &current.to_string_lossy(),
+        if params.is_empty() { None } else { Some(&params) },
+        current.parent(),
+        1,
+    )
+}
+
+/// How a browser Roblox link should start: directly as the normal user when
+/// Roblox is ready, or through an elevated Miden.exe when work is needed.
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LinkPlan {
+    Direct,
+    NeedsElevation,
+}
+
+#[cfg(windows)]
+fn link_plan(install_ready: bool, optimized: bool, updating: bool) -> LinkPlan {
+    if install_ready && optimized && !updating {
+        LinkPlan::Direct
+    } else {
+        LinkPlan::NeedsElevation
+    }
+}
+
 #[cfg(windows)]
 fn main() {
     let _ = miden_core::payload::migrate_cursor_names();
@@ -206,6 +299,27 @@ fn main() {
     if let Some(uri) = miden_core::ops::find_uri(&args) {
         cmd_uri(&uri);
         return;
+    }
+    let is_profile = has("--fps") || has("--font") || has("--cursors") || has("--overlay") || has("--export") || has("--import") || has("--reset-all");
+    let needs_admin = args.is_empty() || has("--keep") || has("--optimize") || has("--restore") || has("--launch") || has("--uninstall") || has("--update") || is_profile;
+    if needs_admin && !miden_core::win::is_elevated() {
+        if args.is_empty() {
+            // The window: hand off and let this short-lived starter exit.
+            if !relaunch_elevated(&args) {
+                alert("Miden needs administrator rights to start.");
+                std::process::exit(1);
+            }
+            return;
+        }
+        // Command-line actions: wait for the elevated copy and pass on its result.
+        match relaunch_elevated_wait(&args) {
+            Some(code) => std::process::exit(code as i32),
+            None => {
+                console::attach();
+                console::line("miden: administrator approval is required for this action.");
+                std::process::exit(1);
+            }
+        }
     }
     if has("--install") {
         cmd_install(&args);
@@ -244,18 +358,67 @@ fn main() {
         cmd_cli(&args);
         return;
     }
+    let _ = miden_core::payload::refit_custom_fonts();
     ui::run(Info::gather());
 }
 
-/// Open a Roblox link from the browser: optimize the newest install, start
-/// Roblox with the link and lock it to Above Normal priority. Miden.exe runs
-/// elevated (its manifest requires it), so no elevation check is needed here.
+/// Open a Roblox link from the browser without needing administrator rights
+/// when Roblox is already prepared: Miden.exe is a normal-user program, so the
+/// browser can start it directly. Only an unprepared or missing Roblox build
+/// asks for administrator approval to run the optimize pass.
 #[cfg(windows)]
 fn cmd_uri(uri: &str) {
-    use miden_core::ops;
+    use miden_core::{discover, harden, launch, ops, win};
 
-    console::attach();
+    // A browser link arrived, so keep Miden as the default handler (HKCU only,
+    // works without elevation).
+    let _ = ops::ensure_link_handler();
+    let attached = console::attach();
+    let fail = |text: &str| {
+        console::line(&format!("miden: {text}"));
+        if !attached {
+            alert(&format!("Miden could not start Roblox.\n\n{text}"));
+        }
+    };
+    let launch_ready = |install: &miden_core::model::Install| install.player.is_file() && install.root.join("RobloxCrashHandler.exe").is_file();
     let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(ops::backup_dir));
+    let try_link = |install: &miden_core::model::Install, full_cleanup: bool| -> Result<(), String> {
+        let launched = launch::launch_with(install, &[uri.to_string()])?;
+        print_launch(&launched);
+        run_session(backup.as_deref(), full_cleanup);
+        Ok(())
+    };
+
+    if !win::is_elevated() {
+        // Prepared build: start Roblox directly with the normal user token.
+        let updating = ops::update_in_progress();
+        let install = discover::find_latest().filter(|i| launch_ready(i));
+        let optimized = !updating && install.as_ref().map(|i| harden::verify(i).optimized).unwrap_or(false);
+        if link_plan(install.is_some(), optimized, updating) == LinkPlan::Direct {
+            if let Some(install) = install {
+                if let Err(error) = try_link(&install, false) {
+                    fail(&error);
+                }
+                return;
+            }
+        }
+        // Needs optimize, repair or a fresh Roblox install: ask for approval once.
+        if relaunch_elevated(&["--uri".to_string(), uri.to_string()]) {
+            return;
+        }
+        // Approval refused or unavailable: still open an existing Roblox directly.
+        if !updating {
+            if let Some(install) = discover::find_latest().filter(|i| launch_ready(i)) {
+                if let Err(error) = try_link(&install, false) {
+                    fail(&error);
+                }
+                return;
+            }
+        }
+        fail("Miden needs administrator approval to prepare Roblox. Approve the Windows prompt, then click Play again.");
+        return;
+    }
+
     match ops::launch_latest_with(backup.as_deref(), &[uri.to_string()]) {
         Ok((install, report, _status, launched)) => {
             console::line(&format!("Roblox  {}", install.version));
@@ -263,20 +426,21 @@ fn cmd_uri(uri: &str) {
                 console::line(&format!("  + {step}"));
             }
             print_launch(&launched);
-            run_session(backup.as_deref());
+            run_session(backup.as_deref(), true);
         }
-        Err(error) => console::line(&format!("miden: {error}")),
+        Err(error) => fail(&error),
     }
 }
 
 /// Stay resident while Roblox runs. The window (or console) process waits
 /// with no idle CPU and keeps every Roblox process at Above Normal priority
 /// for the whole session. When Roblox exits, Roblox's logs, caches and traces
-/// are erased, the install is verified once more, and Miden ends.
+/// are erased. `full_cleanup` runs the final optimize-and-lock pass and needs
+/// administrator rights.
 #[cfg(windows)]
-fn run_session(backup: Option<&std::path::Path>) {
+fn run_session(backup: Option<&std::path::Path>, full_cleanup: bool) {
     console::line("Miden is staying in the background: Above Normal priority for Roblox, clean up when Roblox exits.");
-    let session = miden_core::session::watch(backup, true, miden_core::payload::app_overlay());
+    let session = miden_core::session::watch(backup, full_cleanup, miden_core::payload::app_overlay());
     if session.pointer_off {
         console::line("Mouse acceleration was off while Roblox ran · restored");
     }
@@ -313,13 +477,14 @@ fn cmd_install(args: &[String]) {
     if !win::is_elevated() {
         let mut params: Vec<String> = args.iter().filter(|a| a.as_str() != "--elevated").cloned().collect();
         params.push("--elevated".to_string());
-        let line = params.join(" ");
-        let started = win::shell_execute("runas", &current.to_string_lossy(), Some(&line), current.parent(), 1);
-        if !started {
-            console::attach();
-            console::line("miden: administrator approval is required to install Miden.");
+        match relaunch_elevated_wait(&params) {
+            Some(code) => std::process::exit(code as i32),
+            None => {
+                console::attach();
+                console::line("miden: administrator approval is required to install Miden.");
+                std::process::exit(1);
+            }
         }
-        return;
     }
 
     console::attach();
@@ -339,12 +504,13 @@ fn cmd_install(args: &[String]) {
         }
         Err(error) => {
             console::line(&format!("miden: {error}"));
-            return;
+            std::process::exit(1);
         }
     }
 
     let dir = install::install_dir();
     let backup = dir.join("backup");
+    let mut installed_now = false;
     if ops::roblox_running() && miden_core::discover::find_latest().is_some() {
         // Never rewrite or lock the files of a live game session.
         if !quiet {
@@ -356,6 +522,7 @@ fn cmd_install(args: &[String]) {
         }
         match ops::ensure_roblox_latest(Some(&backup)) {
             Ok((install, report, status, installed)) => {
+                installed_now = installed;
                 if !quiet {
                     if installed {
                         console::line(&format!("Installed Roblox {} with the official installer.", install.version));
@@ -369,6 +536,12 @@ fn cmd_install(args: &[String]) {
                 }
             }
         }
+    }
+    // Roblox's installer can replace the protocol handler; set Miden's again
+    // after every prepare/install pass so browser Play always opens Miden.
+    let _ = install::register_uri_handlers(&dir);
+    if installed_now && !quiet {
+        console::line("Miden is the default handler for browser Roblox links (roblox-player, roblox)");
     }
 
     if !no_launch {
@@ -720,7 +893,7 @@ fn cmd_cli(args: &[String]) {
                     console::line(&format!("  + {step}"));
                 }
                 print_launch(&launched);
-                run_session(backup.as_deref());
+                run_session(backup.as_deref(), true);
             }
             Err(error) => console::line(&format!("miden: {error}")),
         }
@@ -729,7 +902,26 @@ fn cmd_cli(args: &[String]) {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::Info;
+    use super::{link_plan, quote_arg, Info, LinkPlan};
+
+    #[test]
+    fn link_plan_uses_the_direct_path_only_for_a_ready_optimized_build() {
+        assert_eq!(link_plan(true, true, false), LinkPlan::Direct);
+        assert_eq!(link_plan(false, true, false), LinkPlan::NeedsElevation);
+        assert_eq!(link_plan(true, false, false), LinkPlan::NeedsElevation);
+        assert_eq!(link_plan(true, true, true), LinkPlan::NeedsElevation);
+    }
+
+    #[test]
+    fn quote_arg_handles_spaces_quotes_and_trailing_slashes() {
+        assert_eq!(quote_arg("--uri"), "--uri");
+        assert_eq!(quote_arg("roblox-player:1+launchmode:play"), "roblox-player:1+launchmode:play");
+        assert_eq!(quote_arg("a b"), "\"a b\"");
+        assert_eq!(quote_arg("say \"hi\""), "\"say \\\"hi\\\"\"");
+        assert_eq!(quote_arg("C:\\dir\\"), "C:\\dir\\");
+        assert_eq!(quote_arg("C:\\my dir\\"), "\"C:\\my dir\\\\\"");
+        assert_eq!(quote_arg(""), "\"\"");
+    }
 
     #[test]
     fn state_text_for_missing_roblox_is_installing() {

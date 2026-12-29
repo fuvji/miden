@@ -5,13 +5,12 @@ members = [
   "crates/miden-cli",
   "crates/miden-app",
   "crates/miden-uninstall",
-  "crates/miden-uri",
 ]
 
 [workspace.package]
-version = "1.10.4"
+version = "1.13.0"
 edition = "2021"
-license = "LicenseRef-Miden-Proprietary"
+license = "LicenseRef-Miden"
 repository = "https://github.com/fuvji/Miden"
 
 [profile.release]

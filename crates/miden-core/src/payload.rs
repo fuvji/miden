@@ -832,8 +832,14 @@ fn favorite_cursor_id(src: &CursorSource) -> String {
 }
 
 /// Favorite cursor ids (`aura`, `v:<n>`, `l:<slug>`) in display order.
+/// Roblox's own cursor is always pinned first and starred.
 pub fn cursor_favorites() -> Vec<String> {
-    app_settings_in(&data_dir()).favorite_cursors
+    let mut ids = app_settings_in(&data_dir()).favorite_cursors;
+    let pin = format!("v:{}", crate::assets::ROBLOX_CURSOR);
+    ids.retain(|id| id != &pin);
+    ids.insert(0, pin);
+    ids.truncate(FAVORITES_MAX);
+    ids
 }
 
 fn set_cursor_favorites_in(dir: &Path, ids: &[String]) -> Result<(), &'static str> {
@@ -856,8 +862,13 @@ pub fn set_cursor_favorites(ids: &[String]) -> Result<(), &'static str> {
 }
 
 /// Favorite font names in display order.
+/// Roblox's own Builder Sans font is always pinned first and starred.
 pub fn font_favorites() -> Vec<String> {
-    app_settings_in(&data_dir()).favorite_fonts
+    let mut names = app_settings_in(&data_dir()).favorite_fonts;
+    names.retain(|name| !name.eq_ignore_ascii_case(FONT_ORIGINAL));
+    names.insert(0, FONT_ORIGINAL.to_string());
+    names.truncate(FAVORITES_MAX);
+    names
 }
 
 fn set_font_favorites_in(dir: &Path, names: &[String]) -> Result<(), &'static str> {
@@ -1241,11 +1252,498 @@ pub fn custom_font_is_cloud(name: &str) -> bool {
     custom_font_is_cloud_in(&data_dir(), name)
 }
 
-/// Bytes of a saved custom font, by display name or file stem.
+/// Bytes of a saved custom font, by display name or file stem. Fonts saved
+/// before the default-size fit was added are returned fitted too.
 pub fn custom_font_bytes(name: &str) -> Option<Vec<u8>> {
     let wanted = name.trim();
     let entry = custom_fonts().into_iter().find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted))?;
-    fs::read(entry.path).ok()
+    let raw = fs::read(entry.path).ok()?;
+    Some(fit_font_to_default(&raw).unwrap_or(raw))
+}
+
+fn stored_font_bytes(path: &Path) -> Option<Vec<u8>> {
+    let raw = fs::read(path).ok()?;
+    Some(fit_font_to_default(&raw).unwrap_or(raw))
+}
+
+/// Read a big-endian u16 at `off`.
+fn be16(data: &[u8], off: usize) -> Option<u16> {
+    data.get(off..off + 2).map(|b| u16::from_be_bytes([b[0], b[1]]))
+}
+
+/// Read a big-endian u32 at `off`.
+fn be32(data: &[u8], off: usize) -> Option<u32> {
+    data.get(off..off + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// Find one sfnt table: (record offset, table offset, table length).
+fn font_table(data: &[u8], tag: &[u8; 4]) -> Option<(usize, usize, usize)> {
+    let count = be16(data, 4)? as usize;
+    if count == 0 || count > 64 {
+        return None;
+    }
+    for i in 0..count {
+        let rec = 12 + i * 16;
+        if data.get(rec..rec + 4)? != tag {
+            continue;
+        }
+        let off = be32(data, rec + 8)? as usize;
+        let len = be32(data, rec + 12)? as usize;
+        if len == 0 || off.checked_add(len)? > data.len() {
+            return None;
+        }
+        return Some((rec, off, len));
+    }
+    None
+}
+
+/// Visible cap-height of a font as a share of its em square. Reads the OS/2
+/// cap-height, then the x-height, then the ascender/descender span.
+fn font_cap_ratio(data: &[u8]) -> Option<f32> {
+    let (_, head, _) = font_table(data, b"head")?;
+    let upm = be16(data, head + 18)? as f32;
+    if upm <= 0.0 {
+        return None;
+    }
+    let (_, os2, len) = font_table(data, b"OS/2")?;
+    let version = be16(data, os2)?;
+    let mut metric = 0.0f32;
+    if version >= 2 && len >= 90 {
+        let cap = be16(data, os2 + 88)? as f32;
+        if cap > 0.0 {
+            metric = cap;
+        }
+        if metric <= 0.0 && len >= 88 {
+            let xh = be16(data, os2 + 86)? as f32;
+            if xh > 0.0 {
+                metric = xh * 1.62;
+            }
+        }
+    }
+    if metric <= 0.0 && len >= 72 {
+        let asc = be16(data, os2 + 68)? as i16 as f32;
+        let desc = be16(data, os2 + 70)? as i16 as f32;
+        let span = asc - desc;
+        if span > 0.0 {
+            metric = span * 0.72;
+        }
+    }
+    let ratio = metric / upm;
+    if (0.2..=1.8).contains(&ratio) {
+        Some(ratio)
+    } else {
+        None
+    }
+}
+
+/// Target cap-height share: Miden's default Minimal font.
+fn default_font_cap_ratio() -> f32 {
+    static RATIO: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *RATIO.get_or_init(|| font_cap_ratio(assets::FONT_MINIMAL).unwrap_or(0.6))
+}
+
+fn font_checksum(data: &[u8]) -> u32 {
+    let mut sum = 0u32;
+    for chunk in data.chunks(4) {
+        let mut word = [0u8; 4];
+        word[..chunk.len()].copy_from_slice(chunk);
+        sum = sum.wrapping_add(u32::from_be_bytes(word));
+    }
+    sum
+}
+
+/// Rebuild the head checksum and the whole-font checksum adjustment after
+/// editing a font table.
+fn fix_font_checksums(out: &mut [u8]) -> Option<()> {
+    let (head_rec, head_off, head_len) = font_table(out, b"head")?;
+    out[head_off + 8..head_off + 12].fill(0);
+    let head_sum = font_checksum(&out[head_off..head_off + head_len]);
+    out[head_rec + 4..head_rec + 8].copy_from_slice(&head_sum.to_be_bytes());
+    let adjustment = 0xB1B0_AFBAu32.wrapping_sub(font_checksum(out));
+    out[head_off + 8..head_off + 12].copy_from_slice(&adjustment.to_be_bytes());
+    Some(())
+}
+
+/// One parsed CFF DICT entry: operator key (12xx for two-byte operators), its
+/// raw byte range inside the DICT and its numeric operands.
+struct CffEntry {
+    op: u16,
+    start: usize,
+    end: usize,
+    nums: Vec<f64>,
+}
+
+fn cff_parse_dict(dict: &[u8]) -> Option<Vec<CffEntry>> {
+    let mut entries = Vec::new();
+    let mut nums: Vec<f64> = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < dict.len() {
+        let b0 = dict[i];
+        if (32..=246).contains(&b0) {
+            nums.push((b0 as i32 - 139) as f64);
+            i += 1;
+        } else if (247..=250).contains(&b0) {
+            let b1 = *dict.get(i + 1)?;
+            nums.push(((b0 as i32 - 247) * 256 + b1 as i32 + 108) as f64);
+            i += 2;
+        } else if (251..=254).contains(&b0) {
+            let b1 = *dict.get(i + 1)?;
+            nums.push(-((b0 as i32 - 251) * 256 + b1 as i32 + 108) as f64);
+            i += 2;
+        } else if b0 == 28 {
+            let hi = *dict.get(i + 1)? as u8;
+            let lo = *dict.get(i + 2)? as u8;
+            nums.push(i16::from_be_bytes([hi, lo]) as f64);
+            i += 3;
+        } else if b0 == 29 {
+            let v = i32::from_be_bytes([*dict.get(i + 1)?, *dict.get(i + 2)?, *dict.get(i + 3)?, *dict.get(i + 4)?]);
+            nums.push(v as f64);
+            i += 5;
+        } else if b0 == 30 {
+            i += 1;
+            let mut s = String::new();
+            let mut done = false;
+            while !done {
+                let byte = *dict.get(i)?;
+                i += 1;
+                for nib in [byte >> 4, byte & 0xf] {
+                    match nib {
+                        0..=9 => s.push((b'0' + nib) as char),
+                        0xa => s.push('.'),
+                        0xb => s.push('E'),
+                        0xc => s.push_str("E-"),
+                        0xe => s.push('-'),
+                        0xf => {
+                            done = true;
+                            break;
+                        }
+                        _ => return None,
+                    }
+                }
+                if s.len() > 32 {
+                    return None;
+                }
+            }
+            nums.push(s.parse::<f64>().ok()?);
+        } else if b0 == 12 {
+            let op = 0x0c00 | *dict.get(i + 1)? as u16;
+            entries.push(CffEntry { op, start, end: i + 2, nums: std::mem::take(&mut nums) });
+            i += 2;
+            start = i;
+        } else if b0 <= 21 {
+            entries.push(CffEntry { op: b0 as u16, start, end: i + 1, nums: std::mem::take(&mut nums) });
+            i += 1;
+            start = i;
+        } else {
+            return None;
+        }
+    }
+    if !nums.is_empty() || entries.len() > 64 {
+        return None;
+    }
+    Some(entries)
+}
+
+/// Parse a CFF INDEX at `pos`: returns its end and the byte range of every object.
+fn cff_index(data: &[u8], pos: usize) -> Option<(usize, Vec<(usize, usize)>)> {
+    let count = be16(data, pos)? as usize;
+    if count == 0 {
+        return Some((pos + 2, Vec::new()));
+    }
+    if count > 4096 {
+        return None;
+    }
+    let off_size = *data.get(pos + 2)? as usize;
+    if !(1..=4).contains(&off_size) {
+        return None;
+    }
+    let mut offs = Vec::with_capacity(count + 1);
+    for i in 0..=count {
+        let at = pos + 3 + i * off_size;
+        let mut v = 0usize;
+        for j in 0..off_size {
+            v = (v << 8) | *data.get(at + j)? as usize;
+        }
+        offs.push(v);
+    }
+    if offs[0] != 1 {
+        return None;
+    }
+    let base = pos + 3 + (count + 1) * off_size;
+    let end = base.checked_add(offs[count])?.checked_sub(1)?;
+    if end > data.len() {
+        return None;
+    }
+    let mut ranges = Vec::with_capacity(count);
+    for i in 0..count {
+        if offs[i] < 1 || offs[i + 1] < offs[i] {
+            return None;
+        }
+        let a = base + offs[i] - 1;
+        let b = base + offs[i + 1] - 1;
+        if b > end {
+            return None;
+        }
+        ranges.push((a, b));
+    }
+    Some((end, ranges))
+}
+
+fn cff_dict_op(out: &mut Vec<u8>, op: u16) {
+    if op >= 0x0c00 {
+        out.push(12);
+        out.push((op & 0xff) as u8);
+    } else {
+        out.push(op as u8);
+    }
+}
+
+/// Fixed-width DICT integer so rebuilding offsets never changes the DICT length.
+fn cff_dict_int(out: &mut Vec<u8>, v: i32) {
+    out.push(29);
+    out.extend_from_slice(&v.to_be_bytes());
+}
+
+fn cff_dict_real(out: &mut Vec<u8>, v: f64) {
+    out.push(30);
+    let mut text = format!("{:.7}", v.abs());
+    while text.ends_with('0') {
+        text.pop();
+    }
+    if text.ends_with('.') {
+        text.pop();
+    }
+    let mut nibbles: Vec<u8> = Vec::new();
+    if v < 0.0 {
+        nibbles.push(0xe);
+    }
+    if text.is_empty() {
+        nibbles.push(0);
+    }
+    for ch in text.chars() {
+        nibbles.push(match ch {
+            '0'..='9' => ch as u8 - b'0',
+            _ => 0xa,
+        });
+    }
+    nibbles.push(0xf);
+    for pair in nibbles.chunks(2) {
+        let hi = pair[0];
+        let lo = pair.get(1).copied().unwrap_or(0xf);
+        out.push((hi << 4) | lo);
+    }
+}
+
+fn cff_index_one(obj: &[u8]) -> Vec<u8> {
+    let last = obj.len() + 1;
+    let off_size = if last <= 0xff { 1 } else if last <= 0xffff { 2 } else { 3 };
+    let mut out = Vec::with_capacity(5 + 2 * off_size + obj.len());
+    out.extend_from_slice(&1u16.to_be_bytes());
+    out.push(off_size as u8);
+    for off in [1usize, last] {
+        for j in (0..off_size).rev() {
+            out.push((off >> (8 * j)) as u8);
+        }
+    }
+    out.extend_from_slice(obj);
+    out
+}
+
+/// Replace one sfnt table and rebuild the table directory, offsets and all
+/// checksums. Keeps every other table byte-identical.
+fn rebuild_sfnt(data: &[u8], replaced: &[u8; 4], replacement: &[u8]) -> Option<Vec<u8>> {
+    let count = be16(data, 4)? as usize;
+    if count == 0 || count > 64 || data.len() < 12 + count * 16 {
+        return None;
+    }
+    let mut out = vec![0u8; 12 + count * 16];
+    out[..12].copy_from_slice(&data[..12]);
+    let mut placed = false;
+    for i in 0..count {
+        let rec = 12 + i * 16;
+        let tag: [u8; 4] = data.get(rec..rec + 4)?.try_into().ok()?;
+        let off = be32(data, rec + 8)? as usize;
+        let len = be32(data, rec + 12)? as usize;
+        let end = off.checked_add(len)?;
+        if len == 0 || end > data.len() {
+            return None;
+        }
+        let bytes: &[u8] = if &tag == replaced {
+            placed = true;
+            replacement
+        } else {
+            &data[off..end]
+        };
+        if bytes.len() > u32::MAX as usize {
+            return None;
+        }
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+        let new_off = out.len();
+        out.extend_from_slice(bytes);
+        let sum = if &tag == b"head" { 0 } else { font_checksum(bytes) };
+        out[rec..rec + 4].copy_from_slice(&tag);
+        out[rec + 4..rec + 8].copy_from_slice(&sum.to_be_bytes());
+        out[rec + 8..rec + 12].copy_from_slice(&(new_off as u32).to_be_bytes());
+        out[rec + 12..rec + 16].copy_from_slice(&(bytes.len() as u32).to_be_bytes());
+    }
+    if !placed {
+        return None;
+    }
+    while out.len() % 4 != 0 {
+        out.push(0);
+    }
+    fix_font_checksums(&mut out)?;
+    Some(out)
+}
+
+/// Fit a CFF-based OpenType font. CFF glyphs are mapped to the em square by
+/// the Top DICT FontMatrix, so the matrix moves with `head.unitsPerEm`; editing
+/// only the em size would leave OTF fonts at their old visual size.
+fn fit_cff_font(data: &[u8], old_upm: u16, new_upm: u16) -> Option<Vec<u8>> {
+    let (_, cff_off, cff_len) = font_table(data, b"CFF ")?;
+    let cff = data.get(cff_off..cff_off.checked_add(cff_len)?)?;
+    let hdr = *cff.get(2)? as usize;
+    if hdr < 4 || hdr > cff.len() {
+        return None;
+    }
+    let (name_end, names) = cff_index(cff, hdr)?;
+    if names.len() != 1 {
+        return None;
+    }
+    let (top_end, tops) = cff_index(cff, name_end)?;
+    if tops.len() != 1 {
+        return None;
+    }
+    let top = cff.get(tops[0].0..tops[0].1)?;
+    let entries = cff_parse_dict(top)?;
+    // CID-keyed fonts keep per-Font DICT offsets that would need their own
+    // rewrite; leave them at their original size instead of risking them.
+    if entries.iter().any(|e| matches!(e.op, 0x0c1e | 0x0c24 | 0x0c25)) {
+        return None;
+    }
+    let mut matrix = [0.001f64, 0.0, 0.0, 0.001, 0.0, 0.0];
+    if let Some(entry) = entries.iter().find(|e| e.op == 0x0c07) {
+        if entry.nums.len() != 6 {
+            return None;
+        }
+        matrix.copy_from_slice(&entry.nums);
+    }
+    let factor = old_upm as f64 / new_upm as f64;
+    for v in &mut matrix {
+        *v *= factor;
+    }
+
+    let build = |shift: i64| -> Option<Vec<u8>> {
+        let mut top_new = Vec::with_capacity(top.len() + 48);
+        for e in &entries {
+            if e.op == 0x0c07 {
+                continue;
+            }
+            match e.op {
+                15 | 16 | 17 | 0x0c24 | 0x0c25 => {
+                    if e.nums.len() != 1 {
+                        return None;
+                    }
+                    let v = e.nums[0] as i64 + shift;
+                    cff_dict_int(&mut top_new, i32::try_from(v).ok()?);
+                    cff_dict_op(&mut top_new, e.op);
+                }
+                18 => {
+                    if e.nums.len() != 2 {
+                        return None;
+                    }
+                    cff_dict_int(&mut top_new, i32::try_from(e.nums[0] as i64).ok()?);
+                    let v = e.nums[1] as i64 + shift;
+                    cff_dict_int(&mut top_new, i32::try_from(v).ok()?);
+                    cff_dict_op(&mut top_new, e.op);
+                }
+                _ => top_new.extend_from_slice(top.get(e.start..e.end)?),
+            }
+        }
+        for v in matrix {
+            cff_dict_real(&mut top_new, v);
+        }
+        cff_dict_op(&mut top_new, 0x0c07);
+        Some(top_new)
+    };
+    let probe = build(0)?;
+    let probe_index = cff_index_one(&probe);
+    let old_index_len = top_end.checked_sub(name_end)?;
+    let shift = probe_index.len() as i64 - old_index_len as i64;
+    let new_top = build(shift)?;
+    if new_top.len() != probe.len() {
+        return None;
+    }
+    let new_index = cff_index_one(&new_top);
+    let mut new_cff = Vec::with_capacity(cff.len() + new_index.len());
+    new_cff.extend_from_slice(cff.get(..name_end)?);
+    new_cff.extend_from_slice(&new_index);
+    new_cff.extend_from_slice(cff.get(top_end..)?);
+    // Keep every other table intact; only head and CFF change.
+    let (_, head, _) = font_table(data, b"head")?;
+    let mut with_head = data.to_vec();
+    with_head[head + 18..head + 20].copy_from_slice(&new_upm.to_be_bytes());
+    rebuild_sfnt(&with_head, b"CFF ", &new_cff)
+}
+
+/// Fit a font's rendered size to Miden's default font. Font sizes are relative
+/// to the em square, so scaling `head.unitsPerEm` scales every glyph, advance
+/// and vertical metric together without touching outlines or hinting. CFF
+/// OpenType fonts also get their FontMatrix moved so the new em size is
+/// honored. Fonts already within 3.5% of the default are left untouched.
+pub fn fit_font_to_default(data: &[u8]) -> Option<Vec<u8>> {
+    if !is_font(data) {
+        return None;
+    }
+    let ratio = font_cap_ratio(data)?;
+    let target = default_font_cap_ratio();
+    if (ratio / target - 1.0).abs() < 0.035 {
+        return None;
+    }
+    let (_, head, _) = font_table(data, b"head")?;
+    let upm = be16(data, head + 18)?;
+    if upm < 16 {
+        return None;
+    }
+    let new_upm = ((upm as f32) * ratio / target).round().clamp(16.0, 16384.0) as u16;
+    if new_upm == upm {
+        return None;
+    }
+    if font_table(data, b"CFF ").is_some() {
+        return fit_cff_font(data, upm, new_upm);
+    }
+    if font_table(data, b"CFF2").is_some() {
+        return None;
+    }
+    let mut out = data.to_vec();
+    out[head + 18..head + 20].copy_from_slice(&new_upm.to_be_bytes());
+    fix_font_checksums(&mut out)?;
+    Some(out)
+}
+
+/// Re-save every custom font at the default font's visual size. Returns how
+/// many files were updated. Run once when the app starts so older fonts and
+/// their previews match too.
+pub fn refit_custom_fonts_in(dir: &Path) -> usize {
+    let mut changed = 0usize;
+    for font in custom_fonts_all_in(dir) {
+        let Ok(raw) = fs::read(&font.path) else { continue };
+        let Some(fitted) = fit_font_to_default(&raw) else { continue };
+        let tmp = font.path.with_extension("fit.tmp");
+        if fs::write(&tmp, &fitted).is_ok() && fs::rename(&tmp, &font.path).is_ok() {
+            changed += 1;
+        } else {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
+    changed
+}
+
+pub fn refit_custom_fonts() -> usize {
+    refit_custom_fonts_in(&data_dir())
 }
 
 /// True for a real TrueType/OpenType font: valid magic, a sane table
@@ -1330,6 +1828,10 @@ pub fn add_custom_font_in(dir: &Path, bytes: &[u8], hint: &str) -> Result<String
     if !is_font(bytes) {
         return Err("not a valid TTF or OTF font file.");
     }
+    // Fit the font to Miden's default size before it is saved, so the stored
+    // file, its preview and Roblox all use the same visual size.
+    let fitted = fit_font_to_default(bytes);
+    let bytes = fitted.as_deref().unwrap_or(bytes);
     let existing = custom_fonts_all_in(dir);
     let base = {
         // A file name hint like "My Font.ttf" drops its extension.
@@ -1339,7 +1841,7 @@ pub fn add_custom_font_in(dir: &Path, bytes: &[u8], hint: &str) -> Result<String
         if s.is_empty() { "font".to_string() } else { s }
     };
     for f in &existing {
-        if fs::read(&f.path).ok().as_deref() == Some(bytes) {
+        if stored_font_bytes(&f.path).as_deref() == Some(bytes) {
             unhide_font_slug(&f.slug);
             return Ok(f.name.clone());
         }
@@ -1376,12 +1878,14 @@ pub fn add_cloud_custom_font_in(dir: &Path, bytes: &[u8], hint: &str) -> Result<
     if !is_font(bytes) {
         return Err("not a valid TTF or OTF font file.");
     }
+    let fitted = fit_font_to_default(bytes);
+    let bytes = fitted.as_deref().unwrap_or(bytes);
     let wanted = clean_font_name(hint);
     let before = custom_fonts_all_in(dir);
     // The same cloud font is already saved under this exact name: reuse it.
     if let Some(name) = &wanted {
         if let Some(entry) = before.iter().find(|f| f.name.eq_ignore_ascii_case(name)) {
-            if fs::read(&entry.path).ok().as_deref() == Some(bytes) {
+            if stored_font_bytes(&entry.path).as_deref() == Some(bytes) {
                 unhide_font_slug(&entry.slug);
                 return Ok(entry.name.clone());
             }
@@ -1488,24 +1992,26 @@ pub fn font_preview_bytes(name: &str, install: Option<&crate::model::Install>, b
     match font_source(name)? {
         FontSource::Minimal => Some(assets::FONT_MINIMAL.to_vec()),
         FontSource::Original => {
-            if let Some(dir) = backup {
-                if let Ok(bytes) = fs::read(dir.join("Fonts").join(FONT_SLOTS[0])) {
-                    return Some(bytes);
-                }
+            let raw = if let Some(dir) = backup {
+                fs::read(dir.join("Fonts").join(FONT_SLOTS[0])).ok()
+            } else {
+                None
             }
-            install.and_then(|i| fs::read(i.content().join("fonts").join(FONT_SLOTS[0])).ok())
+            .or_else(|| install.and_then(|i| fs::read(i.content().join("fonts").join(FONT_SLOTS[0])).ok()));
+            raw.map(|b| fit_font_to_default(&b).unwrap_or(b))
         }
         FontSource::Roblox(face) => {
             let choice = font_choice(face)?;
-            if let Some(bytes) = cached_roblox_font_in(&roblox_fonts_dir(), choice.faces[0]) {
-                return Some(bytes);
-            }
-            let install = install?;
-            fs::read(install.content().join("fonts").join(choice.faces[0])).ok()
+            let raw = cached_roblox_font_in(&roblox_fonts_dir(), choice.faces[0]).or_else(|| {
+                let install = install?;
+                fs::read(install.content().join("fonts").join(choice.faces[0])).ok()
+            });
+            raw.map(|b| fit_font_to_default(&b).unwrap_or(b))
         }
         FontSource::Custom(custom) => {
             let entry = custom_fonts().into_iter().find(|f| f.name == custom)?;
-            fs::read(entry.path).ok()
+            let raw = fs::read(entry.path).ok()?;
+            Some(fit_font_to_default(&raw).unwrap_or(raw))
         }
     }
 }
@@ -3503,6 +4009,90 @@ mod tests {
         set_font_favorites_in(&dir, &["Minimal".to_string()]).unwrap();
         reset_all_in(&dir).unwrap();
         assert!(!dir.join("miden.json").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Tiny sfnt (OS/2 + cmap + head) for font metric tests.
+    fn synth_font(upm: u16, cap: u16) -> Vec<u8> {
+        let mut out = vec![0u8; 218];
+        out[0..4].copy_from_slice(b"OTTO");
+        out[4..6].copy_from_slice(&3u16.to_be_bytes());
+        let tables: [(&[u8; 4], usize, usize); 3] = [(b"OS/2", 64, 96), (b"cmap", 160, 4), (b"head", 164, 54)];
+        for (i, (tag, off, len)) in tables.iter().enumerate() {
+            let rec = 12 + i * 16;
+            out[rec..rec + 4].copy_from_slice(*tag);
+            out[rec + 8..rec + 12].copy_from_slice(&(*off as u32).to_be_bytes());
+            out[rec + 12..rec + 16].copy_from_slice(&(*len as u32).to_be_bytes());
+        }
+        // OS/2 version 2: cap height at +88, x-height at +86.
+        out[64..66].copy_from_slice(&2u16.to_be_bytes());
+        out[64 + 68..64 + 70].copy_from_slice(&800i16.to_be_bytes());
+        out[64 + 70..64 + 72].copy_from_slice(&(-200i16).to_be_bytes());
+        out[64 + 88..64 + 90].copy_from_slice(&cap.to_be_bytes());
+        out[164 + 12..164 + 16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
+        out[164 + 18..164 + 20].copy_from_slice(&upm.to_be_bytes());
+        out
+    }
+
+    fn font_upm(data: &[u8]) -> u16 {
+        let (_, head, _) = font_table(data, b"head").unwrap();
+        be16(data, head + 18).unwrap()
+    }
+
+    #[test]
+    fn fonts_are_fitted_to_the_default_visual_size() {
+        // Minimal is the reference: it must stay byte-identical.
+        assert!(fit_font_to_default(assets::FONT_MINIMAL).is_none());
+        // A 0.70 cap-height font is 17% taller than Minimal (0.599): its em is
+        // enlarged so Roblox draws it at the same visual size.
+        let raw = synth_font(1000, 700);
+        let fitted = fit_font_to_default(&raw).expect("a taller font is fitted");
+        assert_eq!(font_upm(&fitted), 1169);
+        let (_, os2, _) = font_table(&fitted, b"OS/2").unwrap();
+        let ratio = be16(&fitted, os2 + 88).unwrap() as f32 / font_upm(&fitted) as f32;
+        assert!((ratio - 0.599).abs() < 0.002, "cap ratio matches Minimal: {ratio}");
+        assert_eq!(font_checksum(&fitted), 0xB1B0_AFBA, "font checksum stays valid");
+        assert!(fit_font_to_default(&fitted).is_none(), "a fitted font is stable");
+        assert!(fit_font_to_default(b"not a font").is_none());
+
+        // A real CFF OpenType font (Minimal with a taller cap height) also gets
+        // its CFF FontMatrix moved with head.unitsPerEm and valid sfnt tables.
+        let mut cff_tall = assets::FONT_MINIMAL.to_vec();
+        let (_, os2, _) = font_table(&cff_tall, b"OS/2").unwrap();
+        cff_tall[os2 + 88..os2 + 90].copy_from_slice(&700u16.to_be_bytes());
+        let fitted_cff = fit_font_to_default(&cff_tall).expect("a taller CFF font is fitted");
+        assert_eq!(font_upm(&fitted_cff), 1169);
+        assert!(is_font(&fitted_cff), "the rebuilt sfnt keeps every required table");
+        assert_eq!(font_checksum(&fitted_cff), 0xB1B0_AFBA, "the rebuilt font checksum is valid");
+        let (_, cff_off, cff_len) = font_table(&fitted_cff, b"CFF ").unwrap();
+        let cff = &fitted_cff[cff_off..cff_off + cff_len];
+        let hdr = cff[2] as usize;
+        let (name_end, names) = cff_index(cff, hdr).unwrap();
+        assert_eq!(names.len(), 1);
+        let (_, tops) = cff_index(cff, name_end).unwrap();
+        let entries = cff_parse_dict(&cff[tops[0].0..tops[0].1]).unwrap();
+        let fm = entries.iter().find(|e| e.op == 0x0c07).expect("CFF FontMatrix is written");
+        assert_eq!(fm.nums.len(), 6);
+        assert!((fm.nums[0] - 1.0 / 1169.0).abs() < 1e-6, "FontMatrix x scale is 1/unitsPerEm");
+        assert!((fm.nums[3] - 1.0 / 1169.0).abs() < 1e-6, "FontMatrix y scale is 1/unitsPerEm");
+        assert_eq!((fm.nums[1], fm.nums[2], fm.nums[4], fm.nums[5]), (0.0, 0.0, 0.0, 0.0));
+        let cff_ratio = font_cap_ratio(&fitted_cff).unwrap();
+        assert!((cff_ratio - 0.599).abs() < 0.002, "CFF cap ratio matches Minimal: {cff_ratio}");
+        assert!(fit_font_to_default(&fitted_cff).is_none(), "a fitted CFF font is stable");
+
+        // Added fonts are stored fitted, deduplicate by fitted bytes, and old
+        // saved fonts are refitted in place.
+        let dir = temp_dir("fontfit");
+        fs::create_dir_all(fonts_dir_in(&dir)).unwrap();
+        let name = add_custom_font_in(&dir, &raw, "Tall.ttf").unwrap();
+        let stored = fs::read(fonts_dir_in(&dir).join("tall.otf")).unwrap();
+        assert_eq!(font_upm(&stored), 1169);
+        assert_eq!(add_custom_font_in(&dir, &raw, "Tall.ttf").unwrap(), name);
+        assert_eq!(custom_fonts_in(&dir).len(), 1);
+        fs::write(fonts_dir_in(&dir).join("legacy.ttf"), &raw).unwrap();
+        assert_eq!(refit_custom_fonts_in(&dir), 1);
+        assert_eq!(font_upm(&fs::read(fonts_dir_in(&dir).join("legacy.ttf")).unwrap()), 1169);
+        assert_eq!(refit_custom_fonts_in(&dir), 0, "a second pass changes nothing");
         let _ = fs::remove_dir_all(&dir);
     }
 }

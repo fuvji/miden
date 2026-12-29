@@ -31,7 +31,7 @@ use crate::{Tone, Toast};
 use miden_core::cloud::{self, CloudItem};
 use miden_core::payload::{self, Bundle, CursorPart, CursorSource, Flag, FlagsPart, FontPart, FontSource, Value};
 use miden_core::{discover, fps, install, ops, textsize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::c_void;
 use std::fs;
 use std::path::Path;
@@ -218,6 +218,13 @@ const SLIDER_X1: f32 = 384.0;
 /// How many cloud items one page adds (the next page loads at the bottom).
 const CURSOR_CLOUD_PAGE: usize = 18;
 const FONT_CLOUD_PAGE: usize = 12;
+/// Search looks at the whole catalog at once and fetches only the previews of
+/// the top matches (and more as the user scrolls to them).
+const CURSOR_SEARCH_BATCH: usize = 18;
+const FONT_SEARCH_BATCH: usize = 8;
+/// Loading spinner tick: it runs only while a cloud request is active.
+const SPIN_TIMER: usize = 3;
+const SPIN_MS: u32 = 70;
 
 #[repr(C)]
 struct WndClassExW {
@@ -416,6 +423,12 @@ enum CloudEvent {
     CursorPreviews { end: usize, got: usize, items: Vec<(usize, Vec<u8>)> },
     /// Font files for catalog indexes `start..end` that passed the font check.
     FontFiles { end: usize, got: usize, items: Vec<(usize, Vec<u8>)> },
+    /// Cursor previews fetched on demand for search matches anywhere in the
+    /// catalog. `failed` indexes could not be downloaded and are not retried
+    /// until the search text changes.
+    CursorMatches { items: Vec<(usize, Vec<u8>)>, failed: Vec<usize> },
+    /// Font files fetched on demand for search matches anywhere in the catalog.
+    FontMatches { items: Vec<(usize, Vec<u8>)>, failed: Vec<usize> },
 }
 
 /// One tile in the cursor grid.
@@ -509,10 +522,15 @@ struct Panel {
     cloud_cursors_shown: usize,
     cloud_previews: HashMap<usize, Vec<u8>>,
     cursor_loading: bool,
+    cursor_failed: HashSet<usize>,
+    cursor_pending: Option<usize>,
+    /// Search text of the in-flight cursor request, to detect a query change
+    /// that landed while the batch was loading.
+    cursor_fetch_query: String,
     // Fonts
     t_size: u8,
     t_dragging: bool,
-    previews: Vec<Option<&'static PrivateFont>>,
+    previews: Vec<Option<Arc<PrivateFont>>>,
     font_rows: Vec<FontRow>,
     f_scroll: usize,
     cloud_fonts: Vec<CloudItem>,
@@ -520,6 +538,14 @@ struct Panel {
     cloud_fonts_shown: usize,
     cloud_font_bytes: HashMap<usize, Vec<u8>>,
     font_loading: bool,
+    font_failed: HashSet<usize>,
+    font_pending: Option<usize>,
+    /// Search text of the in-flight font request, to detect a query change
+    /// that landed while the batch was loading.
+    font_fetch_query: String,
+    // Loading spinner: tick phase and whether SPIN_TIMER is running.
+    spin: u8,
+    spinner_on: bool,
     // FPS cap
     value: u16,
     fps_pending: bool,
@@ -693,12 +719,6 @@ fn search_rank(query: &str, name: &str) -> Option<i32> {
     lower.find(words[0]).map(|pos| 100 + pos.min(900) as i32)
 }
 
-/// Case-insensitive search match on an item name. Every word of the query
-/// must appear in the name; an empty query matches every item.
-fn search_matches(query: &str, name: &str) -> bool {
-    search_rank(query, name).is_some()
-}
-
 /// Geometry of the active list's scrollbar: (top, height, visible, total).
 fn scroll_info(panel: &Panel) -> Option<(f32, f32, usize, usize)> {
     match panel.kind {
@@ -769,11 +789,14 @@ fn scrollbar_to(panel: &mut Panel, y_phys: f32) {
             if next + GRID_ROWS >= total {
                 cursor_auto_more(panel);
             }
+            cursor_visible_more(panel);
         }
         Kind::Fonts => {
+            fill_font_previews(panel);
             if next + FONT_ROWS >= total {
                 fonts_auto_more(panel);
             }
+            fonts_visible_more(panel);
         }
         _ => {}
     }
@@ -1591,23 +1614,29 @@ fn refresh_cursor_view(panel: &mut Panel) {
     panel.saved_cursors = library.len();
     panel.saved_cursor_names = library.iter().map(|e| e.name.to_ascii_lowercase()).collect();
     let saved_names = panel.saved_cursor_names.clone();
-    let mut ranked: Vec<(u8, i32, CursorCell, Vec<u8>)> = Vec::new();
+    let fav_pos = |cell: &CursorCell| -> i32 {
+        cursor_cell_favorite_id(cell).and_then(|id| favorites.iter().position(|f| *f == id)).map(|i| i as i32).unwrap_or(i32::MAX)
+    };
+    let mut ranked: Vec<(i32, i32, CursorCell, Vec<u8>)> = Vec::new();
     for (i, (name, png)) in payload::CURSOR_VARIANTS.iter().enumerate() {
         if let Some(rank) = search_rank(&query, name) {
             let cell = CursorCell::Variant(i);
-            let fav = cursor_cell_favorite_id(&cell).map(|id| favorites.contains(&id)).unwrap_or(false);
-            ranked.push((if fav { 0 } else { 1 }, rank, cell, png.to_vec()));
+            ranked.push((fav_pos(&cell), rank, cell, png.to_vec()));
         }
     }
     for entry in library {
         let Some(rank) = search_rank(&query, &entry.name) else { continue };
         let png = payload::library_cursor_bytes(&entry.slug).unwrap_or_default();
         let cell = CursorCell::Library(entry.slug);
-        let fav = cursor_cell_favorite_id(&cell).map(|id| favorites.contains(&id)).unwrap_or(false);
-        ranked.push((if fav { 0 } else { 1 }, rank, cell, png));
+        ranked.push((fav_pos(&cell), rank, cell, png));
     }
+    // With a search, match against the whole cloud catalog as soon as it is
+    // in memory; only the previews of the best matches are fetched. Without a
+    // search, the pages scrolled into view so far make up the cloud tiles.
+    let searching = !query.trim().is_empty();
     let shown = panel.cloud_cursors_shown.min(panel.cloud_cursors.len());
-    for idx in 0..shown {
+    let limit = if searching && panel.cloud_cursors_state == CloudState::Ready { panel.cloud_cursors.len() } else { shown };
+    for idx in 0..limit {
         let name = panel.cloud_cursors.get(idx).map(|c| c.name.as_str()).unwrap_or("");
         let Some(rank) = search_rank(&query, name) else { continue };
         // A cloud cursor already saved in the library shows once, as its
@@ -1616,13 +1645,12 @@ fn refresh_cursor_view(panel: &mut Panel) {
             continue;
         }
         let png = panel.cloud_previews.get(&idx).cloned().unwrap_or_default();
-        ranked.push((1, rank, CursorCell::Cloud(idx), png));
+        ranked.push((i32::MAX, rank, CursorCell::Cloud(idx), png));
     }
     ranked.sort_by_key(|item| (item.0, item.1));
     panel.cells = ranked.into_iter().map(|(_, _, cell, png)| (cell, png)).collect();
     let max_scroll = cursor_rows(panel).saturating_sub(GRID_ROWS);
     panel.c_scroll = panel.c_scroll.min(max_scroll);
-    cursor_search_more(panel);
 }
 
 /// Toggle the star on a cursor tile. Favorites move to the top of the grid and
@@ -1630,6 +1658,11 @@ fn refresh_cursor_view(panel: &mut Panel) {
 /// the library so its favorite survives a restart too.
 fn cursor_toggle_favorite(panel: &mut Panel, index: usize) {
     let Some((cell, png)) = panel.cells.get(index).cloned() else { return };
+    if matches!(cell, CursorCell::Variant(i) if i == miden_core::assets::ROBLOX_CURSOR) {
+        panel.last_toast = None;
+        say(panel, "Roblox Default stays pinned first.", Tone::Neutral);
+        return;
+    }
     let mut favorites = payload::cursor_favorites();
     let id = match &cell {
         CursorCell::Cloud(idx) => {
@@ -1682,40 +1715,117 @@ fn cursor_toggle_favorite(panel: &mut Panel, index: usize) {
     }
 }
 
-/// Keep pulling cloud cursor pages while the search text still has matches in
-/// catalog entries that are not downloaded yet.
-fn cursor_search_more(panel: &mut Panel) {
-    let q = panel.search.clone();
-    if q.trim().is_empty() {
+/// Matching cloud cursor indexes whose previews are not loaded yet, best
+/// search ranks first. `priority` is tried first (a clicked tile).
+fn cursor_search_candidates(panel: &Panel, limit: usize, priority: Option<usize>) -> Vec<usize> {
+    let q = &panel.search;
+    if q.trim().is_empty() || panel.cloud_cursors_state != CloudState::Ready {
+        return Vec::new();
+    }
+    let mut ranked: Vec<(i32, usize)> = panel
+        .cloud_cursors
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, item)| {
+            if panel.cloud_previews.contains_key(&idx) || panel.cursor_failed.contains(&idx) {
+                return None;
+            }
+            let rank = search_rank(q, &item.name)?;
+            if panel.saved_cursor_names.iter().any(|n| *n == item.name.to_ascii_lowercase()) {
+                return None;
+            }
+            Some((rank, idx))
+        })
+        .collect();
+    ranked.sort_by_key(|&(rank, idx)| (rank, idx));
+    let mut out = Vec::with_capacity(limit);
+    if let Some(idx) = priority {
+        if idx < panel.cloud_cursors.len() && !out.contains(&idx) {
+            out.push(idx);
+        }
+    }
+    for (_, idx) in ranked {
+        if out.len() >= limit {
+            break;
+        }
+        if !out.contains(&idx) {
+            out.push(idx);
+        }
+    }
+    out
+}
+
+/// Fetch previews for the next search-matched cloud cursors. The catalog is
+/// already in memory, so a match near the end loads in one request instead of
+/// downloading every page before it.
+fn cursor_search_more(panel: &mut Panel, priority: Option<usize>) {
+    if panel.cursor_loading || panel.search.trim().is_empty() {
         return;
     }
     if matches!(panel.cloud_cursors_state, CloudState::Idle | CloudState::Failed) {
         start_cursor_catalog(panel);
-    }
-    if panel.cloud_cursors_state != CloudState::Ready || panel.cursor_loading {
+        sync_spinner(panel);
         return;
     }
-    let total = panel.cloud_cursors.len();
-    let shown = panel.cloud_cursors_shown.min(total);
-    if (shown..total).any(|idx| search_matches(&q, &panel.cloud_cursors[idx].name)) {
-        request_cursor_page(panel);
+    if panel.cloud_cursors_state != CloudState::Ready {
+        return;
     }
+    let idxs = cursor_search_candidates(panel, CURSOR_SEARCH_BATCH, priority);
+    if idxs.is_empty() {
+        sync_spinner(panel);
+        return;
+    }
+    let catalog = panel.cloud_cursors.clone();
+    panel.cursor_loading = true;
+    panel.cursor_fetch_query = panel.search.clone();
+    invalidate(panel.hwnd);
+    spawn_cloud(panel, move || {
+        let mut items = Vec::new();
+        let mut failed = Vec::new();
+        for chunk in idxs.chunks(6) {
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = chunk
+                    .iter()
+                    .map(|&idx| {
+                        let item = catalog.get(idx).cloned();
+                        scope.spawn(move || match item {
+                            Some(item) => (idx, cloud::download_cursor_preview_checked(&item)),
+                            None => (idx, cloud::Downloaded::Invalid),
+                        })
+                    })
+                    .collect();
+                for handle in handles {
+                    match handle.join() {
+                        Ok((idx, cloud::Downloaded::Valid(png))) => items.push((idx, png)),
+                        Ok((idx, _)) => failed.push(idx),
+                        Err(_) => {}
+                    }
+                }
+            });
+        }
+        CloudEvent::CursorMatches { items, failed }
+    });
+    sync_spinner(panel);
 }
 
-/// Search text changed in Cursors: refilter, go back to the first row and
-/// fetch the cloud pages that hold matching cursors. Clearing the text shows
-/// the loaded cloud items again; the first page loads if none was shown yet.
+/// Search text changed in Cursors: refilter the whole catalog at once, go back
+/// to the first row and fetch only the previews of the top matches.
 fn cursor_search_changed(panel: &mut Panel) {
     panel.c_scroll = 0;
+    panel.cursor_failed.clear();
+    panel.cursor_pending = None;
     refresh_cursor_view(panel);
     if panel.search.trim().is_empty() {
         if matches!(panel.cloud_cursors_state, CloudState::Idle | CloudState::Failed) {
             start_cursor_catalog(panel);
         }
-        if panel.cloud_cursors_state == CloudState::Ready && !panel.cursor_loading && panel.cloud_cursors_shown == 0 {
+        if panel.cloud_cursors_state == CloudState::Ready && !panel.cursor_loading && panel.cloud_cursors_shown == 0 && !panel.cloud_cursors.is_empty() {
             request_cursor_page(panel);
         }
+    } else {
+        cursor_search_more(panel, None);
     }
+    sync_spinner(panel);
     invalidate(panel.hwnd);
 }
 
@@ -1743,8 +1853,24 @@ fn cursor_commit<F: FnOnce() -> Result<(), &'static str>>(panel: &mut Panel, lab
     }
 }
 
+/// Save a downloaded cloud cursor to the library and make it active.
+fn cursor_apply_cloud(panel: &mut Panel, idx: usize, png: &[u8]) {
+    let Some(item) = panel.cloud_cursors.get(idx).cloned() else { return };
+    match payload::add_cloud_library_cursor(&item.name, png) {
+        Ok(slug) => {
+            let name = item.name.clone();
+            cursor_commit(panel, &name, || payload::select_cursor_library(&slug));
+            refresh_cursor_view(panel);
+        }
+        Err(e) => {
+            panel.last_toast = None;
+            say_parts(panel, &["Not saved: ", &e], Tone::Bad);
+        }
+    }
+}
+
 /// Pick one tile of the grid: a bundled variant, a saved library cursor or
-/// a cloud cursor whose preview is already downloaded.
+/// a cloud cursor (its preview is fetched on demand when needed).
 fn cursor_pick(panel: &mut Panel, index: usize) {
     let Some((cell, png)) = panel.cells.get(index).cloned() else { return };
     let active = payload::cursor_source();
@@ -1764,25 +1890,24 @@ fn cursor_pick(panel: &mut Panel, index: usize) {
             cursor_commit(panel, &name, || payload::select_cursor_library(&slug));
         }
         CursorCell::Cloud(idx) => {
-            let Some(item) = panel.cloud_cursors.get(idx).cloned() else { return };
             if png.is_empty() {
+                let Some(name) = panel.cloud_cursors.get(idx).map(|c| c.name.clone()) else { return };
+                panel.cursor_pending = Some(idx);
+                panel.cursor_failed.remove(&idx);
                 panel.last_toast = None;
-                say(panel, "That preview is still downloading.", Tone::Neutral);
+                if matches!(panel.cloud_cursors_state, CloudState::Idle | CloudState::Failed) {
+                    start_cursor_catalog(panel);
+                } else if panel.cloud_cursors_state == CloudState::Ready {
+                    cursor_search_more(panel, Some(idx));
+                }
+                say(panel, &format!("Loading {name}…"), Tone::Neutral);
+                sync_spinner(panel);
+                invalidate(panel.hwnd);
                 return;
             }
             // The preview bytes were already checked as a real PNG: save them
             // in the library and make the new entry active.
-            match payload::add_cloud_library_cursor(&item.name, &png) {
-                Ok(slug) => {
-                    let name = item.name.clone();
-                    cursor_commit(panel, &name, || payload::select_cursor_library(&slug));
-                    refresh_cursor_view(panel);
-                }
-                Err(e) => {
-                    panel.last_toast = None;
-                    say_parts(panel, &["Not saved: ", e], Tone::Bad);
-                }
-            }
+            cursor_apply_cloud(panel, idx, &png);
         }
     }
 }
@@ -1997,11 +2122,16 @@ fn cursor_reset(panel: &mut Panel) {
 
 // ---------- Cloud library (worker threads) ----------
 
+/// Cloud catalog lists stay in memory for the session, so reopening a panel
+/// does not fetch the list again.
 static CURSOR_CLOUD_CACHE: Mutex<Option<Vec<CloudItem>>> = Mutex::new(None);
 static FONT_CLOUD_CACHE: Mutex<Option<Vec<CloudItem>>> = Mutex::new(None);
-/// Downloaded cloud bytes (shown count, index -> bytes) stay in memory for the
-/// session: reopening a panel is instant and no file is downloaded twice.
+/// Cursor previews are tiny PNGs (at most one per catalog cursor) and stay for
+/// the session so reopening Cursors is instant.
 static CURSOR_PREVIEW_CACHE: Mutex<Option<(usize, HashMap<usize, Vec<u8>>)>> = Mutex::new(None);
+/// Only the first font page stays cached for instant reopening. Later font
+/// files live in the open Fonts panel and are released when it closes, so
+/// scrolling or searching many fonts cannot grow session memory without limit.
 static FONT_FILE_CACHE: Mutex<Option<(usize, HashMap<usize, Vec<u8>>)>> = Mutex::new(None);
 
 /// Run a download job on a worker thread and post the result to the panel.
@@ -2019,20 +2149,49 @@ fn spawn_cloud<F: FnOnce() -> CloudEvent + Send + 'static>(panel: &Panel, job: F
     });
 }
 
+/// True while the open panel is waiting for a cloud request.
+fn cloud_busy(panel: &Panel) -> bool {
+    match panel.kind {
+        Kind::Cursors => panel.cloud_cursors_state == CloudState::Loading || panel.cursor_loading,
+        Kind::Fonts => panel.cloud_fonts_state == CloudState::Loading || panel.font_loading,
+        _ => false,
+    }
+}
+
+/// Start or stop the spinner tick timer so it only runs while work is loading.
+fn sync_spinner(panel: &mut Panel) {
+    let busy = cloud_busy(panel);
+    if busy && !panel.spinner_on {
+        panel.spin = 0;
+        panel.spinner_on = true;
+        unsafe {
+            SetTimer(panel.hwnd, SPIN_TIMER, SPIN_MS, ptr::null_mut());
+        }
+    } else if !busy && panel.spinner_on {
+        panel.spinner_on = false;
+        unsafe {
+            KillTimer(panel.hwnd, SPIN_TIMER);
+        }
+    }
+}
+
 /// Begin loading the cursor catalog (from memory when it is already cached).
 fn start_cursor_catalog(panel: &mut Panel) {
     if panel.cloud_cursors_state == CloudState::Loading {
+        sync_spinner(panel);
         return;
     }
     if let Ok(cache) = CURSOR_CLOUD_CACHE.lock() {
         if let Some(list) = cache.as_ref() {
             panel.cloud_cursors = list.clone();
             panel.cloud_cursors_state = CloudState::Ready;
+            sync_spinner(panel);
             return;
         }
     }
     panel.cloud_cursors_state = CloudState::Loading;
     spawn_cloud(panel, || CloudEvent::Cursors(cloud::fetch_cursors()));
+    sync_spinner(panel);
 }
 
 /// Download previews for the next page of cloud cursors. The scroll position
@@ -2071,35 +2230,63 @@ fn request_cursor_page(panel: &mut Panel) {
         }
         CloudEvent::CursorPreviews { end: settled, got: settled - start, items }
     });
+    sync_spinner(panel);
 }
 
 /// Endless scroll for Cursors: called when a wheel-down reaches the bottom of
-/// the grid. Connects the catalog if needed, then pulls the next cloud page
-/// in the background without moving the scroll position.
+/// the grid. Connects the catalog if needed, then either pulls the next cloud
+/// page (no search) or fetches previews for the next search matches.
 fn cursor_auto_more(panel: &mut Panel) {
     if matches!(panel.cloud_cursors_state, CloudState::Idle | CloudState::Failed) {
         start_cursor_catalog(panel);
+        return;
     }
-    if panel.cloud_cursors_state == CloudState::Ready && !panel.cursor_loading && panel.cloud_cursors_shown < panel.cloud_cursors.len() {
-        request_cursor_page(panel);
+    if panel.cloud_cursors_state == CloudState::Ready && !panel.cursor_loading {
+        if panel.search.trim().is_empty() {
+            if panel.cloud_cursors_shown < panel.cloud_cursors.len() {
+                request_cursor_page(panel);
+            }
+        } else {
+            cursor_search_more(panel, None);
+        }
+    }
+}
+
+/// While a search is active, fetch previews for the first matching tile that
+/// scrolls into view without one, so later matches load as the user scrolls.
+fn cursor_visible_more(panel: &mut Panel) {
+    if panel.search.trim().is_empty() || panel.cloud_cursors_state != CloudState::Ready || panel.cursor_loading {
+        return;
+    }
+    let start = panel.c_scroll * TILE_COLS;
+    let end = (start + GRID_ROWS * TILE_COLS).min(panel.cells.len());
+    let priority = (start..end).find_map(|i| match panel.cells.get(i) {
+        Some((CursorCell::Cloud(idx), png)) if png.is_empty() && !panel.cursor_failed.contains(idx) => Some(*idx),
+        _ => None,
+    });
+    if let Some(idx) = priority {
+        cursor_search_more(panel, Some(idx));
     }
 }
 
 /// Begin loading the font catalog (from memory when it is already cached).
 fn start_font_catalog(panel: &mut Panel) {
     if panel.cloud_fonts_state == CloudState::Loading {
+        sync_spinner(panel);
         return;
     }
     if let Ok(cache) = FONT_CLOUD_CACHE.lock() {
         if let Some(list) = cache.as_ref() {
             panel.cloud_fonts = list.clone();
             panel.cloud_fonts_state = CloudState::Ready;
+            sync_spinner(panel);
             return;
         }
     }
     panel.cloud_fonts_state = CloudState::Loading;
     panel.font_loading = true;
     spawn_cloud(panel, || CloudEvent::Fonts(cloud::fetch_fonts()));
+    sync_spinner(panel);
 }
 
 /// Download the files for the next page of cloud fonts so their rows can be
@@ -2138,17 +2325,42 @@ fn request_font_page(panel: &mut Panel) {
         }
         CloudEvent::FontFiles { end: settled, got: settled - start, items }
     });
+    sync_spinner(panel);
 }
 
 /// Endless scroll for Fonts: called when a wheel-down reaches the bottom of the
-/// list. Connects the catalog if needed, then pulls the next page in the
-/// background without moving the scroll position.
+/// list. Connects the catalog if needed, then either pulls the next cloud page
+/// (no search) or fetches previews for the next search matches.
 fn fonts_auto_more(panel: &mut Panel) {
     if matches!(panel.cloud_fonts_state, CloudState::Idle | CloudState::Failed) {
         start_font_catalog(panel);
+        return;
     }
-    if panel.cloud_fonts_state == CloudState::Ready && !panel.font_loading && !panel.cloud_fonts.is_empty() && panel.cloud_fonts_shown < panel.cloud_fonts.len() {
-        request_font_page(panel);
+    if panel.cloud_fonts_state == CloudState::Ready && !panel.font_loading {
+        if panel.search.trim().is_empty() {
+            if !panel.cloud_fonts.is_empty() && panel.cloud_fonts_shown < panel.cloud_fonts.len() {
+                request_font_page(panel);
+            }
+        } else {
+            request_font_search(panel, None);
+        }
+    }
+}
+
+/// While a search is active, fetch the file for the first visible matching
+/// cloud row whose preview is still missing, so later matches load on scroll.
+fn fonts_visible_more(panel: &mut Panel) {
+    if panel.search.trim().is_empty() || panel.cloud_fonts_state != CloudState::Ready || panel.font_loading {
+        return;
+    }
+    let start = panel.f_scroll;
+    let end = (start + FONT_ROWS).min(panel.font_rows.len());
+    let priority = (start..end).find_map(|i| match panel.font_rows.get(i) {
+        Some(FontRow::Cloud(idx)) if !panel.cloud_font_bytes.contains_key(idx) && !panel.font_failed.contains(idx) => Some(*idx),
+        _ => None,
+    });
+    if let Some(idx) = priority {
+        request_font_search(panel, Some(idx));
     }
 }
 
@@ -2161,9 +2373,14 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
             }
             panel.cloud_cursors = list;
             panel.cloud_cursors_state = CloudState::Ready;
+            panel.cursor_failed.clear();
             refresh_cursor_view(panel);
-            if panel.cloud_cursors_shown == 0 && panel.search.trim().is_empty() {
-                request_cursor_page(panel);
+            if panel.search.trim().is_empty() {
+                if panel.cloud_cursors_shown == 0 && !panel.cloud_cursors.is_empty() {
+                    request_cursor_page(panel);
+                }
+            } else {
+                cursor_search_more(panel, panel.cursor_pending);
             }
             invalidate(panel.hwnd);
         }
@@ -2191,16 +2408,74 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
                 panel.cloud_cursors_shown = end;
                 refresh_cursor_view(panel);
             }
-            if panel.kind == Kind::Cursors {
+            if !panel.search.trim().is_empty() {
+                cursor_search_more(panel, panel.cursor_pending);
+            }
+            if panel.kind == Kind::Cursors && panel.search.trim().is_empty() {
                 panel.last_toast = None;
                 if got == 0 {
                     say(panel, "Cloud cursors did not download · scroll to the bottom to retry.", Tone::Bad);
                 } else if ok == got {
-                    let count = if panel.search.trim().is_empty() { format!("{} shown", panel.cloud_cursors_shown) } else { format!("{} match", panel.cells.len()) };
-                    say(panel, &format!("Loaded {ok} cloud cursors · {count} · click one to apply."), Tone::Good);
+                    say(panel, &format!("Loaded {ok} cloud cursors · {} shown · click one to apply.", panel.cloud_cursors_shown), Tone::Good);
                 } else {
                     let skipped = got.saturating_sub(ok);
                     say(panel, &format!("Loaded {ok} cloud cursors · {skipped} skipped as invalid."), Tone::Bad);
+                }
+            }
+            invalidate(panel.hwnd);
+        }
+        CloudEvent::CursorMatches { items, failed } => {
+            panel.cursor_loading = false;
+            let query_changed = panel.cursor_fetch_query.trim() != panel.search.trim();
+            let ok = items.len();
+            let fail_count = failed.len();
+            if !items.is_empty() {
+                if let Ok(mut cache) = CURSOR_PREVIEW_CACHE.lock() {
+                    let entry = cache.get_or_insert_with(|| (0, HashMap::new()));
+                    for (idx, png) in &items {
+                        entry.1.insert(*idx, png.clone());
+                    }
+                }
+                for (idx, png) in items {
+                    panel.cloud_previews.insert(idx, png);
+                }
+            }
+            let pending = panel.cursor_pending;
+            let pending_failed = pending.map(|idx| failed.contains(&idx)).unwrap_or(false);
+            for idx in failed {
+                panel.cursor_failed.insert(idx);
+            }
+            if let Some(idx) = pending {
+                if let Some(png) = panel.cloud_previews.get(&idx).cloned() {
+                    panel.cursor_pending = None;
+                    cursor_apply_cloud(panel, idx, &png);
+                } else if pending_failed {
+                    panel.cursor_pending = None;
+                    let name = panel.cloud_cursors.get(idx).map(|c| c.name.clone()).unwrap_or_default();
+                    panel.last_toast = None;
+                    say(panel, &format!("Could not download {name} · check the connection and try again."), Tone::Bad);
+                } else {
+                    cursor_search_more(panel, Some(idx));
+                }
+            }
+            refresh_cursor_view(panel);
+            if pending.is_none() && panel.kind == Kind::Cursors {
+                panel.last_toast = None;
+                if ok > 0 {
+                    say(panel, &format!("Loaded {ok} cloud cursors · click one to apply."), Tone::Good);
+                } else if fail_count > 0 {
+                    say(panel, "Cloud cursors did not download · click a tile to retry.", Tone::Bad);
+                }
+            }
+            if pending.is_none() && query_changed {
+                // The query changed while this batch was loading: resume for
+                // the current query (or the normal page list when cleared).
+                if panel.search.trim().is_empty() {
+                    if panel.cloud_cursors_shown == 0 && !panel.cloud_cursors.is_empty() {
+                        request_cursor_page(panel);
+                    }
+                } else {
+                    cursor_search_more(panel, None);
                 }
             }
             invalidate(panel.hwnd);
@@ -2212,6 +2487,7 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
             panel.cloud_fonts = list;
             panel.cloud_fonts_state = CloudState::Ready;
             panel.font_loading = false;
+            panel.font_failed.clear();
             if panel.search.trim().is_empty() {
                 if !panel.cloud_fonts.is_empty() {
                     request_font_page(panel);
@@ -2220,8 +2496,9 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
                 }
             } else {
                 rebuild_font_rows(panel);
-                invalidate(panel.hwnd);
+                request_font_search(panel, panel.font_pending);
             }
+            invalidate(panel.hwnd);
         }
         CloudEvent::Fonts(Err(e)) => {
             panel.cloud_fonts_state = CloudState::Failed;
@@ -2236,29 +2513,109 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
             panel.font_loading = false;
             let ok = items.len();
             if end > panel.cloud_fonts_shown {
-                if let Ok(mut cache) = FONT_FILE_CACHE.lock() {
-                    let entry = cache.get_or_insert_with(|| (0, HashMap::new()));
-                    for (idx, bytes) in &items {
-                        entry.1.insert(*idx, bytes.clone());
-                    }
-                    entry.0 = entry.0.max(end);
-                }
+                let start = panel.cloud_fonts_shown;
+                let mut first_page = Vec::new();
                 for (idx, bytes) in items {
+                    if idx < FONT_CLOUD_PAGE {
+                        first_page.push((idx, bytes.clone()));
+                    }
                     panel.cloud_font_bytes.insert(idx, bytes);
+                }
+                if start < FONT_CLOUD_PAGE && !first_page.is_empty() {
+                    if let Ok(mut cache) = FONT_FILE_CACHE.lock() {
+                        let entry = cache.get_or_insert_with(|| (0, HashMap::new()));
+                        for (idx, bytes) in first_page {
+                            entry.1.insert(idx, bytes);
+                        }
+                        entry.0 = entry.0.max(end.min(FONT_CLOUD_PAGE));
+                    }
                 }
                 panel.cloud_fonts_shown = end;
                 rebuild_font_rows(panel);
             }
-            if panel.kind == Kind::Fonts {
+            if !panel.search.trim().is_empty() {
+                request_font_search(panel, panel.font_pending);
+            }
+            if panel.kind == Kind::Fonts && panel.search.trim().is_empty() {
                 panel.last_toast = None;
                 if got == 0 {
                     say(panel, "Cloud fonts did not download · scroll to the bottom to retry.", Tone::Bad);
                 } else if ok == got {
-                    let count = if panel.search.trim().is_empty() { format!("{} shown", panel.cloud_fonts_shown) } else { format!("{} match", font_rows_count(panel)) };
-                    say(panel, &format!("Loaded {ok} cloud fonts · {count} · click one to save and apply."), Tone::Good);
+                    say(panel, &format!("Loaded {ok} cloud fonts · {} shown · click one to save and apply.", panel.cloud_fonts_shown), Tone::Good);
                 } else {
                     let skipped = got.saturating_sub(ok);
                     say(panel, &format!("Loaded {ok} cloud fonts · {skipped} skipped as invalid."), Tone::Bad);
+                }
+            }
+            invalidate(panel.hwnd);
+        }
+        CloudEvent::FontMatches { items, failed } => {
+            panel.font_loading = false;
+            let query_changed = panel.font_fetch_query.trim() != panel.search.trim();
+            let ok = items.len();
+            let fail_count = failed.len();
+            if !items.is_empty() {
+                let mut first_page = Vec::new();
+                for (idx, bytes) in items {
+                    if idx < FONT_CLOUD_PAGE {
+                        first_page.push((idx, bytes.clone()));
+                    }
+                    panel.cloud_font_bytes.insert(idx, bytes);
+                }
+                if !first_page.is_empty() {
+                    if let Ok(mut cache) = FONT_FILE_CACHE.lock() {
+                        let entry = cache.get_or_insert_with(|| (0, HashMap::new()));
+                        for (idx, bytes) in first_page {
+                            entry.1.insert(idx, bytes);
+                        }
+                    }
+                }
+            }
+            let pending = panel.font_pending;
+            let pending_failed = pending.map(|idx| failed.contains(&idx)).unwrap_or(false);
+            for idx in failed {
+                panel.font_failed.insert(idx);
+            }
+            let mut handled_pending = false;
+            if let Some(idx) = pending {
+                if let Some(bytes) = panel.cloud_font_bytes.get(&idx).cloned() {
+                    panel.font_pending = None;
+                    fonts_apply_cloud(panel, idx, &bytes);
+                    handled_pending = true;
+                } else if pending_failed {
+                    panel.font_pending = None;
+                    let name = panel.cloud_fonts.get(idx).map(|c| c.name.clone()).unwrap_or_default();
+                    panel.last_toast = None;
+                    say(panel, &format!("Could not download {name} · check the connection and try again."), Tone::Bad);
+                    handled_pending = true;
+                } else {
+                    // The clicked row was not in this batch: fetch it in the next one.
+                    request_font_search(panel, Some(idx));
+                    if !panel.font_loading {
+                        panel.font_pending = None;
+                    }
+                }
+            }
+            if !handled_pending || panel.font_pending.is_some() {
+                rebuild_font_rows(panel);
+                if pending.is_none() && panel.kind == Kind::Fonts {
+                    panel.last_toast = None;
+                    if ok > 0 {
+                        say(panel, &format!("Loaded {ok} cloud fonts · click one to save and apply."), Tone::Good);
+                    } else if fail_count > 0 {
+                        say(panel, "Cloud fonts did not download · click a row to retry.", Tone::Bad);
+                    }
+                }
+            }
+            if panel.font_pending.is_none() && query_changed {
+                // The query changed while this batch was loading: resume for
+                // the current query (or the normal page list when cleared).
+                if panel.search.trim().is_empty() {
+                    if panel.cloud_fonts_shown == 0 && !panel.cloud_fonts.is_empty() {
+                        request_font_page(panel);
+                    }
+                } else {
+                    request_font_search(panel, None);
                 }
             }
             invalidate(panel.hwnd);
@@ -2269,43 +2626,47 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
 // ---------- Fonts actions ----------
 
 /// Rebuild the font list: built-in Roblox fonts, saved custom fonts and the
-/// cloud fonts shown so far, each with its own preview face, filtered by the
-/// search text.
+/// cloud fonts (matched across the whole catalog while searching), filtered by
+/// the search text. No preview faces are loaded here, only for visible rows by
+/// `fill_font_previews`.
 fn rebuild_font_rows(panel: &mut Panel) {
     cache_font_state(panel);
     panel.font_rows.clear();
     panel.previews.clear();
     let query = panel.search.clone();
-    let install = discover::find_latest();
-    let backup = ops::exe_backup_dir();
-    // Favorites sort first (0), then every other row, each group by search
-    // rank. Cloud favorites are saved as custom fonts, so the star and the top
-    // place survive a restart.
+    let searching = !query.trim().is_empty();
+    // Favorites sort first in list order (Roblox Default is pinned at 0), then
+    // every other row, each group by search rank. Cloud favorites are saved as
+    // custom fonts, so the star and the top place survive a restart.
     let favorites = payload::font_favorites();
     panel.fav_fonts = favorites.clone();
-    let fav = |name: &str| favorites.iter().any(|f| f.eq_ignore_ascii_case(name));
-    let mut ranked: Vec<((u8, i32), FontRow, Option<&'static PrivateFont>)> = Vec::new();
+    let fav_pos = |name: &str| -> i32 {
+        favorites.iter().position(|f| f.eq_ignore_ascii_case(name)).map(|i| i as i32).unwrap_or(i32::MAX)
+    };
+    let mut ranked: Vec<((i32, i32), FontRow)> = Vec::new();
     for (i, choice) in payload::FONTS.iter().enumerate() {
-        let Some(rank) = search_rank(&query, choice.name) else { continue };
-        let face = preview_font(format!("b:{}", choice.name), || payload::font_preview_bytes(choice.name, install.as_ref(), backup.as_deref()));
-        ranked.push(((if fav(choice.name) { 0 } else { 1 }, rank), FontRow::Builtin(i), face));
+        let label = font_label(choice.name);
+        let rank = match (search_rank(&query, label), search_rank(&query, choice.name)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let Some(rank) = rank else { continue };
+        ranked.push(((fav_pos(choice.name), rank), FontRow::Builtin(i)));
     }
     let customs = payload::custom_fonts();
     panel.saved_fonts = customs.len();
     panel.saved_font_names = customs.iter().map(|f| f.name.to_ascii_lowercase()).collect();
     let saved_names = panel.saved_font_names.clone();
-    for font in customs {
+    for font in &customs {
         let Some(rank) = search_rank(&query, &font.name) else { continue };
-        let bytes = fs::read(&font.path).ok();
-        let key = match &bytes {
-            Some(b) => format!("c:{}:{:x}", font.name, bytes_hash(b)),
-            None => format!("c:{}", font.name),
-        };
-        let face = preview_font(key, || bytes);
-        ranked.push(((if fav(&font.name) { 0 } else { 1 }, rank), FontRow::Custom(font.name.clone()), face));
+        ranked.push(((fav_pos(&font.name), rank), FontRow::Custom(font.name.clone())));
     }
-    let shown = panel.cloud_fonts_shown.min(panel.cloud_fonts.len());
-    for idx in 0..shown {
+    let total = panel.cloud_fonts.len();
+    let shown = panel.cloud_fonts_shown.min(total);
+    // A search matches the whole catalog as soon as it is in memory; without a
+    // search, the pages scrolled into view so far make up the cloud rows.
+    let limit = if searching && panel.cloud_fonts_state == CloudState::Ready { total } else { shown };
+    for idx in 0..limit {
         let name = panel.cloud_fonts.get(idx).map(|c| c.name.as_str()).unwrap_or("");
         let Some(rank) = search_rank(&query, name) else { continue };
         // A cloud font already saved as a custom font shows once, as its
@@ -2313,19 +2674,62 @@ fn rebuild_font_rows(panel: &mut Panel) {
         if saved_names.iter().any(|n| *n == name.to_ascii_lowercase()) {
             continue;
         }
-        let bytes = panel.cloud_font_bytes.get(&idx).cloned();
-        let key = format!("y:{name}");
-        let face = preview_font(key, || bytes);
-        ranked.push(((if fav(name) { 0 } else { 1 }, rank), FontRow::Cloud(idx), face));
+        ranked.push(((fav_pos(name), rank), FontRow::Cloud(idx)));
     }
     ranked.sort_by_key(|item| item.0);
-    for (_, row, face) in ranked {
-        panel.font_rows.push(row);
-        panel.previews.push(face);
-    }
+    panel.font_rows = ranked.into_iter().map(|(_, row)| row).collect();
+    panel.previews = vec![None; panel.font_rows.len()];
     let max_scroll = font_rows_count(panel).saturating_sub(FONT_ROWS);
     panel.f_scroll = panel.f_scroll.min(max_scroll);
-    fonts_search_more(panel);
+    fill_font_previews(panel);
+}
+
+/// Load preview faces only for the font rows currently visible (plus one row
+/// above and below). Faces outside that window are released; a small LRU
+/// cache keeps recent ones so scrolling stays quick without growing memory.
+fn fill_font_previews(panel: &mut Panel) {
+    let start = panel.f_scroll.min(panel.font_rows.len());
+    let end = (start + FONT_ROWS + 2).min(panel.font_rows.len());
+    for (i, slot) in panel.previews.iter_mut().enumerate() {
+        if (i < start || i >= end) && slot.is_some() {
+            *slot = None;
+        }
+    }
+    if start >= end {
+        return;
+    }
+    let install = discover::find_latest();
+    let backup = ops::exe_backup_dir();
+    let customs = payload::custom_fonts();
+    for i in start..end {
+        if panel.previews.get(i).map(|p| p.is_some()).unwrap_or(false) {
+            continue;
+        }
+        let face = match panel.font_rows.get(i) {
+            Some(FontRow::Builtin(idx)) => {
+                let Some(choice) = payload::FONTS.get(*idx) else { continue };
+                preview_font(format!("b:{}", choice.name), || payload::font_preview_bytes(choice.name, install.as_ref(), backup.as_deref()))
+            }
+            Some(FontRow::Custom(name)) => {
+                let Some(font) = customs.iter().find(|f| f.name == *name) else { continue };
+                let bytes = fs::read(&font.path).ok().map(|b| payload::fit_font_to_default(&b).unwrap_or(b));
+                let key = match &bytes {
+                    Some(b) => format!("c:{}:{:x}", font.name, bytes_hash(b)),
+                    None => format!("c:{}", font.name),
+                };
+                preview_font(key, || bytes)
+            }
+            Some(FontRow::Cloud(idx)) => {
+                let Some(item) = panel.cloud_fonts.get(*idx) else { continue };
+                let Some(bytes) = panel.cloud_font_bytes.get(idx) else { continue };
+                preview_font(format!("y:{}", item.name), || Some(payload::fit_font_to_default(bytes).unwrap_or_else(|| bytes.clone())))
+            }
+            None => None,
+        };
+        if let Some(slot) = panel.previews.get_mut(i) {
+            *slot = face;
+        }
+    }
 }
 
 /// Toggle the star on a font row. Favorites move to the top of the list and
@@ -2333,6 +2737,11 @@ fn rebuild_font_rows(panel: &mut Panel) {
 /// custom font so its favorite survives a restart too.
 fn fonts_toggle_favorite(panel: &mut Panel, row: usize) {
     let Some(kind) = panel.font_rows.get(row).cloned() else { return };
+    if matches!(&kind, FontRow::Builtin(i) if payload::FONTS.get(*i).map(|c| c.name == payload::FONT_ORIGINAL).unwrap_or(false)) {
+        panel.last_toast = None;
+        say(panel, "Roblox Default stays pinned first.", Tone::Neutral);
+        return;
+    }
     let name = match &kind {
         FontRow::Builtin(i) => payload::FONTS.get(*i).map(|c| c.name.to_string()).unwrap_or_default(),
         FontRow::Custom(name) => name.clone(),
@@ -2382,31 +2791,104 @@ fn fonts_toggle_favorite(panel: &mut Panel, row: usize) {
     }
 }
 
-/// Keep pulling cloud font pages while the search text still has matches in
-/// catalog entries that are not downloaded yet.
-fn fonts_search_more(panel: &mut Panel) {
-    let q = panel.search.clone();
-    if q.trim().is_empty() {
+/// Matching cloud font indexes whose files are not loaded yet, best search
+/// ranks first. `priority` is tried first (a clicked row).
+fn font_search_candidates(panel: &Panel, limit: usize, priority: Option<usize>) -> Vec<usize> {
+    let q = &panel.search;
+    if q.trim().is_empty() || panel.cloud_fonts_state != CloudState::Ready {
+        return Vec::new();
+    }
+    let mut ranked: Vec<(i32, usize)> = panel
+        .cloud_fonts
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, item)| {
+            if panel.cloud_font_bytes.contains_key(&idx) || panel.font_failed.contains(&idx) {
+                return None;
+            }
+            let rank = search_rank(q, &item.name)?;
+            if panel.saved_font_names.iter().any(|n| *n == item.name.to_ascii_lowercase()) {
+                return None;
+            }
+            Some((rank, idx))
+        })
+        .collect();
+    ranked.sort_by_key(|&(rank, idx)| (rank, idx));
+    let mut out = Vec::with_capacity(limit);
+    if let Some(idx) = priority {
+        if idx < panel.cloud_fonts.len() && !out.contains(&idx) {
+            out.push(idx);
+        }
+    }
+    for (_, idx) in ranked {
+        if out.len() >= limit {
+            break;
+        }
+        if !out.contains(&idx) {
+            out.push(idx);
+        }
+    }
+    out
+}
+
+/// Fetch the font files of the next search-matched cloud fonts so their rows
+/// draw in their own typeface. A clicked row can be fetched first.
+fn request_font_search(panel: &mut Panel, priority: Option<usize>) {
+    if panel.font_loading || panel.search.trim().is_empty() {
         return;
     }
     if matches!(panel.cloud_fonts_state, CloudState::Idle | CloudState::Failed) {
         start_font_catalog(panel);
-    }
-    if panel.cloud_fonts_state != CloudState::Ready || panel.font_loading {
+        sync_spinner(panel);
         return;
     }
-    let total = panel.cloud_fonts.len();
-    let shown = panel.cloud_fonts_shown.min(total);
-    if (shown..total).any(|idx| search_matches(&q, &panel.cloud_fonts[idx].name)) {
-        request_font_page(panel);
+    if panel.cloud_fonts_state != CloudState::Ready {
+        return;
     }
+    let idxs = font_search_candidates(panel, FONT_SEARCH_BATCH, priority);
+    if idxs.is_empty() {
+        sync_spinner(panel);
+        return;
+    }
+    let catalog = panel.cloud_fonts.clone();
+    panel.font_loading = true;
+    panel.font_fetch_query = panel.search.clone();
+    invalidate(panel.hwnd);
+    spawn_cloud(panel, move || {
+        let mut items = Vec::new();
+        let mut failed = Vec::new();
+        for chunk in idxs.chunks(4) {
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = chunk
+                    .iter()
+                    .map(|&idx| {
+                        let item = catalog.get(idx).cloned();
+                        scope.spawn(move || match item {
+                            Some(item) => (idx, cloud::download_font_checked(&item)),
+                            None => (idx, cloud::Downloaded::Invalid),
+                        })
+                    })
+                    .collect();
+                for handle in handles {
+                    match handle.join() {
+                        Ok((idx, cloud::Downloaded::Valid(bytes))) => items.push((idx, bytes)),
+                        Ok((idx, _)) => failed.push(idx),
+                        Err(_) => {}
+                    }
+                }
+            });
+        }
+        CloudEvent::FontMatches { items, failed }
+    });
+    sync_spinner(panel);
 }
 
-/// Search text changed in Fonts: refilter, go back to the first row and fetch
-/// the cloud pages that hold matching fonts. Clearing the text shows the
-/// loaded cloud items again; the first page loads if none was shown yet.
+/// Search text changed in Fonts: refilter the whole catalog at once, go back
+/// to the first row and fetch only the files of the top matches.
 fn fonts_search_changed(panel: &mut Panel) {
     panel.f_scroll = 0;
+    panel.font_failed.clear();
+    panel.font_pending = None;
     rebuild_font_rows(panel);
     if panel.search.trim().is_empty() {
         if matches!(panel.cloud_fonts_state, CloudState::Idle | CloudState::Failed) {
@@ -2415,7 +2897,10 @@ fn fonts_search_changed(panel: &mut Panel) {
         if panel.cloud_fonts_state == CloudState::Ready && !panel.font_loading && !panel.cloud_fonts.is_empty() && panel.cloud_fonts_shown == 0 {
             request_font_page(panel);
         }
+    } else {
+        request_font_search(panel, None);
     }
+    sync_spinner(panel);
     invalidate(panel.hwnd);
 }
 
@@ -2428,22 +2913,50 @@ fn bytes_hash(bytes: &[u8]) -> u64 {
     h
 }
 
-/// Loaded preview faces live for the whole session, keyed by font identity.
-/// GDI+ memory-font families must stay valid while they are drawn, and the
-/// cache makes reopening the Fonts panel instant.
-fn preview_font(key: String, load: impl FnOnce() -> Option<Vec<u8>>) -> Option<&'static PrivateFont> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<&'static PrivateFont>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(map) = cache.lock() {
-        if let Some(hit) = map.get(&key) {
-            return *hit;
+/// How many preview faces the shared LRU cache keeps before releasing the
+/// least recently used one.
+const PREVIEW_CACHE_MAX: usize = 48;
+
+struct PreviewCache {
+    map: HashMap<String, Arc<PrivateFont>>,
+    order: VecDeque<String>,
+}
+
+/// Preview faces are shared and bounded: the cache keeps the most recently
+/// used faces (up to `PREVIEW_CACHE_MAX`) and releases the rest, so browsing
+/// cloud fonts cannot grow memory without limit. Failed loads are not cached,
+/// so a font becomes drawable as soon as its bytes arrive.
+fn preview_font(key: String, load: impl FnOnce() -> Option<Vec<u8>>) -> Option<Arc<PrivateFont>> {
+    static CACHE: OnceLock<Mutex<PreviewCache>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        Mutex::new(PreviewCache {
+            map: HashMap::new(),
+            order: VecDeque::new(),
+        })
+    });
+    if let Ok(mut guard) = cache.lock() {
+        let hit = guard.map.get(&key).map(Arc::clone);
+        if let Some(hit) = hit {
+            if let Some(pos) = guard.order.iter().position(|k| k == &key) {
+                guard.order.remove(pos);
+            }
+            guard.order.push_back(key.clone());
+            return Some(hit);
         }
     }
-    let loaded = load().and_then(PrivateFont::load).map(|f| &*Box::leak(Box::new(f)));
-    if let Ok(mut map) = cache.lock() {
-        map.insert(key, loaded);
+    let loaded = load().and_then(PrivateFont::load).map(Arc::new)?;
+    if let Ok(mut guard) = cache.lock() {
+        while guard.order.len() >= PREVIEW_CACHE_MAX {
+            if let Some(old) = guard.order.pop_front() {
+                guard.map.remove(&old);
+            } else {
+                break;
+            }
+        }
+        guard.order.push_back(key.clone());
+        guard.map.insert(key, Arc::clone(&loaded));
     }
-    loaded
+    Some(loaded)
 }
 
 fn font_row_name(panel: &Panel, row: usize) -> String {
@@ -2452,6 +2965,16 @@ fn font_row_name(panel: &Panel, row: usize) -> String {
         Some(FontRow::Custom(name)) => name.clone(),
         Some(FontRow::Cloud(idx)) => panel.cloud_fonts.get(*idx).map(|c| c.name.clone()).unwrap_or_default(),
         None => String::new(),
+    }
+}
+
+/// Name shown in the Fonts list: Roblox's own Builder Sans reads as
+/// "Roblox Default" while its stored name stays compatible.
+fn font_label(name: &str) -> &str {
+    if name.eq_ignore_ascii_case(payload::FONT_ORIGINAL) {
+        "Roblox Default"
+    } else {
+        name
     }
 }
 
@@ -2483,8 +3006,9 @@ fn font_apply(panel: &mut Panel, name: &str) {
     let backup = exe_backup();
     match apply_payload_to(&backup) {
         Ok(_) => {
-            panel.last_toast = Some(Toast::temp(&format!("Roblox font set to {name}."), Tone::Good));
-            say(panel, &format!("{name} · applied and locked."), Tone::Good);
+            let label = font_label(name);
+            panel.last_toast = Some(Toast::temp(&format!("Roblox font set to {label}."), Tone::Good));
+            say(panel, &format!("{label} · applied and locked."), Tone::Good);
         }
         Err(e) => {
             let _ = payload::set_app_font(&previous);
@@ -2499,8 +3023,27 @@ fn font_apply(panel: &mut Panel, name: &str) {
     invalidate(panel.hwnd);
 }
 
+/// Save a downloaded cloud font into the custom library and apply it.
+fn fonts_apply_cloud(panel: &mut Panel, idx: usize, bytes: &[u8]) {
+    let Some(item) = panel.cloud_fonts.get(idx).cloned() else { return };
+    match payload::add_cloud_custom_font(bytes, &item.name) {
+        Ok(saved) => {
+            font_apply(panel, &saved);
+            rebuild_font_rows(panel);
+            if panel.tone == Tone::Good {
+                say(panel, &format!("{saved} · saved to your fonts and applied."), Tone::Good);
+            }
+        }
+        Err(e) => {
+            panel.last_toast = None;
+            say_parts(panel, &["Not saved: ", e], Tone::Bad);
+            rebuild_font_rows(panel);
+        }
+    }
+}
+
 /// Pick a font row: a Roblox font, a saved custom font or a cloud font (which
-/// is first saved into the custom font library).
+/// is saved into the custom font library and applied once its file arrives).
 fn fonts_select(panel: &mut Panel, row: usize) {
     let Some(kind) = panel.font_rows.get(row).cloned() else { return };
     match kind {
@@ -2509,25 +3052,22 @@ fn fonts_select(panel: &mut Panel, row: usize) {
             font_apply(panel, &name);
         }
         FontRow::Cloud(idx) => {
-            let Some(item) = panel.cloud_fonts.get(idx).cloned() else { return };
-            let Some(bytes) = panel.cloud_font_bytes.get(&idx).cloned() else {
-                panel.last_toast = None;
-                say(panel, "That cloud font is still downloading.", Tone::Neutral);
+            if let Some(bytes) = panel.cloud_font_bytes.get(&idx).cloned() {
+                fonts_apply_cloud(panel, idx, &bytes);
                 return;
-            };
-            match payload::add_cloud_custom_font(&bytes, &item.name) {
-                Ok(saved) => {
-                    font_apply(panel, &saved);
-                    rebuild_font_rows(panel);
-                    if panel.tone == Tone::Good {
-                        say(panel, &format!("{saved} · saved to your fonts and applied."), Tone::Good);
-                    }
-                }
-                Err(e) => {
-                    panel.last_toast = None;
-                    say_parts(panel, &["Not saved: ", e], Tone::Bad);
-                }
             }
+            let Some(name) = panel.cloud_fonts.get(idx).map(|c| c.name.clone()) else { return };
+            panel.font_pending = Some(idx);
+            panel.font_failed.remove(&idx);
+            panel.last_toast = None;
+            if matches!(panel.cloud_fonts_state, CloudState::Idle | CloudState::Failed) {
+                start_font_catalog(panel);
+            } else if panel.cloud_fonts_state == CloudState::Ready {
+                request_font_search(panel, Some(idx));
+            }
+            say(panel, &format!("Loading {name}…"), Tone::Neutral);
+            sync_spinner(panel);
+            invalidate(panel.hwnd);
         }
     }
 }
@@ -3364,6 +3904,66 @@ fn draw_status(p: &Painter, panel: &Panel, y: f32) {
     }
 }
 
+/// Rolling dot spinner: eight dots on a ring, the head is brightest. All
+/// shades are opaque grays so they composite cleanly on the dark surface.
+fn draw_spinner(p: &Painter, panel: &Panel, cx: f32, cy: f32, r: f32) {
+    let s = p.scale;
+    let head = (panel.spin as usize) % 8;
+    for i in 0..8 {
+        let angle = i as f32 * std::f32::consts::TAU / 8.0 - std::f32::consts::FRAC_PI_2;
+        let age = (head + 8 - i) % 8;
+        let shade = match age {
+            0 => 0xFFF2F2F2,
+            1 => 0xFFC8C8C8,
+            2 => 0xFFA0A0A0,
+            3 => 0xFF808080,
+            4 => 0xFF646464,
+            5 => 0xFF4E4E4E,
+            6 => 0xFF3C3C3C,
+            _ => 0xFF303030,
+        };
+        p.circle(cx * s + angle.cos() * r * s, cy * s + angle.sin() * r * s, 1.15 * s, shade);
+    }
+}
+
+/// Text for the bottom loading pill, or None when nothing is loading.
+fn loading_label(panel: &Panel) -> Option<&'static str> {
+    match panel.kind {
+        Kind::Cursors => {
+            if panel.cloud_cursors_state == CloudState::Loading {
+                Some("Loading cloud cursors…")
+            } else if panel.cursor_loading {
+                Some("Loading cursors…")
+            } else {
+                None
+            }
+        }
+        Kind::Fonts => {
+            if panel.cloud_fonts_state == CloudState::Loading {
+                Some("Loading cloud fonts…")
+            } else if panel.font_loading {
+                Some("Loading fonts…")
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Rounded loading pill with a rolling dot spinner, shown while cloud data is
+/// on its way (catalog or previews).
+fn draw_loading_pill(p: &Painter, panel: &Panel, x: f32, y: f32, label: &str) {
+    let s = p.scale;
+    let text_w = p.measure(label, Weight::Regular, 9.0) / s;
+    let w = 26.0 + text_w + 10.0;
+    let h = 20.0;
+    p.fill_round(x * s, y * s, w * s, h * s, h * s / 2.0, 0xFF111111);
+    p.stroke_round(x * s, y * s, w * s, h * s, h * s / 2.0, 0xFF262626, 1.0);
+    draw_spinner(p, panel, x + 11.0, y + h / 2.0, 4.0);
+    p.text(label, Weight::Regular, 9.0, 0xFFB5B5B5, (x + 20.0) * s, y * s, (text_w + 8.0) * s, h * s, Align::Left);
+}
+
 fn draw_settings(p: &Painter, panel: &Panel) {
     let s = p.scale;
     let lw = panel.lw;
@@ -3503,8 +4103,14 @@ fn draw_cursors(p: &Painter, panel: &Panel) {
 
     // Scrollable grid: bundled variants, saved library cursors, cloud cursors.
     if panel.cells.is_empty() && !panel.search.trim().is_empty() {
-        let msg = fit_text(p, &format!("No cursors match \"{}\"", panel.search.trim()), Weight::Regular, 11.0, 380.0);
+        let busy = cloud_busy(panel);
+        let text = if busy { "Searching cloud cursors…".to_string() } else { format!("No cursors match \"{}\"", panel.search.trim()) };
+        let msg = fit_text(p, &text, Weight::Regular, 11.0, 380.0);
         p.text(&msg, Weight::Regular, 11.0, C_SOFT, 16.0 * s, 170.0 * s, (lw - 32.0) * s, 18.0 * s, Align::Center);
+        if busy {
+            let tw = p.measure(&msg, Weight::Regular, 11.0) / s;
+            draw_spinner(p, panel, (lw - tw) / 2.0 - 10.0, 179.0, 4.0);
+        }
     }
     let favorites = &panel.fav_cursors;
     for k in 0..GRID_ROWS * TILE_COLS {
@@ -3543,8 +4149,8 @@ fn draw_cursors(p: &Painter, panel: &Panel) {
     draw_button(p, panel, Hot::B0, cursor_btn(s, 0), "Import", false);
     draw_button(p, panel, Hot::B1, cursor_btn(s, 1), "Export", false);
     draw_button(p, panel, Hot::B2, cursor_btn(s, 2), "Reset", false);
-    if panel.status.is_empty() && panel.cursor_loading {
-        p.text("Loading cloud cursors…", Weight::Regular, 9.5, C_HINT, 18.0 * s, CURSOR_STATUS_Y * s, (lw - 36.0) * s, 13.0 * s, Align::Left);
+    if let Some(label) = loading_label(panel) {
+        draw_loading_pill(p, panel, 18.0, CURSOR_STATUS_Y - 3.0, label);
     } else {
         draw_status(p, panel, CURSOR_STATUS_Y);
     }
@@ -3569,9 +4175,14 @@ fn draw_fonts(p: &Painter, panel: &Panel) {
     draw_field(p, bx(s, SEARCH_X, SEARCH_Y, SEARCH_W, SEARCH_H));
 
     if panel.font_rows.is_empty() && !panel.search.trim().is_empty() {
-        let text = if panel.font_loading { "Searching cloud fonts…".to_string() } else { format!("No fonts match \"{}\"", panel.search.trim()) };
+        let busy = cloud_busy(panel);
+        let text = if busy { "Searching cloud fonts…".to_string() } else { format!("No fonts match \"{}\"", panel.search.trim()) };
         let msg = fit_text(p, &text, Weight::Regular, 11.0, 380.0);
         p.text(&msg, Weight::Regular, 11.0, C_SOFT, 12.0 * s, 110.0 * s, (lw - 24.0) * s, 18.0 * s, Align::Center);
+        if busy {
+            let tw = p.measure(&msg, Weight::Regular, 11.0) / s;
+            draw_spinner(p, panel, (lw - tw) / 2.0 - 10.0, 119.0, 4.0);
+        }
     }
     let favorites = &panel.fav_fonts;
 
@@ -3582,8 +4193,9 @@ fn draw_fonts(p: &Painter, panel: &Panel) {
         }
         let y = FONT_LIST_Y + k as f32 * FONT_ROW_H;
         let b = bx(s, 12.0, y, lw - 28.0, FONT_ROW_H - 2.0);
-        let name = font_row_name(panel, i);
-        let is_current = name.as_str() == current.as_str();
+        let raw_name = font_row_name(panel, i);
+        let name = font_label(&raw_name);
+        let is_current = raw_name.as_str() == current.as_str();
         let row_hot = panel.hot == Hot::Row(i);
         if is_current {
             p.fill_round(b.x, b.y, b.w, b.h, 7.0 * s, 0xFF121212);
@@ -3606,7 +4218,7 @@ fn draw_fonts(p: &Painter, panel: &Panel) {
         // The star that replaced the old dot / × control: gold when the font
         // is a favorite, outline otherwise. Favorites sit at the top.
         let rb = font_star_box(s, lw, k);
-        let fav = favorites.iter().any(|f| f.eq_ignore_ascii_case(&name));
+        let fav = favorites.iter().any(|f| f.eq_ignore_ascii_case(&raw_name));
         let hot_fav = panel.hot == Hot::Fav(i);
         let star_color = if fav { if hot_fav { 0xFFFFE08A } else { 0xFFF5C451 } } else if hot_fav { 0xFFF2F2F2 } else { 0xFF7C7C7C };
         draw_star(p, rb.x + rb.w / 2.0, rb.y + rb.h / 2.0, 5.6, fav, star_color);
@@ -3636,8 +4248,8 @@ fn draw_fonts(p: &Painter, panel: &Panel) {
     draw_button(p, panel, Hot::B0, font_btn(s, 0), "Reset", false);
     draw_button(p, panel, Hot::B1, font_btn(s, 1), "Add font", false);
     draw_button_enabled(p, panel, Hot::Remove, font_btn(s, 2), "Remove", false, panel.can_remove_font);
-    if panel.status.is_empty() && panel.font_loading {
-        p.text("Loading cloud fonts…", Weight::Regular, 9.5, C_HINT, 18.0 * s, FONT_STATUS_Y * s, (lw - 36.0) * s, 13.0 * s, Align::Left);
+    if let Some(label) = loading_label(panel) {
+        draw_loading_pill(p, panel, 18.0, FONT_STATUS_Y - 3.0, label);
     } else {
         draw_status(p, panel, FONT_STATUS_Y);
     }
@@ -3917,6 +4529,9 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
         cloud_cursors_shown: 0,
         cloud_previews: HashMap::new(),
         cursor_loading: false,
+        cursor_failed: HashSet::new(),
+        cursor_pending: None,
+        cursor_fetch_query: String::new(),
         t_size: payload::TEXT_SIZE_MIN,
         t_dragging: false,
         previews: Vec::new(),
@@ -3927,6 +4542,11 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
         cloud_fonts_shown: 0,
         cloud_font_bytes: HashMap::new(),
         font_loading: false,
+        font_failed: HashSet::new(),
+        font_pending: None,
+        font_fetch_query: String::new(),
+        spin: 0,
+        spinner_on: false,
         value: payload::FPS_DEFAULT,
         fps_pending: false,
         sum_flags: String::new(),
@@ -4050,6 +4670,7 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
         }
     }
 
+    sync_spinner(&mut panel);
     if let Ok(mut list) = OPEN_PANELS.lock() {
         list.push((kind, hwnd as isize));
     }
@@ -4159,6 +4780,7 @@ pub fn dispatch_extra(msg: &Msg) -> bool {
                             cursor_auto_more(panel);
                         }
                     }
+                    cursor_visible_more(panel);
                     invalidate(panel.hwnd);
                 }
                 Kind::Fonts => {
@@ -4172,6 +4794,8 @@ pub fn dispatch_extra(msg: &Msg) -> bool {
                             fonts_auto_more(panel);
                         }
                     }
+                    fill_font_previews(panel);
+                    fonts_visible_more(panel);
                     invalidate(panel.hwnd);
                 }
                 _ => return false,
@@ -4223,6 +4847,8 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             for event in events {
                 handle_cloud_event(panel, event);
             }
+            sync_spinner(panel);
+            invalidate(hwnd);
             0
         }
         WM_COMMAND => {
@@ -4267,6 +4893,16 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             0
         }
         WM_TIMER => {
+            if wparam == SPIN_TIMER {
+                if cloud_busy(panel) {
+                    panel.spin = panel.spin.wrapping_add(1) % 8;
+                    invalidate(hwnd);
+                } else {
+                    KillTimer(hwnd, SPIN_TIMER);
+                    panel.spinner_on = false;
+                }
+                return 0;
+            }
             if wparam == REPEAT_TIMER {
                 if panel.down && matches!(panel.repeat_hot, Hot::Minus | Hot::Plus) {
                     if step_local(panel, panel.repeat_hot) {
@@ -4530,6 +5166,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             let owner = panel.owner;
             unsafe {
                 KillTimer(hwnd, REPEAT_TIMER);
+                KillTimer(hwnd, SPIN_TIMER);
                 let boxed = Box::from_raw(ptr);
                 if !boxed.hfont.is_null() {
                     DeleteObject(boxed.hfont);
@@ -4576,7 +5213,7 @@ pub fn open_app(owner: Hwnd, scale: f32) -> Option<Toast> {
 
 #[cfg(test)]
 mod tests {
-    use super::{search_matches, search_rank};
+    use super::search_rank;
 
     #[test]
     fn search_prefers_start_then_word_then_substring() {
@@ -4598,14 +5235,15 @@ mod tests {
 
     #[test]
     fn search_matches_is_case_insensitive_and_needs_every_word() {
-        assert!(search_matches("", "Miden Aura"));
-        assert!(search_matches("   ", "Miden Aura"));
-        assert!(search_matches("aura", "Miden Aura"));
-        assert!(search_matches("MIDEN  aura", "Miden Aura"));
-        assert!(search_matches("glow", "Coral Glow"));
-        assert!(!search_matches("gold", "Coral Glow"));
-        assert!(!search_matches("coral ruby", "Coral Glow"));
-        assert!(search_matches("mono", "Roboto Mono"));
-        assert!(search_matches("SANS", "Source Sans Pro"));
+        let matched = |q: &str, n: &str| search_rank(q, n).is_some();
+        assert!(matched("", "Miden Aura"));
+        assert!(matched("   ", "Miden Aura"));
+        assert!(matched("aura", "Miden Aura"));
+        assert!(matched("MIDEN  aura", "Miden Aura"));
+        assert!(matched("glow", "Coral Glow"));
+        assert!(!matched("gold", "Coral Glow"));
+        assert!(!matched("coral ruby", "Coral Glow"));
+        assert!(matched("mono", "Roboto Mono"));
+        assert!(matched("SANS", "Source Sans Pro"));
     }
 }

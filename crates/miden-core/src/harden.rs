@@ -253,6 +253,87 @@ fn clean_shaders(install: &Install, report: &mut Report) {
     }
 }
 
+/// Remove whitespace outside JSON strings. The patch config values are
+/// unchanged; only the unneeded tabs and newlines go.
+fn compact_json_ws(data: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(data).ok()?;
+    let mut out = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => {
+                in_string = true;
+                out.push(ch);
+            }
+            ' ' | '\t' | '\r' | '\n' => {}
+            _ => out.push(ch),
+        }
+    }
+    (out.len() < data.len()).then(|| out.into_bytes())
+}
+
+/// (bytes, items) of whitespace bloat in the kept patch config files.
+fn config_whitespace_gap(install: &Install) -> (u64, u64) {
+    let root = install.content().join("configs");
+    let mut bytes = 0u64;
+    let mut items = 0u64;
+    for dir in rules::CONFIG_KEEP {
+        let Ok(entries) = fs::read_dir(root.join(dir)) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("json")).unwrap_or(false) {
+                continue;
+            }
+            let Ok(data) = fs::read(&path) else { continue };
+            if let Some(small) = compact_json_ws(&data) {
+                bytes += (data.len() - small.len()) as u64;
+                items += 1;
+            }
+        }
+    }
+    (bytes, items)
+}
+
+fn compact_configs(install: &Install, report: &mut Report) {
+    let root = install.content().join("configs");
+    let mut saved = 0u64;
+    let mut count = 0u64;
+    for dir in rules::CONFIG_KEEP {
+        let Ok(entries) = fs::read_dir(root.join(dir)) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("json")).unwrap_or(false) {
+                continue;
+            }
+            let Ok(data) = fs::read(&path) else { continue };
+            if let Some(small) = compact_json_ws(&data) {
+                clear_readonly(&path);
+                if fs::write(&path, &small).is_ok() {
+                    saved += (data.len() - small.len()) as u64;
+                    count += 1;
+                }
+            }
+        }
+    }
+    if count > 0 {
+        report.removed_bytes += saved;
+        report.removed_items += count;
+        report.step(format!("Compacted {count} Roblox config files ({saved} bytes lighter)"));
+    }
+}
+
 fn clean_content(install: &Install, report: &mut Report) {
     let content = install.content();
     let textures = content.join("textures");
@@ -925,12 +1006,18 @@ fn active_font() -> payload::FontSource {
     payload::font_source(&payload::app_font()).unwrap_or(payload::FontSource::Minimal)
 }
 
+/// Built-in and Roblox font faces are fitted to Minimal's cap height too, so
+/// switching any font never changes the text size.
+fn fitted_font(bytes: Vec<u8>) -> Vec<u8> {
+    payload::fit_font_to_default(&bytes).unwrap_or(bytes)
+}
+
 fn font_bytes_for(install: &Install, source: &payload::FontSource, slot: usize, backup_dir: Option<&Path>, font_cache: &Path) -> Option<Vec<u8>> {
     match source {
         payload::FontSource::Minimal => Some(assets::FONT_MINIMAL.to_vec()),
         payload::FontSource::Original => {
             let dir = backup_dir?;
-            fs::read(dir.join("Fonts").join(payload::FONT_SLOTS[slot])).ok()
+            fs::read(dir.join("Fonts").join(payload::FONT_SLOTS[slot])).ok().map(fitted_font)
         }
         payload::FontSource::Roblox(name) => {
             let choice = payload::font_choice(name)?;
@@ -943,6 +1030,7 @@ fn font_bytes_for(install: &Install, source: &payload::FontSource, slot: usize, 
                     let fonts = install.content().join("fonts");
                     fs::read(fonts.join(face)).or_else(|_| fs::read(fonts.join(first))).ok()
                 })
+                .map(fitted_font)
         }
         payload::FontSource::Custom(name) => payload::custom_font_bytes(name),
     }
@@ -958,7 +1046,8 @@ fn fonts_match_with(install: &Install, source: &payload::FontSource, backup_dir:
         }
         for slot in payload::FONT_SLOTS {
             let Ok(orig) = fs::read(backup.join(slot)) else { continue };
-            if fs::read(target.join(slot)).ok().as_deref() != Some(orig.as_slice()) {
+            let want = fitted_font(orig);
+            if fs::read(target.join(slot)).ok().as_deref() != Some(want.as_slice()) {
                 return false;
             }
         }
@@ -990,13 +1079,14 @@ fn install_fonts_with(install: &Install, source: &payload::FontSource, backup_di
         let mut restored = 0u32;
         for slot in payload::FONT_SLOTS {
             let Ok(orig) = fs::read(backup.join(slot)) else { continue };
+            let want = fitted_font(orig);
             let path = target.join(slot);
-            if fs::read(&path).ok().as_deref() == Some(orig.as_slice()) {
+            if fs::read(&path).ok().as_deref() == Some(want.as_slice()) {
                 continue;
             }
             let _ = fs::create_dir_all(&target);
             clear_readonly(&path);
-            if fs::write(&path, &orig).is_ok() {
+            if fs::write(&path, &want).is_ok() {
                 restored += 1;
             }
         }
@@ -1602,6 +1692,7 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     clean_extra_content(install, &mut report);
     clean_shaders(install, &mut report);
     clean_content(install, &mut report);
+    compact_configs(install, &mut report);
     clean_avatar(install, &mut report);
     let font_cache = opts.font_cache.map(Path::to_path_buf).unwrap_or_else(payload::roblox_fonts_dir);
     clean_content_fonts(install, &font_cache, &mut report);
@@ -1771,6 +1862,9 @@ pub fn verify(install: &Install) -> Status {
     for rel in rules::CONFIG_JUNK_FILES {
         add(&content.join("configs").join(rel), &mut bytes, &mut items);
     }
+    let (config_bytes, config_items) = config_whitespace_gap(install);
+    bytes += config_bytes;
+    items += config_items;
     let emotes = textures.join("ui").join("Emotes");
     for rel in crate::custom::EMOTE_JUNK_SUBDIRS {
         add(&emotes.join(rel), &mut bytes, &mut items);
@@ -1915,6 +2009,7 @@ pub fn apply_payload(install: &Install, backup_dir: Option<&Path>) -> Report {
         lock::prepare_modify(&dir);
     }
     install_client_settings(install, &mut report);
+    compact_configs(install, &mut report);
     install_cursors(install, backup_dir, &mut report);
     install_face(install, backup_dir, &mut report);
     install_fonts_with(install, &active_font(), backup_dir, &payload::roblox_fonts_dir(), &mut report);
@@ -2401,6 +2496,22 @@ mod tests {
             assert_eq!(fs::read(avatar.join(rel)).unwrap(), want, "avatar/{rel} is not in eraseremove.zip and must stay");
         }
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn compact_json_ws_keeps_values_and_only_drops_outer_whitespace() {
+        let raw = br#"{
+  "a": "x y",
+  "b": "quote \" and \\ slash",
+  "c": 12,
+  "arr": [1, 2]
+}
+"#;
+        let want = r#"{"a":"x y","b":"quote \" and \\ slash","c":12,"arr":[1,2]}"#;
+        let out = compact_json_ws(raw).expect("pretty JSON compacts");
+        assert_eq!(String::from_utf8(out.clone()).unwrap(), want);
+        assert!(compact_json_ws(&out).is_none(), "compact JSON is untouched");
+        assert!(compact_json_ws(br#"{"x":" a "}"#).is_none(), "spaces inside strings alone are not bloat");
     }
 
     #[test]

@@ -1,23 +1,13 @@
-Miden Proprietary License
+Miden License
 
-Copyright (c) 2026 @epufk (https://github.com/fuvji). All rights reserved.
+Copyright (c) 2026 @epufk (https://github.com/fuvji).
 
-This software and its source code, user interface, visual design, documentation,
-website, logos, icons and assets are proprietary and confidential property of
-@epufk. Miden is NOT open source and is NOT free software.
+Miden is free to download and use. Official release builds are published by
+@epufk for personal, non-commercial use.
 
-No license or other right is granted, except the limited right to download and
-run the official, unmodified release builds published by @epufk for personal,
-non-commercial use.
-
-Without prior written permission from @epufk, you may NOT, in whole or in part:
-copy, reproduce, mirror, fork, clone, download, publish, redistribute,
-sublicense, sell, rent, lease, lend or otherwise transfer the software;
-modify, adapt, translate, patch, decompile, disassemble, reverse engineer or
-create derivative works of the software; copy, imitate or reuse any part of its
-code, features, design, layout, interface, artwork, icons, logos, text,
-catalog, name or branding in any other product or project; or remove or alter
-any ownership notice. Unauthorized use is a violation of copyright law.
+Miden, its name, its visual design, its documentation, its website, its logos,
+its icons and its original assets belong to @epufk. Please do not sell Miden,
+re-upload modified builds as official releases, or remove this notice.
 
 See COPYRIGHT.txt for the full terms. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
 WARRANTY OF ANY KIND. IN NO EVENT SHALL @epufk BE LIABLE FOR ANY CLAIM, DAMAGES

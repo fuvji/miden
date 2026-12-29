@@ -201,9 +201,29 @@ extern "system" {
     fn GetSecurityDescriptorControl(pSecurityDescriptor: *mut c_void, pControl: *mut u16, lpdwRevision: *mut u32) -> Bool;
 }
 
+#[repr(C)]
+struct ShellExecuteInfoW {
+    cb_size: u32,
+    f_mask: u32,
+    hwnd: Hwnd,
+    lp_verb: *const u16,
+    lp_file: *const u16,
+    lp_parameters: *const u16,
+    lp_directory: *const u16,
+    n_show: i32,
+    h_inst_app: Hmodule,
+    lp_id_list: *mut c_void,
+    lp_class: *const u16,
+    hkey_class: Hkey,
+    dw_hot_key: u32,
+    h_icon_or_monitor: Handle,
+    h_process: Handle,
+}
+
 #[link(name = "shell32")]
 extern "system" {
     pub fn ShellExecuteW(hwnd: Hwnd, lpOperation: *const u16, lpFile: *const u16, lpParameters: *const u16, lpDirectory: *const u16, nShowCmd: i32) -> isize;
+    fn ShellExecuteExW(info: *mut ShellExecuteInfoW) -> Bool;
     fn SHChangeNotify(wEventId: i32, uFlags: u32, lpItem1: *const c_void, lpItem2: *const c_void);
     fn SHGetKnownFolderPath(rfid: *const Guid, dwFlags: u32, hToken: *mut c_void, ppszPath: *mut *mut u16) -> i32;
 }
@@ -554,6 +574,39 @@ pub fn shell_execute(verb: &str, file: &str, params: Option<&str>, cwd: Option<&
     unsafe {
         let r = ShellExecuteW(ptr::null_mut(), op.as_ptr(), f.as_ptr(), p.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null()), d.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null()), show);
         r > 32
+    }
+}
+
+/// Like `shell_execute`, but waits for the started process and returns its
+/// exit code. Used for elevation handoffs so callers keep their exit status.
+pub fn shell_execute_wait(verb: &str, file: &str, params: Option<&str>, cwd: Option<&Path>, show: i32) -> Option<u32> {
+    const SEE_MASK_NOCLOSEPROCESS: u32 = 0x0000_0040;
+    const INFINITE: u32 = 0xFFFF_FFFF;
+    let op = wide(verb);
+    let f = wide(file);
+    let p = params.map(wide);
+    let d = cwd.map(wide_path);
+    unsafe {
+        let mut info: ShellExecuteInfoW = std::mem::zeroed();
+        info.cb_size = size_of::<ShellExecuteInfoW>() as u32;
+        info.f_mask = SEE_MASK_NOCLOSEPROCESS;
+        info.lp_verb = op.as_ptr();
+        info.lp_file = f.as_ptr();
+        info.lp_parameters = p.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null());
+        info.lp_directory = d.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null());
+        info.n_show = show;
+        if ShellExecuteExW(&mut info) == 0 || info.h_process.is_null() {
+            return None;
+        }
+        WaitForSingleObject(info.h_process, INFINITE);
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(info.h_process, &mut code) != 0;
+        CloseHandle(info.h_process);
+        if ok {
+            Some(code)
+        } else {
+            None
+        }
     }
 }
 
@@ -1012,6 +1065,12 @@ impl DynLib {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_execute_wait_returns_the_child_exit_code() {
+        let params = "/d /c exit 7";
+        assert_eq!(shell_execute_wait("open", "cmd.exe", Some(params), None, 0), Some(7));
+    }
 
     #[test]
     fn command_line_quotes_uris_and_keeps_flags_bare() {

@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "measured": true,
+  "date": "2026-12-29",
+  "duration_seconds": 60,
+  "game": "Blox Fruits",
+  "place": "7449423635 (joined from start place 2753915549)",
+  "roblox_version": "0.751.0.7511605",
+  "fps_cap": 1004,
+  "system": {
+    "cpu": "AMD Ryzen 7 5700G",
+    "gpu": "AMD Radeon RX 580 2048SP",
+    "ram_gb": 27.9,
+    "os": "Windows 11 Pro (build 22621)"
+  },
+  "method": "ETW Microsoft-Windows-DXGI Present_Start (event 42) per-frame intervals, captured outside Roblox. Average FPS covers all frames in the 60 s window; 1% low is the average of the slowest 1% of frame times in the whole run.",
+  "protocol": "Back-to-back runs on the same PC and account in the same game place, 60 s each, with Roblox's FPS setting at 1004. Miden run: launched by Miden with its 29 allowlisted client flags and Above Normal priority. Bootstrapper run: RobloxPlayerBeta.exe started directly with default Roblox flags (no ClientAppSettings.json) and normal priority.",
+  "runs": {
+    "miden": {
+      "name": "Miden",
+      "detail": "Miden launch · 29 allowlisted flags · Above Normal priority",
+      "frames": 21721,
+      "span_ms": 60000.0,
+      "avg_fps": 362.02,
+      "fps_1pct_low": 106.47,
+      "avg_frame_ms": 2.7623,
+      "low_1pct_frame_ms": 9.3926,
+      "worst_frame_ms": 53.1383,
+      "per_second_fps": [
+        386, 385, 395, 408, 359, 378, 400, 400, 348, 329,
+        348, 347, 349, 321, 364, 358, 375, 364, 373, 370,
+        360, 311, 363, 369, 372, 371, 379, 359, 358, 382,
+        387, 380, 375, 387, 387, 392, 398, 402, 397, 392,
+        342, 321, 364, 206, 327, 352, 352, 360, 352, 340,
+        347, 344, 363, 364, 368, 359, 372, 361, 376, 332
+      ]
+    },
+    "bootstrapper": {
+      "name": "Bootstrapper",
+      "detail": "Direct Roblox launch · default flags · normal priority",
+      "frames": 16398,
+      "span_ms": 60000.0,
+      "avg_fps": 273.3,
+      "fps_1pct_low": 116.58,
+      "avg_frame_ms": 3.659,
+      "low_1pct_frame_ms": 8.578,
+      "worst_frame_ms": 42.7622,
+      "per_second_fps": [
+        378, 403, 410, 391, 321, 292, 288, 285, 288, 290,
+        285, 292, 262, 249, 271, 273, 275, 275, 279, 276,
+        283, 247, 270, 278, 279, 277, 273, 253, 226, 240,
+        247, 258, 258, 249, 249, 263, 257, 257, 260, 260,
+        248, 254, 252, 251, 261, 267, 267, 265, 260, 267,
+        269, 259, 248, 263, 249, 269, 250, 271, 257, 263
+      ]
+    }
+  }
+}

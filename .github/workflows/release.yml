@@ -39,6 +39,10 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
 
+      - name: Install Inno Setup
+        if: matrix.os == 'windows-latest'
+        run: choco install innosetup --no-progress -y
+
       - name: Package (Windows)
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -46,10 +50,16 @@ jobs:
           $bin = "target/${{ matrix.target }}/release"
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "$bin/Miden.exe" "dist/Miden.exe"
-          Copy-Item "$bin/MidenLaunch.exe" "dist/MidenLaunch.exe"
           Copy-Item "$bin/uninstall-miden.exe" "dist/Uninstall Miden.exe"
           Copy-Item "COPYRIGHT.txt" "dist/COPYRIGHT.txt"
-          Compress-Archive -Path "dist/Miden.exe", "dist/MidenLaunch.exe", "dist/Uninstall Miden.exe", "dist/COPYRIGHT.txt" -DestinationPath "dist/${{ matrix.artifact }}.zip" -Force
+          Compress-Archive -Path "dist/Miden.exe", "dist/Uninstall Miden.exe", "dist/COPYRIGHT.txt" -DestinationPath "dist/${{ matrix.artifact }}.zip" -Force
+          $version = (Select-String -Path "Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if (-not $version) { throw "Cargo.toml has no workspace package version" }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+          & $iscc "/DMyAppVersion=$version" "/DMyBinDir=..\${{ matrix.target }}\release" "installer\miden.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path "dist/Miden-Setup.exe")) { throw "missing release file: dist/Miden-Setup.exe" }
 
       - name: Package (Linux)
         if: matrix.os == 'ubuntu-latest'
@@ -63,7 +73,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: dist/${{ matrix.artifact }}.*
+          path: |
+            dist/${{ matrix.artifact }}.*
+            dist/Miden-Setup.exe
           if-no-files-found: error
 
   # macOS runners can stay queued for a long time. These jobs never hold up the
@@ -132,7 +144,7 @@ jobs:
           merge-multiple: true
 
       - name: Write SHA256SUMS.txt
-        run: cd dist && sha256sum miden-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: cd dist && sha256sum Miden-Setup.exe miden-* > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - uses: softprops/action-gh-release@v2
         with:

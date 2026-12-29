@@ -169,6 +169,8 @@ pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Ins
             optimize_latest(backup)?
         }
     };
+    #[cfg(windows)]
+    let _ = ensure_link_handler();
     let launched = launch::launch_with(&install, args)?;
     Ok((install, report, status, launched))
 }
@@ -229,6 +231,8 @@ pub fn install_roblox() -> Result<Install, String> {
                 }
             }
         }
+        // The official installer can reset the protocol handler; claim it back.
+        let _ = ensure_link_handler();
         Ok(install)
     }
     #[cfg(not(windows))]
@@ -253,10 +257,24 @@ fn wait_for_version(timeout: Duration) -> Option<Install> {
     }
 }
 
+/// Keep Miden as the handler for browser Roblox links. Cheap when the
+/// registry is already correct; repairs changes made by Roblox installers,
+/// updates or repairs. Works without administrator rights (HKCU only).
+#[cfg(windows)]
+pub fn ensure_link_handler() -> bool {
+    let dir = crate::install::install_dir();
+    if !dir.join("Miden.exe").is_file() {
+        return false;
+    }
+    crate::install::register_uri_handlers(&dir)
+}
+
 /// One pass for the scheduled Miden Keep task: skip while Roblox runs, and do
 /// nothing when the newest install is already optimized and locked. After a
 /// Roblox update this re-optimizes and re-locks the new version folder.
 pub fn keep_locked(backup: Option<&Path>) -> bool {
+    #[cfg(windows)]
+    let _ = ensure_link_handler();
     if update_in_progress() {
         return false;
     }
@@ -358,6 +376,8 @@ pub fn after_play(backup: Option<&Path>, full: bool) -> Report {
     let mut report = Report::default();
     #[cfg(windows)]
     {
+        // A Roblox session must never leave another launcher as the default.
+        let _ = ensure_link_handler();
         // Wait briefly for helper processes to disappear, never force them.
         for _ in 0..60 {
             if crate::win::processes_named("RobloxPlayerBeta.exe").is_empty() && !update_in_progress() {

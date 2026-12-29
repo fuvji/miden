@@ -1,20 +1,30 @@
 //! Frame rate measured from outside: ETW present events.
 //!
-//! On Windows 11 the `Microsoft-Windows-DxgKrnl` provider writes
-//! `PresentHistoryDetailed_Start` (event 215) once for each present an
-//! application hands to Windows (blit and flip model alike), and on some
-//! builds `Present_Info` (event 184). Windows 10 writes the `Microsoft-Windows-DXGI`
-//! `Present_Stop` / `Present_Start` events instead (events 43 and 42); the
-//! kernel's `Flip_Start` path is covered by the DxgKrnl events as well. Miden
-//! enables only the present ids with a kernel-side filter, records the event
-//! timestamp of every present of the Roblox player, and keeps every process
-//! and event kind separate. Nothing is injected and nothing is hooked.
+//! The primary source is the `Microsoft-Windows-DXGI` `Present_Start` event
+//! (id 42, task 9, opcode 1), written by the runtime for every present call an
+//! application makes. It is one event per frame for composed, flip-model and
+//! independent-flip presents alike, and it is the per-frame source PresentMon
+//! uses. DxgKrnl history events (`PresentHistoryDetailed_Start` 215,
+//! `Present_Info` 184, `PresentHistory_Info` 172) are only the fallback when
+//! DXGI cannot be enabled: on Windows 11 22H2 a flip-model game in independent
+//! flip only writes DxgKrnl history events when DWM composes a frame, so they
+//! can read about 1 Hz while the game renders 700 FPS.
+//!
+//! Miden enables only the present event ids with a kernel-side filter, records
+//! the kernel timestamp of every present of the Roblox processes, and keeps
+//! every process and event kind separate. Nothing is injected and nothing is
+//! hooked.
 //!
 //! ETW buffers are flushed every 100 ms and the frame times come from the
 //! kernel's performance counter, so a batched trace can never turn into a
 //! burst of frames or a blank reading. A real-time trace needs administrator
 //! rights (Miden.exe requires them), so the frame rate works wherever the
 //! overlay is allowed to show.
+//!
+//! Before a new trace starts, any `MidenFrames-*` session owned by a dead
+//! process is stopped, so force-killed runs cannot pile up orphaned sessions
+//! until Windows refuses new traces. When DXGI is enabled but produces no
+//! frames for a game, the overlay restarts the trace with DxgKrnl first.
 
 /// Live frame readings from the present trace.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -30,10 +40,12 @@ pub struct FrameRates {
 ///
 /// * FPS is measured over the last second of frames: every frame interval
 ///   counts once, so a batched ETW flush changes nothing.
-/// * 1% low is the average of the slowest 1% of the stored intervals (at
-///   least the single slowest frame), converted back to frames per second.
+/// * 1% low is the average of the slowest 1% of the given intervals (at least
+///   the single slowest frame), converted back to frames per second. The live
+///   watch passes its last 10 seconds of frames. The slowest frames are
+///   selected in linear time, so long windows stay cheap.
 pub fn frame_stats(intervals_ms: &[f64]) -> FrameRates {
-    let valid: Vec<f64> = intervals_ms.iter().copied().filter(|ms| ms.is_finite() && *ms > 0.0).collect();
+    let mut valid: Vec<f64> = intervals_ms.iter().copied().filter(|ms| ms.is_finite() && *ms > 0.0).collect();
     if valid.is_empty() {
         return FrameRates::default();
     }
@@ -48,17 +60,19 @@ pub fn frame_stats(intervals_ms: &[f64]) -> FrameRates {
     }
     let fps = (sum > 0.0).then_some(count as f64 * 1000.0 / sum);
 
-    let window = if valid.len() > 2400 { &valid[valid.len() - 2400..] } else { &valid[..] };
-    let mut sorted = window.to_vec();
-    sorted.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
-    let slow_count = (sorted.len() / 100).max(1);
-    let slow_avg = sorted[..slow_count].iter().sum::<f64>() / slow_count as f64;
+    let n = valid.len();
+    let slow_count = (n / 100).max(1);
+    let cutoff = n - slow_count;
+    if cutoff > 0 {
+        valid.select_nth_unstable_by(cutoff, |a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    }
+    let slow_avg = valid[cutoff..].iter().sum::<f64>() / slow_count as f64;
     let low = (slow_avg > 0.0).then_some(1000.0 / slow_avg);
     FrameRates { fps, low }
 }
 
 #[cfg(windows)]
-pub use imp::PresentWatch;
+pub use imp::{cleanup_stale_sessions, PresentWatch};
 
 /// Other systems have no DXGI present events: the watch never starts there.
 #[cfg(not(windows))]
@@ -68,6 +82,14 @@ pub struct PresentWatch;
 impl PresentWatch {
     pub fn start() -> Result<Self, String> {
         Err("Frame rate is read on Windows only.".to_owned())
+    }
+
+    pub fn start_fallback() -> Result<Self, String> {
+        Self::start()
+    }
+
+    pub fn uses_fallback(&self) -> bool {
+        false
     }
 
     pub fn set_pids(&self, _pids: &[u32]) {}
@@ -85,6 +107,11 @@ impl PresentWatch {
     pub fn stop(self) {}
 }
 
+#[cfg(not(windows))]
+pub fn cleanup_stale_sessions() -> usize {
+    0
+}
+
 #[cfg(windows)]
 mod imp {
     use super::FrameRates;
@@ -96,7 +123,13 @@ mod imp {
 
     const ERROR_SUCCESS: u32 = 0;
     const ERROR_ACCESS_DENIED: u32 = 5;
+    const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
     const ERROR_ALREADY_EXISTS: u32 = 183;
+    const ERROR_MORE_DATA: u32 = 234;
+    const SESSION_PREFIX: &str = "MidenFrames-";
+    const MAX_SESSION_NAME: usize = 1024;
+    const MAX_LOGFILE_PATH: usize = 1024;
+    const MAX_QUERY_SESSIONS: usize = 1024;
     const WNODE_FLAG_TRACED_GUID: u32 = 0x0002_0000;
     const EVENT_TRACE_REAL_TIME_MODE: u32 = 0x0000_0100;
     const EVENT_TRACE_CONTROL_STOP: u32 = 1;
@@ -117,23 +150,25 @@ mod imp {
     /// DxgKrnl (Windows 11) and DXGI (Windows 10) providers and events.
     const DXGK: Guid = Guid { data1: 0x802E_C45A, data2: 0x1E99, data3: 0x4B83, data4: [0x99, 0x20, 0x87, 0xC9, 0x82, 0x77, 0xBA, 0x9D] };
     const DXGI: Guid = Guid { data1: 0xCA11_C036, data2: 0x0102, data3: 0x4A2D, data4: [0xA6, 0xAD, 0xF0, 0x3C, 0xFE, 0xD5, 0xD3, 0xC9] };
-    /// DxgKrnl `Present_Info`: one per kernel present on some Windows builds.
+    /// DxgKrnl fallback events: `PresentHistoryDetailed_Start` (215),
+    /// `Present_Info` (184) and `PresentHistory_Info` (172). They only carry
+    /// every frame on builds without the DXGI present events.
     const DXGK_PRESENT_INFO_EVENT: u16 = 184;
-    /// DxgKrnl `PresentHistoryDetailed_Start`: one per application present
-    /// (blit and flip model alike) on Windows 11. On the Windows 11 22H2
-    /// build `Present_Info` is not written for redirected presents, so this
-    /// event carries the frame rate there.
+    const DXGK_PRESENT_HISTORY_INFO_EVENT: u16 = 172;
     const DXGK_PRESENT_HISTORY_EVENT: u16 = 215;
     /// DxgKrnl `Present` keyword (0x0800_0000): only kernel present events,
     /// none of the high-volume GPU work events.
     const DXGK_PRESENT_KEYWORD: u64 = 0x0800_0000;
-    /// DXGI `Present_Stop` / `Present_Start` (Windows 10 present path).
-    const DXGI_PRESENT_STOP_EVENT: u16 = 43;
+    /// DXGI `Present_Start` (event 42, task 9, opcode 1): one per present call.
     const DXGI_PRESENT_START_EVENT: u16 = 42;
     /// DXGI `Analytic | Events` keywords.
     const DXGI_PRESENT_KEYWORD: u64 = 0x8000_0000_0000_0002;
-    /// Keep about 40 seconds of frame intervals at 60 fps for the 1% low.
-    const MAX_INTERVALS: usize = 2400;
+    /// The live overlay keeps the last 10 seconds of frames for FPS and the
+    /// 1% low (with a hard frame cap so extreme frame rates stay bounded).
+    const HISTORY_MS: f64 = 10_000.0;
+    const LIVE_HISTORY_CAP: usize = 20_000;
+    /// Seconds after the last present before a process is treated as quiet.
+    const QUIET_SECONDS: f64 = 3.0;
     static SESSIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
     #[repr(C)]
@@ -289,7 +324,7 @@ mod imp {
         filter_in: u8,
         reserved: u8,
         count: u16,
-        events: [u16; 2],
+        events: [u16; 3],
     }
 
     /// `ENABLE_TRACE_PARAMETERS` version 2: an event-id filter bound to the
@@ -337,6 +372,7 @@ mod imp {
     #[link(name = "advapi32")]
     extern "system" {
         fn StartTraceW(trace: *mut u64, name: *const u16, properties: *mut EventTraceProperties) -> u32;
+        fn QueryAllTracesW(properties: *const *mut EventTraceProperties, property_array_size: u32, property_array_instances: *mut u32) -> u32;
         fn ControlTraceW(trace: u64, name: *const u16, properties: *mut EventTraceProperties, control: u32) -> u32;
         fn EnableTraceEx2(trace: u64, provider: *const Guid, control: u32, level: u8, match_any: u64, match_all: u64, timeout: u32, params: *const c_void) -> u32;
         fn OpenTraceW(logfile: *mut EventTraceLogfileW) -> u64;
@@ -386,16 +422,21 @@ mod imp {
 
     struct PidLog {
         pid: u32,
-        /// Which present event this log counts: 0 = PresentHistoryDetailed,
-        /// 1 = Present_Info, 2 = DXGI Present_Stop, 3 = DXGI Present_Start.
+        /// 0 = DXGI `Present_Start`, 1 = DxgKrnl present fallback. Only one
+        /// provider is enabled per watch, so one frame is never counted twice.
         kind: u8,
         last_ts: i64,
         intervals_ms: VecDeque<f32>,
+        /// Sum of the stored intervals, for the live 10-second window trim.
+        span_ms: f64,
     }
 
     struct Shared {
         /// Processes whose presents count: every Roblox player process.
         pids: Mutex<Vec<u32>>,
+        /// Fast gate checked on every system-wide present event: when no PID
+        /// is tracked (overlay hidden), events leave without taking any lock.
+        tracking: AtomicBool,
         logs: Mutex<Vec<PidLog>>,
         freq: f64,
         /// False once the trace reader returned (session stopped or refused).
@@ -405,6 +446,9 @@ mod imp {
     impl Shared {
         /// Record one present of `pid` at kernel timestamp `ts` (QPC ticks).
         fn count(&self, pid: u32, kind: u8, ts: i64) {
+            if !self.tracking.load(Ordering::Relaxed) {
+                return;
+            }
             let Ok(pids) = self.pids.lock() else { return };
             if pids.is_empty() || !pids.contains(&pid) {
                 return;
@@ -420,7 +464,7 @@ mod imp {
                     if logs.len() >= 32 {
                         return;
                     }
-                    logs.push(PidLog { pid, kind, last_ts: 0, intervals_ms: VecDeque::with_capacity(256) });
+                    logs.push(PidLog { pid, kind, last_ts: 0, intervals_ms: VecDeque::with_capacity(256), span_ms: 0.0 });
                     logs.len() - 1
                 }
             };
@@ -430,10 +474,16 @@ mod imp {
                 // Ignore gaps over 5 s (loading screen, tab hidden, sleep) so
                 // they never poison FPS or the 1% low.
                 if ms >= 0.05 && ms <= 5000.0 {
-                    if log.intervals_ms.len() >= MAX_INTERVALS {
-                        log.intervals_ms.pop_front();
-                    }
                     log.intervals_ms.push_back(ms as f32);
+                    log.span_ms += ms;
+                    while log.intervals_ms.len() > LIVE_HISTORY_CAP || (log.span_ms > HISTORY_MS && log.intervals_ms.len() > 1) {
+                        if let Some(old) = log.intervals_ms.pop_front() {
+                            log.span_ms -= old as f64;
+                        }
+                    }
+                    if log.span_ms < 0.0 {
+                        log.span_ms = 0.0;
+                    }
                 }
             }
             log.last_ts = ts;
@@ -444,6 +494,7 @@ mod imp {
                 logs.clear();
             }
         }
+
     }
 
     /// The trace's property block and the session's name behind it.
@@ -495,6 +546,110 @@ mod imp {
         }
     }
 
+    /// Owner PID encoded in a frame trace name: `MidenFrames-<pid>-<n>`.
+    pub(super) fn session_owner_pid(name: &str) -> Option<u32> {
+        name.strip_prefix(SESSION_PREFIX)?.split('-').next()?.parse::<u32>().ok()
+    }
+
+    /// Names of the event tracing sessions this process can see.
+    fn running_sessions() -> Vec<String> {
+        const HEAD: usize = std::mem::size_of::<EventTraceProperties>();
+        const STRIDE: usize = (HEAD + (MAX_SESSION_NAME + MAX_LOGFILE_PATH) * 2 + 7) & !7;
+        let mut capacity = 64usize;
+        for _ in 0..4 {
+            let mut blocks = vec![vec![0u64; STRIDE / 8]; capacity];
+            let mut pointers: Vec<*mut EventTraceProperties> = blocks
+                .iter_mut()
+                .map(|block| {
+                    let props = block.as_mut_ptr().cast::<EventTraceProperties>();
+                    // SAFETY: every block is zeroed, 8-byte aligned and
+                    // STRIDE bytes long; QueryAllTraces only writes inside it.
+                    unsafe {
+                        (*props).wnode.buffer_size = STRIDE as u32;
+                        (*props).logger_name_offset = HEAD as u32;
+                        (*props).log_file_name_offset = (HEAD + MAX_SESSION_NAME * 2) as u32;
+                    }
+                    props
+                })
+                .collect();
+            let mut count = capacity as u32;
+            // SAFETY: `pointers` has `capacity` live, initialized property
+            // blocks of STRIDE bytes each; QueryAllTracesW fills up to that.
+            let status = unsafe { QueryAllTracesW(pointers.as_mut_ptr(), capacity as u32, &mut count) };
+            if status == ERROR_SUCCESS || status == ERROR_MORE_DATA {
+                let returned = (count as usize).min(capacity);
+                let mut names = Vec::with_capacity(returned);
+                for block in blocks.iter().take(returned) {
+                    let base = block.as_ptr().cast::<u8>();
+                    // SAFETY: the block was filled by QueryAllTracesW and is
+                    // at least HEAD bytes plus the name buffers.
+                    let offset = unsafe { (*(base as *const EventTraceProperties)).logger_name_offset } as usize;
+                    if offset < HEAD || offset + 2 > STRIDE {
+                        continue;
+                    }
+                    let start = unsafe { base.add(offset) } as *const u16;
+                    let max_chars = (STRIDE - offset) / 2;
+                    let mut len = 0usize;
+                    // SAFETY: start is inside the block and NUL-terminated
+                    // at worst at max_chars.
+                    while len < max_chars && unsafe { *start.add(len) } != 0 {
+                        len += 1;
+                    }
+                    if len > 0 {
+                        // SAFETY: `len` valid UTF-16 code units were scanned.
+                        let slice = unsafe { std::slice::from_raw_parts(start, len) };
+                        names.push(String::from_utf16_lossy(slice));
+                    }
+                }
+                return names;
+            }
+            if status == ERROR_INSUFFICIENT_BUFFER {
+                let next = ((count as usize) * 2).max(capacity * 2).min(MAX_QUERY_SESSIONS);
+                if next <= capacity {
+                    return Vec::new();
+                }
+                capacity = next;
+                continue;
+            }
+            return Vec::new();
+        }
+        Vec::new()
+    }
+
+    /// Stop `MidenFrames-*` sessions whose owning Miden process is gone. A
+    /// force-killed Miden leaves its real-time ETW session behind; without
+    /// this cleanup the sessions pile up until Windows refuses new traces and
+    /// Performance stats stay blank. Sessions of other live Miden processes
+    /// are kept untouched. With `stop_current_pid`, sessions owned by this
+    /// process are also stopped: before a new watch starts, this process has
+    /// no live watch, so any `MidenFrames-<me>-*` session is a failed leftover.
+    fn cleanup_sessions(stop_current_pid: bool) -> usize {
+        let names = running_sessions();
+        if names.is_empty() {
+            return 0;
+        }
+        let live = crate::win::processes_named("Miden.exe");
+        let me = std::process::id();
+        let mut stopped = 0usize;
+        for name in names {
+            if !name.starts_with(SESSION_PREFIX) {
+                continue;
+            }
+            let Some(pid) = session_owner_pid(&name) else { continue };
+            if live.contains(&pid) && !(stop_current_pid && pid == me) {
+                continue;
+            }
+            stop_session(&wide(&name));
+            stopped += 1;
+        }
+        stopped
+    }
+
+    /// Stop stale `MidenFrames-*` sessions left by dead Miden processes.
+    pub fn cleanup_stale_sessions() -> usize {
+        cleanup_sessions(false)
+    }
+
     fn new_guid() -> Guid {
         let n = SESSIONS.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         Guid {
@@ -513,27 +668,27 @@ mod imp {
             (&rec.event_header, &*rec.user_context.cast::<Shared>())
         };
         let d = &header.event_descriptor;
-        // DxgKrnl events (both Windows 11 events and the Windows 10 fallback).
-        let dxgk_kind = if header.provider_id == DXGK {
-            if d.id == DXGK_PRESENT_HISTORY_EVENT && d.task == 126 && d.opcode == 1 {
+        // DXGI `Present_Start` is the per-frame runtime event. DxgKrnl
+        // present events are only used when DXGI could not be enabled.
+        let kind = if header.provider_id == DXGI {
+            if d.id == DXGI_PRESENT_START_EVENT && d.task == 9 && d.opcode == 1 {
                 Some(0)
-            } else if d.id == DXGK_PRESENT_INFO_EVENT && d.task == 107 && d.opcode == 0 {
-                Some(1)
             } else {
                 None
             }
-        } else if header.provider_id == DXGI {
-            if d.id == DXGI_PRESENT_STOP_EVENT && d.task == 2 && d.opcode == 2 {
-                Some(2)
-            } else if d.id == DXGI_PRESENT_START_EVENT && d.task == 2 && d.opcode == 1 {
-                Some(3)
+        } else if header.provider_id == DXGK {
+            if (d.id == DXGK_PRESENT_HISTORY_EVENT && d.task == 126 && d.opcode == 1)
+                || (d.id == DXGK_PRESENT_INFO_EVENT && d.task == 107 && d.opcode == 0)
+                || (d.id == DXGK_PRESENT_HISTORY_INFO_EVENT && d.task == 6 && d.opcode == 0)
+            {
+                Some(1)
             } else {
                 None
             }
         } else {
             None
         };
-        if let Some(kind) = dxgk_kind {
+        if let Some(kind) = kind {
             shared.count(header.process_id, kind, header.time_stamp);
         }
     }
@@ -542,11 +697,14 @@ mod imp {
     /// event-id filter keeps the trace to those ids only; if Windows refuses
     /// the filter, the keyword match still keeps the volume low and the
     /// callback ignores every other event id.
-    fn enable_provider(handle: u64, provider: &Guid, keyword: u64, ids: [u16; 2], session_guid: Guid) -> u32 {
-        let mut filter = EventFilterEventId { filter_in: 1, reserved: 0, count: 2, events: ids };
+    fn enable_provider(handle: u64, provider: &Guid, keyword: u64, ids: &[u16], session_guid: Guid) -> u32 {
+        let mut events = [0u16; 3];
+        let count = ids.len().min(events.len());
+        events[..count].copy_from_slice(&ids[..count]);
+        let mut filter = EventFilterEventId { filter_in: 1, reserved: 0, count: count as u16, events };
         let mut desc = EventFilterDescriptor {
             ptr: &mut filter as *mut _ as u64,
-            size: (4 + 2 * ids.len()) as u32,
+            size: (4 + 2 * count) as u32,
             kind: EVENT_FILTER_TYPE_EVENT_ID,
         };
         let params = EnableTraceParameters {
@@ -571,15 +729,36 @@ mod imp {
         shared: Arc<Shared>,
         session: Vec<u16>,
         handle: u64,
+        /// 0 = DXGI `Present_Start`, 1 = DxgKrnl present fallback.
+        source: u8,
         last_flush: Mutex<Instant>,
         reader: Option<std::thread::JoinHandle<()>>,
     }
 
     impl PresentWatch {
-        /// Start listening. Fails with a readable reason when Windows refuses
-        /// the trace or the provider.
+        /// Start listening for the live overlay with DXGI first, then DxgKrnl.
+        /// The last 10 seconds of frames feed the 1% low. Fails with a readable
+        /// reason when Windows refuses the trace or both providers.
         pub fn start() -> Result<Self, String> {
-            let name = wide(&format!("MidenFrames-{}-{}", std::process::id(), SESSIONS.fetch_add(1, Ordering::Relaxed)));
+            Self::start_inner(false)
+        }
+
+        /// Start with DxgKrnl present events first, then DXGI. Used when DXGI
+        /// was enabled but produced no frames for the running game.
+        pub fn start_fallback() -> Result<Self, String> {
+            Self::start_inner(true)
+        }
+
+        /// True when this trace listens to DxgKrnl instead of DXGI.
+        pub fn uses_fallback(&self) -> bool {
+            self.source == 1
+        }
+
+        fn start_inner(fallback_first: bool) -> Result<Self, String> {
+            // Reclaim sessions of dead runs and any failed leftover of this
+            // process (there is no live watch yet) before asking for a new one.
+            let _ = cleanup_sessions(true);
+            let name = wide(&format!("{SESSION_PREFIX}{}-{}", std::process::id(), SESSIONS.fetch_add(1, Ordering::Relaxed)));
             let session_guid = new_guid();
             let mut props_for_start = Properties::new(&name);
             // A real session GUID is needed by the event-id filter (SourceId).
@@ -608,30 +787,53 @@ mod imp {
             }
 
             let build = windows_build();
-            let win11 = build >= 22000;
-            let mut enabled = enable_provider(
-                handle,
-                &DXGK,
-                DXGK_PRESENT_KEYWORD,
-                [DXGK_PRESENT_HISTORY_EVENT, DXGK_PRESENT_INFO_EVENT],
-                session_guid,
-            );
-            if !win11 {
-                // Windows 10 writes the DXGI present events instead; accept
-                // both DXGI and DxgKrnl presents without counting one twice
-                // (each event kind keeps its own frame log).
-                let dxgi_code = enable_provider(handle, &DXGI, DXGI_PRESENT_KEYWORD, [DXGI_PRESENT_STOP_EVENT, DXGI_PRESENT_START_EVENT], session_guid);
-                if enabled != ERROR_SUCCESS && dxgi_code == ERROR_SUCCESS {
-                    enabled = 0;
+            // DXGI `Present_Start` is the true per-frame event, composed and
+            // independent flip alike. DxgKrnl present events are the fallback
+            // when Windows refuses DXGI, or when DXGI was enabled but produced
+            // no frames for this game and the overlay retries with DxgKrnl
+            // first. Only one provider is enabled per trace.
+            let source: u8;
+            if fallback_first {
+                let dxgk = enable_provider(
+                    handle,
+                    &DXGK,
+                    DXGK_PRESENT_KEYWORD,
+                    &[DXGK_PRESENT_HISTORY_EVENT, DXGK_PRESENT_INFO_EVENT, DXGK_PRESENT_HISTORY_INFO_EVENT],
+                    session_guid,
+                );
+                if dxgk == ERROR_SUCCESS {
+                    source = 1;
+                } else {
+                    let dxgi = enable_provider(handle, &DXGI, DXGI_PRESENT_KEYWORD, &[DXGI_PRESENT_START_EVENT], session_guid);
+                    if dxgi != ERROR_SUCCESS {
+                        stop_session(&name);
+                        return Err(format!("The frame trace could not listen for presents (DXGI error {dxgi}, DxgKrnl error {dxgk}, build {build})."));
+                    }
+                    source = 0;
                 }
-            }
-            if enabled != ERROR_SUCCESS {
-                stop_session(&name);
-                return Err(format!("The frame trace could not listen for presents (error {enabled}, build {build})."));
+            } else {
+                let dxgi = enable_provider(handle, &DXGI, DXGI_PRESENT_KEYWORD, &[DXGI_PRESENT_START_EVENT], session_guid);
+                if dxgi == ERROR_SUCCESS {
+                    source = 0;
+                } else {
+                    let dxgk = enable_provider(
+                        handle,
+                        &DXGK,
+                        DXGK_PRESENT_KEYWORD,
+                        &[DXGK_PRESENT_HISTORY_EVENT, DXGK_PRESENT_INFO_EVENT, DXGK_PRESENT_HISTORY_INFO_EVENT],
+                        session_guid,
+                    );
+                    if dxgk != ERROR_SUCCESS {
+                        stop_session(&name);
+                        return Err(format!("The frame trace could not listen for presents (DXGI error {dxgi}, DxgKrnl error {dxgk}, build {build})."));
+                    }
+                    source = 1;
+                }
             }
 
             let shared = Arc::new(Shared {
                 pids: Mutex::new(Vec::new()),
+                tracking: AtomicBool::new(false),
                 logs: Mutex::new(Vec::new()),
                 freq: qpc_frequency(),
                 alive: AtomicBool::new(true),
@@ -662,7 +864,7 @@ mod imp {
                 }
             });
             match ready_rx.recv() {
-                Ok(Ok(())) => Ok(Self { shared, session: name, handle, last_flush: Mutex::new(Instant::now()), reader: Some(reader) }),
+                Ok(Ok(())) => Ok(Self { shared, session: name, handle, source, last_flush: Mutex::new(Instant::now()), reader: Some(reader) }),
                 other => {
                     stop_session(&name);
                     let _ = reader.join();
@@ -681,6 +883,7 @@ mod imp {
                     return;
                 }
                 *guard = pids.to_vec();
+                self.shared.tracking.store(!pids.is_empty(), Ordering::Relaxed);
                 if let Ok(mut logs) = self.shared.logs.lock() {
                     logs.retain(|l| pids.contains(&l.pid));
                 }
@@ -717,14 +920,13 @@ mod imp {
             drop(last);
 
             let now = qpc_now();
-            let freq = self.shared.freq;
             let Ok(logs) = self.shared.logs.lock() else { return FrameRates::default() };
             // The busiest process is the one with the newest present: helpers
             // and crash handler never present. A process with no frame for
             // three seconds (loading screen, hidden tab) has no reading.
             let Some(best) = logs
                 .iter()
-                .filter(|l| l.last_ts > 0 && (now - l.last_ts) as f64 <= 3.0 * freq)
+                .filter(|l| l.last_ts > 0 && (now - l.last_ts) as f64 <= QUIET_SECONDS * self.shared.freq)
                 .max_by_key(|l| (l.last_ts, l.intervals_ms.len()))
             else {
                 return FrameRates::default();
@@ -749,6 +951,37 @@ mod imp {
             if self.reader.is_some() {
                 stop_session(&self.session);
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod session_tests {
+        use super::*;
+
+        #[test]
+        fn stale_frame_sessions_are_stopped_by_cleanup() {
+            let fake = format!("{SESSION_PREFIX}{}-{}", u32::MAX, SESSIONS.fetch_add(1, Ordering::Relaxed));
+            let name = wide(&fake);
+            let mut props = Properties::new(&name);
+            let mut handle = 0u64;
+            // SAFETY: property block and NUL-terminated name are live.
+            let started = unsafe { StartTraceW(&mut handle, name.as_ptr(), props.ptr()) };
+            if started == ERROR_ACCESS_DENIED {
+                // Needs administrator rights; the live-start test covers that
+                // case with a readable message.
+                return;
+            }
+            assert_eq!(started, ERROR_SUCCESS, "start fake stale session");
+            let _ = cleanup_stale_sessions();
+            // Starting the same name again proves the dead owner's session is gone.
+            let mut props2 = Properties::new(&name);
+            let mut handle2 = 0u64;
+            // SAFETY: as above.
+            let restarted = unsafe { StartTraceW(&mut handle2, name.as_ptr(), props2.ptr()) };
+            if restarted == ERROR_SUCCESS {
+                stop_session(&name);
+            }
+            assert_eq!(restarted, ERROR_SUCCESS, "stale MidenFrames session was stopped");
         }
     }
 
@@ -779,7 +1012,7 @@ mod imp {
             assert_eq!(offset_of!(EventTraceLogfileW, context), 440);
             // EnableTraceEx2 parameter blocks (evntrace.h, x64).
             assert_eq!(size_of::<EventFilterDescriptor>(), 16);
-            assert_eq!(size_of::<EventFilterEventId>(), 8);
+            assert_eq!(size_of::<EventFilterEventId>(), 10);
             assert_eq!(offset_of!(EventFilterEventId, events), 4);
             assert_eq!(size_of::<EnableTraceParameters>(), 48);
             assert_eq!(offset_of!(EnableTraceParameters, source_id), 12);
@@ -829,28 +1062,21 @@ mod tests {
                 watch.stop();
                 // The same name pattern again: a second start works because the first ended.
                 super::PresentWatch::start().expect("a second trace").stop();
+                // DxgKrnl-first fallback also starts and stops cleanly.
+                super::PresentWatch::start_fallback().expect("fallback trace").stop();
             }
             Err(why) => assert!(why.contains("administrator"), "{why}"),
         }
     }
 
-    #[cfg(windows)]
     #[test]
-    #[ignore]
-    fn probe_live_presents() {
-        let pids: Vec<u32> = std::env::var("PROBE_PIDS")
-            .unwrap_or_default()
-            .split(',')
-            .filter_map(|s| s.trim().parse().ok())
-            .collect();
-        eprintln!("build={} pids={:?}", super::imp::windows_build(), pids);
-        let watch = super::PresentWatch::start().expect("start");
-        watch.set_pids(&pids);
-        for i in 0..8 {
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            let rates = watch.sample();
-            println!("tick {i}: fps={:?} low={:?} alive={}", rates.fps, rates.low, watch.is_alive());
+    fn frame_session_names_map_to_their_owner_pid() {
+        #[cfg(windows)]
+        {
+            assert_eq!(super::imp::session_owner_pid("MidenFrames-4242-7"), Some(4242));
+            assert_eq!(super::imp::session_owner_pid("MidenFrames-abc-7"), None);
+            assert_eq!(super::imp::session_owner_pid("Other-4242-7"), None);
         }
-        watch.stop();
     }
+
 }

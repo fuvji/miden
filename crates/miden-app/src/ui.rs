@@ -4,7 +4,7 @@
 #![allow(non_snake_case, clippy::too_many_arguments)]
 
 use crate::gdiplus::{Gdiplus, RectF, PIXEL_FORMAT_32BPP_PARGB};
-use crate::{console, panels, Action, Info, Outcome, Toast, Tone, WM_APP_DONE, WM_APP_PANELS_CHANGED};
+use crate::{console, panels, Action, Info, Outcome, Toast, Tone, WM_APP_DONE, WM_APP_PANELS_CHANGED, WM_APP_REOPEN};
 use miden_core::model::human_bytes;
 use miden_core::{install, ops, payload, win};
 use std::ffi::c_void;
@@ -814,6 +814,13 @@ struct App {
     /// True after an open-window auto-install started, so a failed download
     /// does not restart every second.
     auto_install: bool,
+    /// True while the Launch worker owns the game session and ends Miden
+    /// after Roblox exits.
+    launch_worker: bool,
+    /// True after X hid the window while Roblox was still running.
+    hidden_for_game: bool,
+    /// True once the background cleanup after a hidden-for-game session began.
+    cleanup_started: bool,
     /// Kills every assigned Roblox process when Miden exits or is ended.
     job: Option<miden_core::session::KillJob>,
 }
@@ -916,6 +923,7 @@ fn start_action(app: &mut App, action: Action) {
     if app.busy.is_some() {
         return;
     }
+    app.launch_worker = matches!(action, Action::Launch);
     // Open tool panels would hide a running action; close them first.
     panels::close_all();
     app.busy = Some(match action {
@@ -1264,7 +1272,8 @@ fn draw_contents(p: &Painter, app: &App) {
     let (fill, line, label_color, label): (u32, u32, u32, &str) = if busy {
         (0xFF161616, 0xFF262626, 0xFF9A9A9A, app.busy.unwrap_or("Working…"))
     } else if running {
-        (C_BTN, 0, 0xFF0A0A0A, idle_label)
+        // Running is its own green state; Launching and Optimizing keep the quiet gray.
+        (0xFF0E2217, 0xFF245C3A, C_GOOD, idle_label)
     } else if app.mouse_down && app.pressed == Hot::Launch {
         (C_BTN_DOWN, 0, 0xFF0A0A0A, idle_label)
     } else if app.hot == Hot::Launch {
@@ -1559,6 +1568,30 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             invalidate(hwnd);
             0
         }
+        WM_APP_REOPEN => {
+            // A second Miden launch brings the resident window back with
+            // fresh state and a fresh job.
+            app.hidden_for_game = false;
+            app.launch_worker = false;
+            app.cleanup_started = false;
+            app.info = Info::gather();
+            app.root_seen = ops::latest_root().map(|p| p.to_string_lossy().to_string());
+            if let Some(job) = app.job.as_mut() {
+                for pid in win::processes_named("RobloxPlayerBeta.exe") {
+                    job.assign(pid);
+                }
+            }
+            app.hot = Hot::None;
+            app.pressed = Hot::None;
+            app.mouse_down = false;
+            unsafe {
+                SetTimer(hwnd, STATE_TIMER, STATE_MS, ptr::null_mut());
+                ShowWindow(hwnd, SW_SHOW);
+                SetForegroundWindow(hwnd);
+            }
+            invalidate(hwnd);
+            0
+        }
         WM_APP_PANELS_CHANGED => {
             invalidate(hwnd);
             0
@@ -1570,6 +1603,12 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             set_toast(app, outcome.toast);
             app.pressed = Hot::None;
             app.mouse_down = false;
+            if outcome.exit && !(app.hidden_for_game || app.launch_worker) {
+                // A stale background cleanup finished after the window was
+                // reopened: keep the window open and ignore the exit.
+                invalidate(hwnd);
+                return 0;
+            }
             if outcome.hide {
                 // Roblox is running: hide the window. It stays resident and
                 // does no idle work until the game exits.
@@ -1578,6 +1617,9 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                     ShowWindow(hwnd, SW_HIDE);
                 }
                 return 0;
+            }
+            if !outcome.exit {
+                app.launch_worker = false;
             }
             invalidate(hwnd);
             if outcome.exit {
@@ -1601,6 +1643,23 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                     for pid in win::processes_named("RobloxPlayerBeta.exe") {
                         job.assign(pid);
                     }
+                }
+                if app.hidden_for_game {
+                    // X was pressed while Roblox ran: stay resident, then
+                    // clean up and exit once Roblox stops.
+                    if !running && app.busy.is_none() && !app.cleanup_started {
+                        app.cleanup_started = true;
+                        let hwnd_usize = hwnd as usize;
+                        std::thread::spawn(move || {
+                            let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| ops::backup_dir(&d)));
+                            let _ = ops::after_play(backup.as_deref(), true);
+                            let boxed = Box::into_raw(Box::new(Outcome { info: Info::gather(), toast: Toast::none(), exit: true, hide: false })) as isize;
+                            unsafe {
+                                PostMessageW(hwnd_usize as Hwnd, WM_APP_DONE, 0, boxed);
+                            }
+                        });
+                    }
+                    return 0;
                 }
                 if running != app.info.running {
                     app.info.running = running;
@@ -1654,7 +1713,23 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             0
         }
         WM_CLOSE => {
-            // Closing Miden ends every Roblox process tied to this session.
+            // While Roblox runs, the X hides Miden instead of ending the
+            // game, even while a background task is busy: the process stays
+            // resident, keeps the job and cleans up after Roblox exits. X
+            // ends Miden only when Roblox is not running.
+            if ops::roblox_running() {
+                panels::close_all();
+                app.hidden_for_game = true;
+                app.cleanup_started = false;
+                app.hot = Hot::None;
+                app.pressed = Hot::None;
+                app.mouse_down = false;
+                unsafe {
+                    ShowWindow(hwnd, SW_HIDE);
+                }
+                return 0;
+            }
+            // Roblox is not running: closing Miden closes for good.
             if let Some(job) = app.job.take() {
                 drop(job);
             }
@@ -1689,6 +1764,7 @@ pub fn run(info: Info) {
         let existing = unsafe { FindWindowW(class.as_ptr(), ptr::null()) };
         if !existing.is_null() {
             unsafe {
+                PostMessageW(existing, WM_APP_REOPEN, 0, 0);
                 if IsWindowVisible(existing) == 0 {
                     ShowWindow(existing, 5 /* SW_SHOW */);
                 }
@@ -1697,6 +1773,9 @@ pub fn run(info: Info) {
         }
         return;
     }
+    // Keep Miden as the default Roblox link handler after Roblox updates.
+    #[cfg(windows)]
+    let _ = miden_core::ops::ensure_link_handler();
     // Silent self-update: check GitHub in the background so it never delays
     // the window. Only the installed copy updates; the next start uses it.
     // A failed check or a pending update is retried on every launch.
@@ -1771,6 +1850,9 @@ pub fn run(info: Info) {
         cursor_hand,
         root_seen: None,
         auto_install: false,
+        launch_worker: false,
+        hidden_for_game: false,
+        cleanup_started: false,
         job: miden_core::session::KillJob::new(),
     });
     if let Some(job) = app.job.as_mut() {

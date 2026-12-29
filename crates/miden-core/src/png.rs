@@ -563,26 +563,69 @@ fn sample(img: &Image, x: i32, y: i32) -> (f32, f32, f32, f32) {
 /// Rescale the visible content of `src_png` to a `target_px` square (longer
 /// side) and center it on a clean transparent canvas. Used so every picked
 /// cursor is exactly the same size as Miden's own cursor.
+///
+/// The solid shape (alpha >= 128) drives the scale when a very faint halo or
+/// stray semi-transparent pixels (over 85% of visible pixels below alpha 48)
+/// make the full alpha box much larger than the shape itself. Without that
+/// guard a custom cursor with a faint halo shrinks to a speck next to Miden
+/// Aura. The full shape, glow included, is kept on the canvas and centred on
+/// the solid core. A normal soft glow keeps its full visible size.
 pub fn normalize_cursor(src_png: &[u8], target_px: u32) -> Option<Vec<u8>> {
     let img = decode(src_png)?;
-    let (x0, y0, x1, y1) = alpha_bbox(&img, ALPHA_CUT)?;
-    let bw = (x1 - x0) as f32;
-    let bh = (y1 - y0) as f32;
+    let (fx0, fy0, fx1, fy1) = alpha_bbox(&img, ALPHA_CUT)?;
+    let full_side = (fx1 - fx0).max(fy1 - fy0) as f32;
+    let anchor = match alpha_bbox(&img, 128) {
+        Some(s) => {
+            let solid_side = (s.2 - s.0).max(s.3 - s.1) as f32;
+            // Only a very faint halo (nearly all pixels under alpha 48) is
+            // ignored. A regular soft glow keeps its full visible size.
+            let mut full_count = 0u64;
+            let mut soft_count = 0u64;
+            for y in fy0..fy1 {
+                for x in fx0..fx1 {
+                    let a = img.rgba[((y * img.w + x) * 4 + 3) as usize];
+                    if a >= ALPHA_CUT {
+                        full_count += 1;
+                        if a >= 48 {
+                            soft_count += 1;
+                        }
+                    }
+                }
+            }
+            let faint = full_count > 0 && (full_count - soft_count) * 100 > full_count * 85;
+            if faint && solid_side * 100.0 < full_side * 62.0 { s } else { (fx0, fy0, fx1, fy1) }
+        }
+        None => (fx0, fy0, fx1, fy1),
+    };
+    let fw = (fx1 - fx0) as f32;
+    let fh = (fy1 - fy0) as f32;
+    let aw = (anchor.2 - anchor.0) as f32;
+    let ah = (anchor.3 - anchor.1) as f32;
     let target = target_px.clamp(8, 96);
-    let canvas = (target + 4).max(32);
-    let k = target as f32 / bw.max(bh);
-    let dw = ((bw * k).round() as u32).clamp(1, canvas);
-    let dh = ((bh * k).round() as u32).clamp(1, canvas);
-    let ox = (canvas - dw) / 2;
-    let oy = (canvas - dh) / 2;
+    let k = target as f32 / aw.max(ah);
+    let dw = ((fw * k).round() as u32).max(1);
+    let dh = ((fh * k).round() as u32).max(1);
+    let canvas = (target + 4).max(32).max(dw + 4).max(dh + 4).min(192);
+    let acx = (anchor.0 + anchor.2) as f32 / 2.0;
+    let acy = (anchor.1 + anchor.3) as f32 / 2.0;
+    let ox = (canvas as f32 / 2.0 - (acx - fx0 as f32) * k).round() as i32;
+    let oy = (canvas as f32 / 2.0 - (acy - fy0 as f32) * k).round() as i32;
     let mut out = Image { w: canvas, h: canvas, rgba: vec![0u8; (canvas * canvas * 4) as usize] };
     for dy in 0..dh {
+        let ty = oy + dy as i32;
+        if ty < 0 || ty >= canvas as i32 {
+            continue;
+        }
         // Destination pixel center mapped into the cropped source rect.
-        let sy = y0 as f32 + (dy as f32 + 0.5) * bh / dh as f32 - 0.5;
+        let sy = fy0 as f32 + (dy as f32 + 0.5) * fh / dh as f32 - 0.5;
         let iy = sy.floor() as i32;
         let fy = sy - iy as f32;
         for dx in 0..dw {
-            let sx = x0 as f32 + (dx as f32 + 0.5) * bw / dw as f32 - 0.5;
+            let tx = ox + dx as i32;
+            if tx < 0 || tx >= canvas as i32 {
+                continue;
+            }
+            let sx = fx0 as f32 + (dx as f32 + 0.5) * fw / dw as f32 - 0.5;
             let ix = sx.floor() as i32;
             let fx = sx - ix as f32;
             let p00 = sample(&img, ix, iy);
@@ -594,7 +637,7 @@ pub fn normalize_cursor(src_png: &[u8], target_px: u32) -> Option<Vec<u8>> {
             let pg = mix(p00.1, p10.1, p01.1, p11.1);
             let pb = mix(p00.2, p10.2, p01.2, p11.2);
             let pa = mix(p00.3, p10.3, p01.3, p11.3);
-            let q = (((oy + dy) * canvas + ox + dx) * 4) as usize;
+            let q = ((ty as u32 * canvas + tx as u32) * 4) as usize;
             if pa > 0.002 {
                 out.rgba[q] = ((pr / pa).clamp(0.0, 255.0)).round() as u8;
                 out.rgba[q + 1] = ((pg / pa).clamp(0.0, 255.0)).round() as u8;
@@ -658,6 +701,27 @@ mod tests {
         assert!((ux1 - ux0).max(uy1 - uy0) == 28 && (ux1 - ux0) == (uy1 - uy0));
         assert_eq!(alpha_bbox(&up, 8).is_some(), true);
         let _ = uy0;
+    }
+
+    #[test]
+    fn normalize_ignores_a_faint_halo_when_sizing_the_solid_shape() {
+        // A 20 px solid arrow inside a 100 px faint glow: old code shrank the
+        // arrow to 20% of the target. The solid shape must now match the target.
+        let mut img = solid(120, 120, (0, 0, 120, 120), [255, 255, 255, 12]);
+        let (core, _) = (solid(120, 120, (50, 50, 70, 70), [255, 255, 255, 255]), 0);
+        for y in 50..70 {
+            for x in 50..70 {
+                let q = ((y * 120 + x) * 4) as usize;
+                img.rgba[q..q + 4].copy_from_slice(&core.rgba[q..q + 4]);
+            }
+        }
+        let src = encode(&img);
+        let out = decode(&normalize_cursor(&src, 24).unwrap()).unwrap();
+        let (sx0, sy0, sx1, sy1) = alpha_bbox(&out, 128).expect("solid core stays visible");
+        assert_eq!((sx1 - sx0).max(sy1 - sy0), 24, "solid shape matches the target size");
+        let (fx0, fy0, fx1, fy1) = alpha_bbox(&out, 4).unwrap();
+        assert!((fx1 - fx0).max(fy1 - fy0) > 60, "the faint halo is kept around the core");
+        assert!(out.w as u32 >= (fx1 - fx0).max(fy1 - fy0));
     }
 
     #[test]

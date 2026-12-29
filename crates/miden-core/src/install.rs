@@ -12,12 +12,16 @@ pub const APP_NAME: &str = "Miden";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const WEBSITE: &str = "https://fuvji.github.io/miden";
 pub const UNINSTALL_EXE: &str = "Uninstall Miden.exe";
-pub const LAUNCH_EXE: &str = "MidenLaunch.exe";
 /// URL schemes Miden claims so Roblox links from the browser start through Miden.
 pub const URI_SCHEMES: &[&str] = &["roblox-player", "roblox"];
 /// Scheduled task that re-optimizes and re-locks Roblox after updates.
 pub const KEEP_TASK: &str = "Miden Keep";
 const STATE_KEY: &str = "Software\\Miden\\State";
+/// Windows Default Apps capabilities for Miden's Roblox link handlers.
+const CAPABILITIES_KEY: &str = "Software\\Miden\\Capabilities";
+const REGISTERED_APPS_KEY: &str = "Software\\RegisteredApplications";
+/// URL protocol open action is safe; Edge and other Chromium browsers check it.
+const URL_EDIT_FLAGS: u32 = 0x0021_0000;
 /// Apps & Features entry in this user's registry hive (HKCU).
 const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Miden";
 /// Entries written by older versions that installed for every account.
@@ -98,24 +102,17 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
     fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let target = dir.join("Miden.exe");
     let target_uninstall = dir.join(UNINSTALL_EXE);
-    let target_launch = dir.join(LAUNCH_EXE);
     let src_dir = source_exe.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
     let src_uninstall = [src_dir.join(UNINSTALL_EXE), src_dir.join("uninstall-miden.exe")]
         .into_iter()
         .find(|p| p.is_file())
         .ok_or_else(|| "Uninstall Miden.exe must sit next to Miden.exe".to_string())?;
-    let src_launch = src_dir.join(LAUNCH_EXE);
-    if !src_launch.is_file() {
-        return Err("MidenLaunch.exe must sit next to Miden.exe".to_string());
-    }
 
     let mut report = Report::default();
     cleanup_stale(&dir, &mut report);
     copy_exe(source_exe, &target, "Miden.exe", &mut report)?;
     copy_exe(&src_uninstall, &target_uninstall, UNINSTALL_EXE, &mut report)?;
-    copy_exe(&src_launch, &target_launch, LAUNCH_EXE, &mut report)?;
-    let copyright = src_dir.join("COPYRIGHT.txt");
-    if copyright.is_file() && fs::copy(&copyright, dir.join("COPYRIGHT.txt")).is_ok() {
+    if fs::write(dir.join("COPYRIGHT.txt"), include_bytes!("../../../COPYRIGHT.txt")).is_ok() {
         report.step("Installed COPYRIGHT.txt (Miden by @epufk)");
     }
 
@@ -339,7 +336,7 @@ fn cleanup_stale(dir: &Path, report: &mut Report) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             let lower = name.to_ascii_lowercase();
-            let stale = lower == "uninstall-miden.exe" || lower == "miden-cli.exe" || lower.contains(".old-");
+            let stale = lower == "uninstall-miden.exe" || lower == "miden-cli.exe" || lower == "midenlaunch.exe" || lower == "license" || lower.contains(".old-");
             if stale && fs::remove_file(entry.path()).is_ok() {
                 removed += 1;
             }
@@ -350,35 +347,141 @@ fn cleanup_stale(dir: &Path, report: &mut Report) {
     }
 }
 
-/// Make MidenLaunch.exe the handler for Roblox URL schemes under
-/// `HKCU\Software\Classes`. User keys override Roblox's machine-wide handler
-/// without touching HKLM. The previous command is saved for Uninstall.
-pub fn register_uri_handlers(dir: &Path) -> bool {
-    let mut ok = true;
-    for scheme in URI_SCHEMES {
-        let state_value = format!("protocol_{scheme}");
-        if win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, &state_value).is_none() {
-            let command_key = format!("Software\\Classes\\{scheme}\\shell\\open\\command");
-            let saved = match win::reg_get_sz(RegRoot::CurrentUser, &command_key, "") {
-                Some(cmd) => format!("sz:{cmd}"),
-                None => "absent".to_string(),
-            };
-            win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, &state_value, &saved);
-        }
-        let base = format!("Software\\Classes\\{scheme}");
-        let launch = format!("\"{}\" \"%1\"", dir.join(LAUNCH_EXE).display());
-        let icon = format!("\"{}\",0", dir.join("Miden.exe").display());
-        ok &= win::reg_set_sz(RegRoot::CurrentUser, &base, "", "URL:Roblox Protocol");
-        ok &= win::reg_set_sz(RegRoot::CurrentUser, &base, "URL Protocol", "");
-        ok &= win::reg_set_sz(RegRoot::CurrentUser, &base, "FriendlyAppName", APP_NAME);
-        ok &= win::reg_set_sz(RegRoot::CurrentUser, &format!("{base}\\DefaultIcon"), "", &icon);
-        ok &= win::reg_set_sz(RegRoot::CurrentUser, &format!("{base}\\shell\\open\\command"), "", &launch);
+/// ProgID for a Roblox URL scheme in Windows Default Apps.
+fn uri_prog_id(scheme: &str) -> String {
+    format!("Miden.{scheme}")
+}
+
+/// Write a string only when it differs; reports whether anything changed so
+/// periodic Keep passes do not notify the shell without need.
+fn set_sz_changed(root: RegRoot, key: &str, value: &str, data: &str, changed: &mut bool) -> bool {
+    if win::reg_get_sz(root, key, value).as_deref() == Some(data) {
+        return true;
+    }
+    let ok = win::reg_set_sz(root, key, value, data);
+    if ok {
+        *changed = true;
     }
     ok
 }
 
-/// Remove Miden's URL scheme keys and put back any handler that was saved
-/// before Miden was installed.
+fn set_dword_changed(root: RegRoot, key: &str, value: &str, data: u32, changed: &mut bool) -> bool {
+    let same = win::reg_get_raw(root, key, value)
+        .map(|(kind, bytes)| kind == win::REG_DWORD && bytes.as_slice() == data.to_le_bytes().as_slice())
+        .unwrap_or(false);
+    if same {
+        return true;
+    }
+    let ok = win::reg_set_dword(root, key, value, data);
+    if ok {
+        *changed = true;
+    }
+    ok
+}
+
+/// Save the command currently registered under `key` the first time Miden
+/// takes it over. `sz:<command>` restores it; `absent` means there was none.
+fn save_previous_command(root: RegRoot, key: &str, state_value: &str) {
+    if win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, state_value).is_some() {
+        return;
+    }
+    let saved = match win::reg_get_sz(root, key, "") {
+        Some(cmd) => format!("sz:{cmd}"),
+        None => "absent".to_string(),
+    };
+    win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, state_value, &saved);
+}
+
+/// Executable path at the start of a shell open command (quoted or bare).
+fn command_executable(cmd: &str) -> Option<&str> {
+    let trimmed = cmd.trim_start();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        let end = rest.find('"')?;
+        (end > 0).then_some(&rest[..end])
+    } else {
+        trimmed.split_whitespace().next()
+    }
+}
+
+/// Write the URL protocol values and open command for one scheme or ProgID key.
+fn write_url_handler(key: &str, launch: &str, icon: &str, changed: &mut bool) -> bool {
+    let mut ok = true;
+    ok &= set_sz_changed(RegRoot::CurrentUser, key, "", "URL:Roblox Protocol", changed);
+    ok &= set_sz_changed(RegRoot::CurrentUser, key, "URL Protocol", "", changed);
+    ok &= set_sz_changed(RegRoot::CurrentUser, key, "FriendlyAppName", APP_NAME, changed);
+    ok &= set_dword_changed(RegRoot::CurrentUser, key, "EditFlags", URL_EDIT_FLAGS, changed);
+    ok &= set_sz_changed(RegRoot::CurrentUser, &format!("{key}\\DefaultIcon"), "", icon, changed);
+    ok &= set_sz_changed(RegRoot::CurrentUser, &format!("{key}\\shell\\open\\command"), "", launch, changed);
+    ok
+}
+
+/// Make Miden.exe the handler for Roblox URL schemes under
+/// `HKCU\Software\Classes`. HKCU carries the full handler metadata: friendly
+/// name, safe-open `EditFlags`, icon and Default Apps capability. When Miden
+/// has administrator rights, the machine-wide open command under
+/// `HKLM\SOFTWARE\Classes` is pointed at Miden too, so HKLM does not stay on
+/// the Roblox launcher. Previous commands are saved for Uninstall, and the
+/// shell is notified only when a value changed so browsers see repairs at once.
+pub fn register_uri_handlers(dir: &Path) -> bool {
+    let mut ok = true;
+    let mut changed = false;
+    let exe = dir.join("Miden.exe");
+    let launch = format!("\"{}\" \"%1\"", exe.display());
+    let icon = format!("\"{}\",0", exe.display());
+    for scheme in URI_SCHEMES {
+        let command_key = format!("Software\\Classes\\{scheme}\\shell\\open\\command");
+        save_previous_command(RegRoot::CurrentUser, &command_key, &format!("protocol_{scheme}"));
+
+        // Direct URL scheme handler (what Windows and browsers launch).
+        let base = format!("Software\\Classes\\{scheme}");
+        ok &= write_url_handler(&base, &launch, &icon, &mut changed);
+
+        // Default Apps capability entry so Windows lists Miden as a choice.
+        let prog = uri_prog_id(scheme);
+        let prog_key = format!("Software\\Classes\\{prog}");
+        ok &= write_url_handler(&prog_key, &launch, &icon, &mut changed);
+        ok &= set_sz_changed(
+            RegRoot::CurrentUser,
+            CAPABILITIES_KEY,
+            &format!("URLAssociations\\{scheme}"),
+            &prog,
+            &mut changed,
+        );
+
+        // Machine-wide open command: set it when Miden has administrator
+        // rights so HKLM no longer points at RobloxPlayerBeta. A failure here
+        // is not fatal because the HKCU handler already covers this user.
+        if win::is_elevated() {
+            let machine_cmd = format!("SOFTWARE\\Classes\\{scheme}\\shell\\open\\command");
+            save_previous_command(
+                RegRoot::LocalMachine,
+                &machine_cmd,
+                &format!("protocol_{scheme}_hklm"),
+            );
+            let _ = set_sz_changed(RegRoot::LocalMachine, &machine_cmd, "", &launch, &mut changed);
+        }
+    }
+    ok &= set_sz_changed(RegRoot::CurrentUser, CAPABILITIES_KEY, "ApplicationName", APP_NAME, &mut changed);
+    ok &= set_sz_changed(
+        RegRoot::CurrentUser,
+        CAPABILITIES_KEY,
+        "ApplicationDescription",
+        "Miden - a light, optimized Roblox client",
+        &mut changed,
+    );
+    ok &= set_sz_changed(RegRoot::CurrentUser, CAPABILITIES_KEY, "ApplicationIcon", &icon, &mut changed);
+    ok &= set_sz_changed(RegRoot::CurrentUser, REGISTERED_APPS_KEY, APP_NAME, CAPABILITIES_KEY, &mut changed);
+    if changed {
+        win::refresh_shell_icons();
+    }
+    ok
+}
+
+/// Remove Miden's URL scheme keys, Default Apps capability entries and
+/// ProgIDs, and put back any handler that was saved before Miden was installed.
 fn unregister_uri_handlers(report: &mut Report) -> bool {
     let mut removed = false;
     for scheme in URI_SCHEMES {
@@ -386,7 +489,10 @@ fn unregister_uri_handlers(report: &mut Report) -> bool {
         let command_key = format!("{base}\\shell\\open\\command");
         let saved = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, &format!("protocol_{scheme}"));
         let ours = win::reg_get_sz(RegRoot::CurrentUser, &command_key, "")
-            .map(|cmd| cmd.to_lowercase().contains("midenlaunch"))
+            .map(|cmd| {
+                let lower = cmd.to_lowercase();
+                lower.contains("midenlaunch") || (lower.contains("miden.exe") && lower.contains("programs\\miden"))
+            })
             .unwrap_or(false);
         if saved.is_some() || ours {
             win::reg_delete_tree(RegRoot::CurrentUser, &base);
@@ -395,8 +501,37 @@ fn unregister_uri_handlers(report: &mut Report) -> bool {
             }
             removed = true;
         }
+        if win::reg_delete_tree(RegRoot::CurrentUser, &format!("Software\\Classes\\{}", uri_prog_id(scheme))) {
+            removed = true;
+        }
+        // Put back the machine-wide open command saved before Miden took it
+        // over. Roblox updates can remove the saved version folder, so fall
+        // back to the newest installed Roblox player; delete the value when
+        // Roblox itself was uninstalled or Miden created it.
+        if let Some(saved) = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, &format!("protocol_{scheme}_hklm")) {
+            let machine_cmd = format!("SOFTWARE\\Classes\\{scheme}\\shell\\open\\command");
+            let mut restored = false;
+            if let Some(cmd) = saved.strip_prefix("sz:") {
+                if command_executable(cmd).map(|exe| Path::new(exe).is_file()).unwrap_or(false) {
+                    restored = win::reg_set_sz(RegRoot::LocalMachine, &machine_cmd, "", cmd);
+                } else if let Some(install) = discover::find_latest() {
+                    let fallback = format!("\"{}\" \"%1\"", install.player.display());
+                    restored = win::reg_set_sz(RegRoot::LocalMachine, &machine_cmd, "", &fallback);
+                }
+            }
+            if restored || win::reg_delete_value(RegRoot::LocalMachine, &machine_cmd, "") {
+                removed = true;
+            }
+        }
+    }
+    if win::reg_delete_value(RegRoot::CurrentUser, REGISTERED_APPS_KEY, APP_NAME) {
+        removed = true;
+    }
+    if win::reg_delete_tree(RegRoot::CurrentUser, CAPABILITIES_KEY) {
+        removed = true;
     }
     if removed {
+        win::refresh_shell_icons();
         report.step("Removed Miden's browser Roblox link handler (roblox-player, roblox)");
     }
     removed
@@ -966,6 +1101,15 @@ fn auto_update(force: bool, launch: bool) -> Result<Option<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_executable_reads_quoted_and_bare_paths() {
+        assert_eq!(command_executable("\"C:\\Program Files\\Roblox\\RobloxPlayerBeta.exe\" %1"), Some("C:\\Program Files\\Roblox\\RobloxPlayerBeta.exe"));
+        assert_eq!(command_executable("C:\\Windows\\notepad.exe %1"), Some("C:\\Windows\\notepad.exe"));
+        assert_eq!(command_executable("  \"C:\\a b\\x.exe\" \"%1\""), Some("C:\\a b\\x.exe"));
+        assert_eq!(command_executable("\"\" %1"), None);
+        assert_eq!(command_executable("   "), None);
+    }
 
     fn read_shortcut(path: &Path) -> (String, String, String) {
         unsafe {

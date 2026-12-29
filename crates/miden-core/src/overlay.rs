@@ -403,7 +403,10 @@ struct GpuMeter {
     query: isize,
     counter: isize,
     enabled: bool,
+    retry_after: Option<Instant>,
     buffer: Vec<u64>,
+    open: Option<PdhOpenQueryWFn>,
+    add: Option<PdhAddCounterWFn>,
     collect: Option<PdhCollectFn>,
     array: Option<PdhArrayFn>,
     close: Option<PdhCloseFn>,
@@ -411,38 +414,81 @@ struct GpuMeter {
 
 impl GpuMeter {
     fn new() -> Self {
-        let mut me = Self { query: 0, counter: 0, enabled: false, buffer: Vec::new(), collect: None, array: None, close: None };
+        let mut me = Self {
+            query: 0,
+            counter: 0,
+            enabled: false,
+            retry_after: None,
+            buffer: Vec::new(),
+            open: None,
+            add: None,
+            collect: None,
+            array: None,
+            close: None,
+        };
         unsafe {
             let dll = win::wide("pdh.dll");
             let lib = win::LoadLibraryW(dll.as_ptr());
             if lib.is_null() {
                 return me;
             }
-            let open: Option<PdhOpenQueryWFn> = sym(lib, b"PdhOpenQueryW\0");
-            let add: Option<PdhAddCounterWFn> = sym(lib, b"PdhAddEnglishCounterW\0");
+            me.open = sym(lib, b"PdhOpenQueryW\0");
+            me.add = sym(lib, b"PdhAddEnglishCounterW\0");
             me.collect = sym(lib, b"PdhCollectQueryData\0");
             me.array = sym(lib, b"PdhGetFormattedCounterArrayW\0");
             me.close = sym(lib, b"PdhCloseQuery\0");
-            let (Some(open), Some(add), Some(collect)) = (open, add, me.collect) else { return me };
-            let path = win::wide("\\GPU Engine(*)\\Utilization Percentage");
-            if open(ptr::null(), 0, &mut me.query) == 0 {
-                if add(me.query, path.as_ptr(), 0, &mut me.counter) == 0 {
-                    collect(me.query);
-                    me.enabled = true;
-                } else if let Some(close) = me.close {
-                    close(me.query);
-                }
-            }
+        }
+        if me.open.is_some() && me.add.is_some() && me.collect.is_some() {
+            me.init_query();
         }
         me
     }
 
+    /// Build the PDH query and counter with the symbols loaded in `new`.
+    fn init_query(&mut self) {
+        let (Some(open), Some(add)) = (self.open, self.add) else { return };
+        self.query = 0;
+        self.counter = 0;
+        self.enabled = false;
+        let path = win::wide("\\GPU Engine(*)\\Utilization Percentage");
+        // SAFETY: open/add are live pdh.dll functions and the wide path is NUL-terminated.
+        unsafe {
+            if open(ptr::null(), 0, &mut self.query) == 0 {
+                if add(self.query, path.as_ptr(), 0, &mut self.counter) == 0 {
+                    if let Some(collect) = self.collect {
+                        collect(self.query);
+                    }
+                    self.enabled = true;
+                } else {
+                    if let Some(close) = self.close {
+                        close(self.query);
+                    }
+                    self.query = 0;
+                }
+            }
+        }
+    }
+
     /// GPU utilization of the given processes' 3D engines, in percent.
     fn sample(&mut self, pids: &[u32]) -> Option<f64> {
-        let (Some(collect), Some(array)) = (self.collect, self.array) else { return None };
-        if !self.enabled || pids.is_empty() {
+        if pids.is_empty() {
             return None;
         }
+        if !self.enabled {
+            // The GPU Engine counter can fail once while the driver starts.
+            // Retry building the query every 5 s with the loaded PDH symbols
+            // instead of dropping GPU for the rest of the session.
+            let now = Instant::now();
+            if self.retry_after.map_or(false, |at| now < at) {
+                return None;
+            }
+            self.retry_after = Some(now + Duration::from_secs(5));
+            self.init_query();
+            if !self.enabled {
+                return None;
+            }
+        }
+        let (Some(collect), Some(array)) = (self.collect, self.array) else { return None };
         unsafe {
             if collect(self.query) != 0 {
                 return None;
@@ -662,9 +708,26 @@ impl NetMeter {
     }
 }
 
+impl NetMeter {
+    /// Turn probing on or off. Turning it on wakes the worker from its idle
+    /// park; it parks again with zero wakeups while the overlay is hidden.
+    fn set_active(&self, on: bool) {
+        if self.active.swap(on, Ordering::Relaxed) != on && on {
+            self.wake();
+        }
+    }
+
+    fn wake(&self) {
+        if let Some(t) = &self.thread {
+            t.thread().unpark();
+        }
+    }
+}
+
 impl Drop for NetMeter {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        self.wake();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -689,22 +752,23 @@ fn net_worker(pids: Arc<Mutex<Vec<u32>>>, ping: Arc<AtomicU32>, loss: Arc<Atomic
         let resolver = Resolver::load();
         let mut table: Vec<u32> = Vec::new();
         let mut target: Option<u32> = None;
-        let mut resolved: Option<(u32, Instant)> = None;
+        let mut resolved: Option<u32> = None;
+        let mut last_resolve: Option<Instant> = None;
         let mut window: VecDeque<bool> = VecDeque::with_capacity(PROBE_WINDOW);
         let payload = [0x4du8; 8];
         let mut reply = ReplyBuf([0u8; 128]);
 
         while !stop.load(Ordering::Relaxed) {
-            // Idle while the panel is hidden: no probes and no TCP table scans.
+            // Idle while the panel is hidden: no probes, no TCP table scans
+            // and no wakeups. `set_active(true)` or Drop unparks the thread.
             if !active.load(Ordering::Relaxed) {
                 if !window.is_empty() {
                     window.clear();
                     ping.store(u32::MAX, Ordering::Relaxed);
                     loss.store(u32::MAX, Ordering::Relaxed);
                 }
-                let idle = Instant::now();
-                while idle.elapsed().as_millis() < 100 && !stop.load(Ordering::Relaxed) {
-                    std::thread::sleep(std::time::Duration::from_millis(25));
+                while !active.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
+                    std::thread::park();
                 }
                 continue;
             }
@@ -734,16 +798,19 @@ fn net_worker(pids: Arc<Mutex<Vec<u32>>>, ping: Arc<AtomicU32>, loss: Arc<Atomic
                 next_target = peers.first().copied();
             }
             if next_target.is_none() && peers.is_empty() {
-                // No peer: fall back to Roblox's website. Resolve once a minute.
-                let need = resolved.map(|(_, t)| t.elapsed().as_secs() >= 60).unwrap_or(true);
+                // No peer: fall back to Roblox's website. Resolve once a minute,
+                // including after a failed lookup, so a DNS outage is not
+                // hammered four times a second.
+                let need = last_resolve.map_or(true, |t| t.elapsed().as_secs() >= 60);
                 if need {
+                    last_resolve = Some(Instant::now());
                     if let Some(r) = &resolver {
                         if let Some(ip) = r.resolve("www.roblox.com") {
-                            resolved = Some((ip, Instant::now()));
+                            resolved = Some(ip);
                         }
                     }
                 }
-                next_target = resolved.map(|(ip, _)| ip);
+                next_target = resolved;
             }
             if next_target != target {
                 target = next_target;
@@ -785,9 +852,13 @@ fn net_worker(pids: Arc<Mutex<Vec<u32>>>, ping: Arc<AtomicU32>, loss: Arc<Atomic
                 }
             }
 
-            // Sleep out the rest of the 250 ms period, waking early on stop.
-            while started.elapsed().as_millis() < PROBE_PERIOD_MS as u128 && !stop.load(Ordering::Relaxed) {
-                std::thread::sleep(std::time::Duration::from_millis(25));
+            // Sleep out the rest of the 250 ms period; Drop wakes us early.
+            let period = std::time::Duration::from_millis(PROBE_PERIOD_MS);
+            while let Some(left) = period.checked_sub(started.elapsed()) {
+                if stop.load(Ordering::Relaxed) || left.is_zero() {
+                    break;
+                }
+                std::thread::park_timeout(left);
             }
         }
         icmp_close(handle);
@@ -953,11 +1024,12 @@ struct Overlay {
     logo: Option<crate::png::Image>,
     pids: Arc<Mutex<Vec<u32>>>,
     watch: Option<PresentWatch>,
-    /// When the current frame trace started, when frames last arrived and
-    /// when a missing trace was last retried.
+    /// When the current frame trace started, when frames last arrived, when
+    /// a missing trace may be retried and which ETW provider to try first.
     watch_started: Instant,
     last_frame_at: Option<Instant>,
-    last_watch_retry: Instant,
+    watch_retry_after: Instant,
+    prefer_dxgkrnl: bool,
     net: NetMeter,
     mem_dc: Hdc,
     dib: Hbitmap,
@@ -973,6 +1045,8 @@ struct Overlay {
     h: i32,
     pixels: Vec<u32>,
     shown: bool,
+    /// True while the overlay is visible and its metrics are live.
+    stats_live: bool,
     procs: Vec<ProcSample>,
     ncpu: f64,
     gpu: GpuMeter,
@@ -1191,6 +1265,18 @@ impl Overlay {
         }
     }
 
+    /// Hide everything and reset once on the transition; later hidden ticks do
+    /// no ETW, ping or process work at all.
+    fn hide_stats(&mut self, pids: &[u32]) {
+        if self.stats_live || self.shown || self.esc_shown {
+            self.hide();
+            self.reset_metrics();
+            self.stats_live = false;
+            self.net.set_active(false);
+            self.sync_procs(pids);
+        }
+    }
+
     /// Build the Miden mark surface at the current DPI so it stays sharp.
     fn ensure_esc(&mut self) {
         let size = (ESC_SIZE * self.scale).round().max(1.0) as i32;
@@ -1265,6 +1351,7 @@ impl Overlay {
         }
         self.watch_started = Instant::now();
         self.last_frame_at = None;
+        self.watch_retry_after = Instant::now();
         self.last_tick = Instant::now();
     }
 
@@ -1275,14 +1362,18 @@ impl Overlay {
         let mut out = Metrics::default();
 
         // FPS, FRM and 1% LOW come from ETW present events with kernel frame
-        // timestamps. The trace starts again when Windows refused it or when
-        // its reader stopped, so the three readings never stay blank for the
-        // rest of a session after a trace error.
+        // timestamps. The trace is created only while the stats are on screen
+        // and starts again when Windows refused it, its reader stopped, or it
+        // went silent for this game. A silent trace that never produced a
+        // frame switches provider on the next try (DXGI <-> DxgKrnl), so a
+        // game that omits DXGI Present_Start events still shows frames.
         const WATCH_RETRY: Duration = Duration::from_secs(2);
         const WATCH_SILENT: Duration = Duration::from_secs(3);
-        if self.watch.is_none() && now.duration_since(self.last_watch_retry) >= WATCH_RETRY {
-            self.last_watch_retry = now;
-            if let Ok(watch) = PresentWatch::start() {
+        if self.watch.is_none() && now >= self.watch_retry_after {
+            self.watch_retry_after = now + WATCH_RETRY;
+            let started = if self.prefer_dxgkrnl { PresentWatch::start_fallback() } else { PresentWatch::start() };
+            if let Ok(watch) = started {
+                self.prefer_dxgkrnl = watch.uses_fallback();
                 self.watch = Some(watch);
                 self.watch_started = now;
                 self.last_frame_at = None;
@@ -1298,13 +1389,19 @@ impl Overlay {
             }
             // Restart a trace whose reader stopped or that went silent for
             // this game (loading screen, lost real-time buffers).
+            let alive = watch.is_alive();
+            let source_fallback = watch.uses_fallback();
+            let had_frames = self.last_frame_at.is_some();
             let since = self.last_frame_at.unwrap_or(self.watch_started);
-            if !watch.is_alive() || now.duration_since(since) >= WATCH_SILENT {
+            if !alive || now.duration_since(since) >= WATCH_SILENT {
+                if !alive || !had_frames {
+                    self.prefer_dxgkrnl = !source_fallback;
+                }
                 if let Some(old) = self.watch.take() {
                     old.stop();
                 }
                 self.watch_started = now;
-                self.last_watch_retry = now;
+                self.watch_retry_after = now + WATCH_RETRY;
                 self.last_frame_at = None;
                 out.fps = None;
                 out.low = None;
@@ -1385,12 +1482,9 @@ impl Overlay {
             let ok = unsafe { f(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, rect as *mut Rect as *mut c_void, std::mem::size_of::<Rect>() as u32) } == 0;
             ok && rect.right > rect.left && rect.bottom > rect.top
         }
-        // The ping worker stays idle until the overlay is actually on screen.
-        self.net.active.store(false, Ordering::Relaxed);
         let pids = self.current_pids();
         if pids.is_empty() {
-            self.hide();
-            self.reset_metrics();
+            self.hide_stats(&pids);
             return;
         }
         // Only on Roblox fullscreen: the stats and the Miden icon hide in the
@@ -1398,16 +1492,14 @@ impl Overlay {
         let fg = unsafe { GetForegroundWindow() };
         let mut pid = 0u32;
         if fg.is_null() {
-            self.hide();
+            self.hide_stats(&pids);
             return;
         }
         unsafe {
             GetWindowThreadProcessId(fg, &mut pid);
         }
         if !pids.contains(&pid) || unsafe { IsWindowVisible(fg) } == 0 || unsafe { IsIconic(fg) } != 0 {
-            self.hide();
-            self.reset_metrics();
-            self.sync_procs(&pids);
+            self.hide_stats(&pids);
             return;
         }
 
@@ -1415,9 +1507,7 @@ impl Overlay {
         let mut rect = Rect::default();
         let dwm_ok = extended_frame_bounds(fg, &mut rect);
         if !dwm_ok && (unsafe { GetWindowRect(fg, &mut rect) } == 0 || rect.right - rect.left <= 0 || rect.bottom - rect.top <= 0) {
-            self.hide();
-            self.reset_metrics();
-            self.sync_procs(&pids);
+            self.hide_stats(&pids);
             return;
         }
         let monitor = unsafe { MonitorFromWindow(fg, 2 /* MONITOR_DEFAULTTONEAREST */) };
@@ -1435,9 +1525,7 @@ impl Overlay {
                 (info.monitor.bottom - info.monitor.top) as i64,
             );
         if !fullscreen {
-            self.hide();
-            self.reset_metrics();
-            self.sync_procs(&pids);
+            self.hide_stats(&pids);
             return;
         }
 
@@ -1448,7 +1536,13 @@ impl Overlay {
             self.make_fonts();
         }
 
-        self.net.active.store(true, Ordering::Relaxed);
+        if !self.stats_live {
+            self.stats_live = true;
+            // Fresh grace period on show: a trace created or kept while the
+            // overlay was hidden is not treated as silent at once.
+            self.reset_metrics();
+            self.net.set_active(true);
+        }
         self.sync_procs(&pids);
         let metrics = self.sample(&pids);
         self.paint(&metrics);
@@ -1637,10 +1731,11 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
         esc_shown: false,
         logo: crate::png::decode(crate::assets::LOGO_PNG),
         pids,
-        watch: PresentWatch::start().ok(),
+        watch: None,
         watch_started: Instant::now(),
         last_frame_at: None,
-        last_watch_retry: Instant::now(),
+        watch_retry_after: Instant::now(),
+        prefer_dxgkrnl: false,
         net,
         mem_dc,
         dib,
@@ -1656,6 +1751,7 @@ fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
         h: OH as i32,
         pixels: vec![0u32; (OW_GUESS as i32 * OH as i32) as usize],
         shown: false,
+        stats_live: false,
         procs: Vec::new(),
         ncpu: unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) }.max(1) as f64,
         gpu: GpuMeter::new(),
@@ -1915,7 +2011,8 @@ mod tests {
             watch: None,
             watch_started: Instant::now(),
             last_frame_at: None,
-            last_watch_retry: Instant::now(),
+            watch_retry_after: Instant::now(),
+            prefer_dxgkrnl: false,
             net: NetMeter { ping: Arc::new(AtomicU32::new(u32::MAX)), loss: Arc::new(AtomicU32::new(u32::MAX)), active: Arc::new(AtomicBool::new(false)), stop: Arc::new(AtomicBool::new(false)), thread: None },
             mem_dc,
             dib,
@@ -1931,6 +2028,7 @@ mod tests {
             h: 1,
             pixels: Vec::new(),
             shown: false,
+            stats_live: false,
             procs: Vec::new(),
             ncpu: 1.0,
             gpu: GpuMeter::new(),

@@ -20,8 +20,12 @@ pub const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo.png");
 /// asset IDs, 101 bytes lighter.
 pub const BUILDER_ICONS: &str = "{\"name\":\"Builder Icons\",\"loadStrategy\":\"sameFamilyOnly\",\"faces\":[{\"name\":\"Regular\",\"weight\":400,\"style\":\"normal\",\"assetId\":\"rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf\"},{\"name\":\"Bold\",\"weight\":700,\"style\":\"normal\",\"assetId\":\"rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Filled.ttf\"}]}";
 
+/// Index of Roblox's own cursor in `CURSOR_VARIANTS`; it is pinned first.
+pub const ROBLOX_CURSOR: usize = 17;
+
 /// Cursor variants for the four KeyboardMouse slots. The first one is Miden's
-/// bundled aura cursor. The rest are picks from osuskinner.com/interface/cursor.
+/// bundled aura cursor. The rest are picks from osuskinner.com/interface/cursor,
+/// plus Roblox's original 64 px arrow at `ROBLOX_CURSOR`.
 pub const CURSOR_VARIANTS: &[(&str, &[u8])] = &[
     ("Miden Aura", include_bytes!("../../../Cursors/KeyboardMouse/ArrowCursor.png")),
     ("Lavender Ring", include_bytes!("../../../Cursors/Variants/s01.png")),
@@ -40,6 +44,7 @@ pub const CURSOR_VARIANTS: &[(&str, &[u8])] = &[
     ("Ocean", include_bytes!("../../../Cursors/Variants/s14.png")),
     ("Cobalt", include_bytes!("../../../Cursors/Variants/s15.png")),
     ("Coral Glow", include_bytes!("../../../Cursors/Variants/s16.png")),
+    ("Roblox Default", include_bytes!("../../../Cursors/Roblox/ArrowCursor.png")),
 ];
 
 /// Custom cursor files, relative to `content/textures/Cursors`.
@@ -75,13 +80,18 @@ mod tests {
         let tool = include_str!("../../../tools/make-icon.ps1");
         let logo = include_str!("../../../docs/logo.svg");
         let favicon = include_str!("../../../docs/favicon.svg");
-        // The favicon is a dark rounded tile with the light mark so it shows on
-        // light and dark browser toolbars alike.
-        assert!(favicon.contains("rx=\"14\"") && favicon.contains("fill=\"#0b0b0b\"") && favicon.contains("fill=\"#f3f3f3\""), "favicon.svg must be a dark tile with the light mark");
+        // The favicon is the bare light mark on a transparent background with
+        // a thin dark outline for light toolbars: no tile, rect or fill behind it.
+        let manifest = include_str!("../../../docs/site.webmanifest");
+        assert!(
+            favicon.contains("fill=\"#f3f3f3\"") && favicon.contains("stroke=\"#0b0b0b\"") && !favicon.contains("<rect") && !favicon.contains("stroke-width=\"40"),
+            "favicon.svg must be the outlined transparent mark, no background"
+        );
+        assert!(!manifest.contains("background_color") && !manifest.contains("maskable"), "manifest icons must not ask for a background or maskable fallback");
         assert!(tool.contains(&format!("\"{normal}\"")), "make-icon.ps1 Normal is out of sync");
         assert!(logo.contains(normal), "docs/logo.svg is out of sync");
+        assert!(favicon.contains(normal), "docs/favicon.svg is out of sync");
         assert!(tool.contains(&format!("\"{bold}\"")), "make-icon.ps1 Bold is out of sync");
-        assert!(favicon.contains(bold), "docs/favicon.svg is out of sync");
     }
 
     #[test]
@@ -94,6 +104,9 @@ mod tests {
         assert_eq!(crate::png::decode(FACE_PNG).map(|img| (img.w, img.h)), Some((128, 128)), "face.png is a 128 px decal");
         assert!(CURSOR_VARIANTS.len() >= 10, "expected a full cursor gallery");
         assert_eq!(CURSOR_VARIANTS[0].1, CURSORS[9].1, "variant 0 is the bundled aura cursor");
+        assert_eq!(ROBLOX_CURSOR, CURSOR_VARIANTS.len() - 1);
+        assert_eq!(CURSOR_VARIANTS[ROBLOX_CURSOR].0, "Roblox Default");
+        assert_eq!(crate::png::decode(CURSOR_VARIANTS[ROBLOX_CURSOR].1).map(|img| (img.w, img.h)), Some((64, 64)), "Roblox's own arrow is 64 px");
         for (name, bytes) in CURSOR_VARIANTS {
             assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']), "variant {name} is not a PNG");
         }
