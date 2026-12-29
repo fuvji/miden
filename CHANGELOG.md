@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.1 — 2026-12-29
+
+- **Apps & Features shows the new version after a silent update:** the silent updater runs from the old `Miden.exe`, so before this fix it wrote the old build's version into Apps & Features. It now passes the new release's version to the installer, so the entry gets the new version as soon as the update lands. A copy that an older updater installed (for example 1.16.0 updating to this build) is repaired by this build on its next Miden Keep pass or window start, before the six-hour update check gate, so no reinstall is needed. A unit test checks that the installed entry gets the release version instead of the running build's version, that an old entry is repaired once, and that a missing entry is left alone.
+
+Built size: `Miden.exe` 1,263,104 bytes (1.26 MB).
+
 ## 1.16.0 — 2026-12-29
 
 - **Cleaner loading line:** the loading indicator in Cursors and Fonts is now only the rolling-dot spinner and its label, with no pill box or border behind it, on the same line as the status text. Cloud load messages are shorter: the "click one to apply" hint is gone.

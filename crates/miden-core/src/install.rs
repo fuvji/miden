@@ -93,11 +93,20 @@ fn merge(report: &mut Report, sub: Report) {
 }
 
 /// Install (or repair) Miden: program files, shortcuts, Apps & Features entry.
-/// Must run elevated.
+/// Must run elevated. Writes this build's version to Apps & Features.
 pub fn install_from(source_exe: &Path) -> Result<Report, String> {
+    install_from_version(source_exe, VERSION)
+}
+
+/// Same as `install_from`, but writes `version` to Apps & Features. A silent
+/// update runs from the old binary and installs the new exe, so it passes the
+/// new release's version instead of this build's `VERSION`.
+pub fn install_from_version(source_exe: &Path, version: &str) -> Result<Report, String> {
     if !win::is_elevated() {
         return Err("Administrator rights are required to install Miden.".to_string());
     }
+    let version = version.trim();
+    let version = if version.is_empty() { VERSION } else { version };
     let dir = install_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let target = dir.join("Miden.exe");
@@ -134,7 +143,7 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
         report.note("Could not create shortcuts");
     }
 
-    if register_uninstall(&dir, &target) {
+    if register_uninstall(&dir, &target, version) {
         report.step("Registered Miden in Apps & Features");
     } else {
         report.note("Could not register the Apps & Features entry");
@@ -749,12 +758,16 @@ fn schedule_self_delete(dir: &Path, exe_name: &str) {
     win::run_hidden(&command);
 }
 
-fn register_uninstall(dir: &Path, exe: &Path) -> bool {
-    let key = UNINSTALL_KEY;
+fn register_uninstall(dir: &Path, exe: &Path, version: &str) -> bool {
+    register_uninstall_at(UNINSTALL_KEY, dir, exe, version)
+}
+
+/// Write the Apps & Features entry under `key` (HKCU) with `version`.
+fn register_uninstall_at(key: &str, dir: &Path, exe: &Path, version: &str) -> bool {
     let uninstall = dir.join(UNINSTALL_EXE);
     let mut ok = true;
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayName", APP_NAME);
-    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayVersion", VERSION);
+    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayVersion", version);
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "Publisher", "@epufk");
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayIcon", &format!("{},0", exe.display()));
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "InstallLocation", &dir.to_string_lossy());
@@ -767,6 +780,21 @@ fn register_uninstall(dir: &Path, exe: &Path) -> bool {
     let kb = (harden::path_size(dir) / 1024).max(1) as u32;
     ok &= win::reg_set_dword(RegRoot::CurrentUser, key, "EstimatedSize", kb);
     ok
+}
+
+/// Keep the Apps & Features version on the copy that is running now. Builds
+/// before 1.16.1 ran the silent update from the old binary, so their entry
+/// stayed on the old version; the installed new build repairs it on its next
+/// Keep pass or window start without waiting for a network check.
+fn sync_uninstall_version() -> bool {
+    sync_uninstall_version_at(UNINSTALL_KEY)
+}
+
+fn sync_uninstall_version_at(key: &str) -> bool {
+    match win::reg_get_sz(RegRoot::CurrentUser, key, "DisplayVersion") {
+        Some(seen) if seen != VERSION => win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayVersion", VERSION),
+        _ => false,
+    }
 }
 
 // ---------- Shortcuts (IShellLinkW through COM) ----------
@@ -1033,6 +1061,12 @@ fn auto_update(force: bool, launch: bool) -> Result<Option<String>, String> {
         return Ok(None);
     }
     let current_version = std::env::var("MIDEN_UPDATE_CURRENT").unwrap_or_else(|_| VERSION.to_string());
+    // A silent update runs from the old binary. If an older build installed the
+    // copy that is running now, its version sits in Apps & Features; repair it
+    // on this pass, before the six-hour check gate can skip the update work.
+    if is_installed && current_version == VERSION {
+        sync_uninstall_version();
+    }
     if !force {
         let now = now_secs();
         // A pending flag for a release we already run is stale: clear it.
@@ -1081,7 +1115,7 @@ fn auto_update(force: bool, launch: bool) -> Result<Option<String>, String> {
         if !new_exe.is_file() {
             return Err("the Miden update package is incomplete".to_string());
         }
-        install_from(&new_exe)?;
+        install_from_version(&new_exe, &release.version)?;
         Ok(release.version.clone())
     })();
     let _ = fs::remove_dir_all(&work);
@@ -1201,6 +1235,34 @@ mod tests {
         assert_eq!(fs::canonicalize(&workdir).unwrap(), fs::canonicalize(&dir).unwrap());
         let bytes = fs::read(&lnk).unwrap();
         assert_eq!(&bytes[0..4], &0x4Cu32.to_le_bytes());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_registers_the_release_version_and_repairs_old_entries() {
+        let root = format!("Software\\Miden\\State\\test-uninstall-{}", std::process::id());
+        let _ = win::reg_delete_tree(RegRoot::CurrentUser, &root);
+        let dir = std::env::temp_dir().join(format!("miden-uninstall-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("Miden.exe");
+        fs::write(&exe, b"stub").unwrap();
+
+        // An update runs from the old binary and installs the new release:
+        // Apps & Features gets the release version, not the old VERSION.
+        assert!(register_uninstall_at(&root, &dir, &exe, "9.9.9"));
+        assert_eq!(win::reg_get_sz(RegRoot::CurrentUser, &root, "DisplayVersion").as_deref(), Some("9.9.9"));
+        assert_ne!(win::reg_get_sz(RegRoot::CurrentUser, &root, "DisplayVersion").as_deref(), Some(VERSION));
+
+        // A build installed by an older updater repairs the entry on its next
+        // pass, then leaves the current version alone.
+        assert!(sync_uninstall_version_at(&root));
+        assert_eq!(win::reg_get_sz(RegRoot::CurrentUser, &root, "DisplayVersion").as_deref(), Some(VERSION));
+        assert!(!sync_uninstall_version_at(&root));
+        // Nothing to repair when there is no Apps & Features entry.
+        assert!(!sync_uninstall_version_at(&format!("{root}-missing")));
+
+        let _ = win::reg_delete_tree(RegRoot::CurrentUser, &root);
         let _ = fs::remove_dir_all(&dir);
     }
 }
