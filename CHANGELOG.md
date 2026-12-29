@@ -6,7 +6,7 @@
 - **Updater tidy:** `install_from_version` is now private to `miden-core`, and the docs of `auto_update_once` and `auto_update_on_launch` state that the installed copy also repairs an Apps & Features version left by an older updater before the six-hour check gate.
 - **Checks:** workspace tests pass (105 core tests including the Apps & Features test), both workflows parse and pass actionlint, and the macOS publish script was tested against a mock release with both tarballs, one tarball and no tarballs.
 
-Built size: `Miden.exe` 1,263,104 bytes (1.26 MB).
+Built size: `Miden.exe` 1,251,328 bytes (1.25 MB).
 
 ## 1.16.1 — 2026-12-29
 
