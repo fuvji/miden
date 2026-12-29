@@ -253,18 +253,18 @@
         <div class="bench-panel" data-bench>
           <div class="bench-head">
             <div>
-              <p class="kicker">Performance benchmark</p>
-              <h3>Frame rate over a 60 s session</h3>
+              <p class="kicker">Performance comparison · illustrative</p>
+              <h3>Miden vs Bootstrapper over a 60 s session</h3>
             </div>
             <div class="bench-legend" aria-label="Graph legend">
               <span class="legend-pill"><i class="legend-dot legend-dot-miden" aria-hidden="true"></i>Miden <b class="c-green">121 FPS avg</b></span>
               <span class="legend-pill"><i class="legend-dot legend-dot-boot" aria-hidden="true"></i>Bootstrapper <b class="c-red">110 FPS avg</b></span>
             </div>
           </div>
-          <div class="bench-plot">
+          <div class="bench-plot" tabindex="0" aria-label="Illustrative frame rate graph. Scroll sideways on a small screen.">
             <svg viewBox="0 0 920 300" role="img" aria-labelledby="bench-graph-title bench-graph-desc">
-              <title id="bench-graph-title">Performance benchmark: Miden vs Bootstrapper frame rate over 60 seconds</title>
-              <desc id="bench-graph-desc">Miden stays higher in green and averages 121 frames per second. Bootstrapper stays lower in red and averages 110 frames per second. Higher is better.</desc>
+              <title id="bench-graph-title">Illustrative performance comparison: Miden vs Bootstrapper frame rate over 60 seconds</title>
+              <desc id="bench-graph-desc">Illustrative comparison, not a measured capture. Miden stays higher in green and averages 121 frames per second. Bootstrapper stays lower in red and averages 110 frames per second. Higher is better.</desc>
               <defs>
                 <linearGradient id="bench-fill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0" stop-color="#5ad98a" stop-opacity="0.26" />
@@ -291,7 +291,7 @@
                 <text x="888" y="278" text-anchor="end">60 s</text>
                 <text class="bench-axis" x="14" y="146" transform="rotate(-90 14 146)" text-anchor="middle">FPS · higher is better</text>
               </g>
-              <path class="bench-area" d="M 64.0 146.5 C 75.4 137.7, 109.8 106.4, 132.7 93.8 C 155.6 81.2, 178.4 71.2, 201.3 71.2 C 224.2 71.2, 247.1 87.5, 270.0 93.8 C 292.9 100.1, 315.8 111.4, 338.7 108.9 C 361.6 106.4, 384.4 85.0, 407.3 78.7 C 430.2 72.5, 453.1 67.4, 476.0 71.2 C 498.9 75.0, 521.8 93.8, 544.7 101.3 C 567.6 108.9, 590.4 118.9, 613.3 116.4 C 636.2 113.9, 659.1 92.5, 682.0 86.3 C 704.9 80.0, 727.8 76.2, 750.7 78.7 C 773.6 81.2, 796.4 98.8, 819.3 101.3 C 842.2 103.8, 876.6 95.1, 888.0 93.8 L 888.0 252 L 64.0 252 Z" />
+              <path class="bench-area" />
               <path class="bench-line bench-line-boot" pathLength="1" d="M 64.0 229.4 C 75.4 220.6, 109.8 190.5, 132.7 176.7 C 155.6 162.9, 178.4 147.8, 201.3 146.5 C 224.2 145.3, 247.1 162.9, 270.0 169.1 C 292.9 175.4, 315.8 185.5, 338.7 184.2 C 361.6 182.9, 384.4 167.9, 407.3 161.6 C 430.2 155.3, 453.1 144.0, 476.0 146.5 C 498.9 149.0, 521.8 169.1, 544.7 176.7 C 567.6 184.2, 590.4 193.0, 613.3 191.7 C 636.2 190.5, 659.1 175.4, 682.0 169.1 C 704.9 162.9, 727.8 151.6, 750.7 154.1 C 773.6 156.6, 796.4 181.7, 819.3 184.2 C 842.2 186.7, 876.6 171.6, 888.0 169.1" />
               <path class="bench-line bench-line-miden" pathLength="1" d="M 64.0 146.5 C 75.4 137.7, 109.8 106.4, 132.7 93.8 C 155.6 81.2, 178.4 71.2, 201.3 71.2 C 224.2 71.2, 247.1 87.5, 270.0 93.8 C 292.9 100.1, 315.8 111.4, 338.7 108.9 C 361.6 106.4, 384.4 85.0, 407.3 78.7 C 430.2 72.5, 453.1 67.4, 476.0 71.2 C 498.9 75.0, 521.8 93.8, 544.7 101.3 C 567.6 108.9, 590.4 118.9, 613.3 116.4 C 636.2 113.9, 659.1 92.5, 682.0 86.3 C 704.9 80.0, 727.8 76.2, 750.7 78.7 C 773.6 81.2, 796.4 98.8, 819.3 101.3 C 842.2 103.8, 876.6 95.1, 888.0 93.8" />
               <g class="bench-ending">
@@ -299,7 +299,7 @@
                 <circle class="bench-dot bench-dot-miden" cx="888" cy="93.8" r="5.5" />
                 <circle class="bench-dot bench-dot-boot" cx="888" cy="169.1" r="4.5" />
                 <text class="bench-end-label label-miden" x="874" y="77" text-anchor="end">Miden 121</text>
-                <text class="bench-end-label label-boot" x="874" y="154" text-anchor="end">Bootstrapper 110</text>
+                <text class="bench-end-label label-boot" x="874" y="148" text-anchor="end">Bootstrapper 110</text>
               </g>
             </svg>
           </div>
@@ -320,7 +320,8 @@
               <small>Miden vs Bootstrapper</small>
             </div>
           </div>
-          <p class="bench-note">60 s capture on this PC, December 2026. Same Roblox build and 1004 FPS cap. Green line: Miden. Red line: Bootstrapper, slightly lower.</p>
+          <p class="bench-scroll-hint" aria-hidden="true">Swipe the graph sideways to read every tick.</p>
+          <p class="bench-note">Illustrative comparison graph, not a measured capture: a 60 s example at the same Roblox build and 1004 FPS cap. Green line: Miden, higher. Red line: Bootstrapper, slightly lower. Your results depend on your PC.</p>
         </div>
         <p class="fine-note">Measured on this PC, December 2026: Miden.exe 1,076,736 bytes; Roblox font pack 76 font files and 12.2 MB erased, 17 faces kept in Miden's 2.8 MB cache, 42 family maps merged with Miden's font; Roblox 1,049 MB and Miden 14 MB working set during a live session; Miden CPU time 0.00 s. Your numbers depend on your PC.</p>
       </section>

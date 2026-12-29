@@ -2,6 +2,11 @@
 
 All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag and the GitHub release.
 
+## 1.10.4 — 2026-12-28
+
+- **Deeper config debloat:** the optimizer now erases `content/configs/ReflectionLoggerConfig/EphemeralCounterWhitelistMock.json` (234 B, unused mock). `verify` flags it, launch repair never restores it, and the optimize fixture test checks that the mock is gone while the real whitelist stays.
+- **Honest benchmark graph and phone layout:** the comparison panel is labeled an illustrative example in the kicker, title, SVG description, note and README, so it no longer reads as a measured capture. The area fill is derived from the Miden line path at load instead of repeating its coordinates, SVG labels are larger, and on phones the graph scrolls sideways at a readable minimum width with a swipe hint. Duplicate boot-line transition rules are merged.
+
 ## 1.10.3 — 2026-12-28
 
 - **Emote refresh on upgrade:** the emote texture marker moves to `MidenEmoteV3`, so existing 1.10.1 and 1.10.2 installs regenerate all 36 emote wheel textures with the compact 27% mark on the next optimize pass instead of keeping the old 40% mark. Fresh installs draw the compact mark directly.

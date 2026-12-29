@@ -975,13 +975,34 @@ h2 {
 
 .bench-plot {
   margin: 4px -4px 0;
+  border-radius: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+.bench-plot:focus-visible {
+  outline: 1px solid rgba(90, 217, 138, 0.5);
+  outline-offset: 2px;
 }
 
 .bench-plot svg {
   display: block;
   width: 100%;
+  min-width: 640px;
   height: auto;
   overflow: visible;
+}
+
+.bench-scroll-hint {
+  display: none;
+  margin: 8px 0 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  color: var(--faint);
 }
 
 .bench-grid line {
@@ -993,13 +1014,13 @@ h2 {
 .bench-grid text {
   fill: var(--faint);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 12px;
   letter-spacing: 0.02em;
 }
 
 .bench-grid .bench-axis {
   fill: #5d5d5d;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.06em;
 }
 
@@ -1045,8 +1066,12 @@ h2 {
 
 .bench-end-label {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 500;
+  paint-order: stroke;
+  stroke: rgba(8, 10, 9, 0.92);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
 }
 
 .label-miden {
@@ -1064,15 +1089,13 @@ h2 {
 }
 
 .bench-panel.bench-anim .bench-line-boot {
-  transition-delay: 120ms;
-  transition-duration: 1500ms;
+  transition: stroke-dashoffset 1500ms var(--ease) 120ms, opacity 900ms ease 900ms;
   opacity: 0.5;
 }
 
 .bench-panel.bench-anim.is-live .bench-line-boot {
   stroke-dashoffset: 0;
   opacity: 0.9;
-  transition: stroke-dashoffset 1500ms var(--ease) 120ms, opacity 900ms ease 900ms;
 }
 
 .bench-panel.bench-anim .bench-line-miden {
@@ -1751,6 +1774,19 @@ h2 {
 
   .bench-legend {
     width: 100%;
+  }
+
+  .bench-plot {
+    margin: 4px -8px 0;
+    padding: 0 8px 4px;
+  }
+
+  .bench-plot svg {
+    min-width: 760px;
+  }
+
+  .bench-scroll-hint {
+    display: block;
   }
 
   .bench-metrics {

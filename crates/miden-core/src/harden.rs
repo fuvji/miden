@@ -264,6 +264,9 @@ fn clean_content(install: &Install, report: &mut Report) {
     for name in rules::CONFIG_JUNK_DIRS {
         batch.purge(&content.join("configs").join(name));
     }
+    for rel in rules::CONFIG_JUNK_FILES {
+        batch.purge(&content.join("configs").join(rel));
+    }
     for name in rules::STUDIO_TEXTURE_DIRS.iter().chain(rules::TEXTURE_JUNK_DIRS) {
         batch.purge(&textures.join(name));
     }
@@ -693,7 +696,13 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
                     for dir in rules::CONFIG_KEEP {
                         let src = find_dir(&out, dir, 3).unwrap_or_else(|| out.join(dir));
                         if src.is_dir() {
-                            restored += copy_missing_tree(&src, &content.join("configs").join(dir));
+                            let prefix = format!("{dir}/");
+                            let skip = |name: &str| {
+                                rules::CONFIG_JUNK_FILES
+                                    .iter()
+                                    .any(|rel| rel.strip_prefix(&prefix).map(|junk| junk == name).unwrap_or(false))
+                            };
+                            restored += copy_missing_tree_filtered(&src, &content.join("configs").join(dir), &skip);
                         }
                     }
                 }
@@ -1759,6 +1768,9 @@ pub fn verify(install: &Install) -> Status {
     for name in rules::CONFIG_JUNK_DIRS {
         add(&content.join("configs").join(name), &mut bytes, &mut items);
     }
+    for rel in rules::CONFIG_JUNK_FILES {
+        add(&content.join("configs").join(rel), &mut bytes, &mut items);
+    }
     let emotes = textures.join("ui").join("Emotes");
     for rel in crate::custom::EMOTE_JUNK_SUBDIRS {
         add(&emotes.join(rel), &mut bytes, &mut items);
@@ -2238,6 +2250,7 @@ mod tests {
         ] {
             fs::write(version.join(rel), b"patch").unwrap();
         }
+        fs::write(version.join("content/configs/ReflectionLoggerConfig/EphemeralCounterWhitelistMock.json"), b"mock").unwrap();
         fs::write(version.join("content/textures/particles/old_particle.dds"), b"particle").unwrap();
         fs::write(version.join("content/textures/ui/Emotes/TenFoot/CircleBackground.png"), b"tenfoot").unwrap();
         fs::write(version.join("content/textures/ui/Emotes/Editor/TenFoot/Wheel.png"), b"tenfoot").unwrap();
@@ -2501,6 +2514,7 @@ mod tests {
         assert!(install.extra_content().join("places/MobileChatPlace.rbxl").exists());
         assert!(!install.content().join("models").exists(), "thumbnail scenes go");
         assert!(install.content().join("configs/ReflectionLoggerConfig/EphemeralCounterWhitelist.json").exists());
+        assert!(!install.content().join("configs/ReflectionLoggerConfig/EphemeralCounterWhitelistMock.json").exists(), "unused mock config goes");
         assert!(!install.root.join("WebView2RuntimeInstaller").exists());
         assert!(!install.root.join("RobloxPlayerInstaller.exe").exists());
         assert!(!install.content().join("textures/StudioSharedUI").exists());

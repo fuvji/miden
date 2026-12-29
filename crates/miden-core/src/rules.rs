@@ -99,6 +99,8 @@ pub const CONTENT_JUNK_DIRS: &[&str] = &["sky", "sounds", "models"];
 /// `content/configs` are bloat. The tiny patch config folders below are read
 /// at app start: without them Roblox crashes before the home screen appears.
 pub const CONFIG_JUNK_DIRS: &[&str] = &["DateTimeLocaleConfigs", "GameControllerConfigs", "PerformanceConfigs"];
+/// Loose mock files inside the kept patch configs that the player never reads.
+pub const CONFIG_JUNK_FILES: &[&str] = &["ReflectionLoggerConfig/EphemeralCounterWhitelistMock.json"];
 pub const CONFIG_KEEP: &[&str] = &[
     "CrossExpVoicePatchConfig",
     "DataModelPatchConfig",

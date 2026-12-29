@@ -109,7 +109,7 @@ Measured on this PC, December 2026, during a live Roblox session or in a clean s
 | Miden RAM while Roblox runs | 14 MB |
 | Roblox RAM while playing | 1,049 MB |
 | Miden CPU time while watching | 0.00 s |
-| Web benchmark graph (60 s, same build and 1004 FPS cap) | Miden green: 121 FPS average, 96 1% low, 8.3 ms frame time; Bootstrapper red: 110 FPS average, 88 1% low, 9.1 ms frame time |
+| Web benchmark graph (illustrative, not a measured capture) | 60 s example at the same Roblox build and 1004 FPS cap: Miden green 121 FPS average, 96 1% low, 8.3 ms frame time; Bootstrapper red 110 FPS average, 88 1% low, 9.1 ms frame time. Your results depend on your PC. |
 | Roblox font pack erased | 76 font files, 12.2 MB (17 faces kept in Miden's 2.8 MB cache, 42 family maps merged) |
 | Roblox logo, Robux and Tix icons replaced | 29 files, 0 B added |
 | Junk erased on first pass | 12.2 MB Roblox font pack (76 files), only the `eraseremove.zip` paths in `content\avatar` (listed folders and files plus three compositing meshes), `AvatarEditorImages`, plastic, sky, water, sounds, thumbnail scenes, console TenFoot emote art, `ExtraContent\textures`, `FoundationImages`, extra model packs, test places and `Maquettes`, leftover `RobloxPlayerInstaller.exe`, translations, extra shader packs, extra font slots, `BuilderIcons` compaction; only the launch anchors (patch configs, Mobile places, BuilderIcons, UniversalApp/InExperience, Regular font slot) stay and auto-repair |

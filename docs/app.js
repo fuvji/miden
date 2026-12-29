@@ -192,6 +192,12 @@
 
   const bench = document.querySelector("[data-bench]");
   if (bench) {
+    const areaPath = bench.querySelector(".bench-area");
+    const midenPath = bench.querySelector(".bench-line-miden");
+    if (areaPath && midenPath) {
+      const line = midenPath.getAttribute("d") || "";
+      if (line) areaPath.setAttribute("d", `${line} L 888.0 252 L 64.0 252 Z`);
+    }
     const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced || !("IntersectionObserver" in window)) {
       bench.classList.add("is-live");
