@@ -2123,8 +2123,9 @@ pub fn is_png(data: &[u8]) -> bool {
     false
 }
 
-/// Visible pixel size of Miden's own cursor: the size every other cursor is
-/// matched to by default and the starting point of the size slider.
+/// Visible pixel size of the smallest default cursor slot (Aura's 14 px): the
+/// size every cursor, including anonymous 45, is matched to by default and
+/// the starting point of the size slider. Kept unchanged from earlier releases.
 pub fn default_cursor_size() -> u16 {
     static CACHED: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
     *CACHED.get_or_init(|| {

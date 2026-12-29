@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.1 — 2026-12-29
+
+- **Safer Roblox storage merge:** if `LocalStorage/appStorage.json` is malformed or not a JSON object, Miden now leaves the file unchanged instead of replacing it, so user data is never wiped. Clean-start settings still rewrite listed keys on the first pass and only add missing keys later.
+- **Tested pick order and fresh docs:** cursor and font sorting now share one helper with a test that favorites stay first, the active pick sits right after them, and every other item follows. The Cursors, Fonts and panel screenshots show the new defaults and ordering.
+
+Built size: `Miden.exe` 1,346,048 bytes (1.35 MB).
+
 ## 1.14.0 — 2026-12-29
 
 - **New defaults:** Black Ops One (Google Fonts, OFL) is the bundled default Roblox UI font; Minimal stays as a built-in choice, and every other font is fitted to Black Ops One's cap height. anonymous 45 is the bundled default cursor; the default cursor size stays exactly 14 px. Both moved out of the cloud catalog so they never show twice (13 built-in + 2,027 cloud fonts; 19 built-in + 361 cloud cursors). On first start, old cloud-saved copies of anonymous 45 and Black Ops One are removed, and active picks or favorites that used them point to the built-in versions instead.

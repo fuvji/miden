@@ -1597,6 +1597,19 @@ fn cursor_cell_active(src: &CursorSource, cell: &CursorCell) -> bool {
     }
 }
 
+/// Sort key for the cursor tiles and font rows: favorites first in saved
+/// order (0), then the active pick (1), then everything else (2), with the
+/// search rank breaking ties inside each group.
+fn pick_sort_key(fav_pos: i32, is_active: bool, rank: i32) -> (u8, i32, i32) {
+    if fav_pos != i32::MAX {
+        (0, fav_pos, rank)
+    } else if is_active {
+        (1, 0, rank)
+    } else {
+        (2, 0, rank)
+    }
+}
+
 /// Re-read the active cursor, the saved library and the shown cloud previews
 /// into the panel's cached grid, filtered by the search text.
 fn refresh_cursor_view(panel: &mut Panel) {
@@ -1621,14 +1634,7 @@ fn refresh_cursor_view(panel: &mut Panel) {
     };
     let active = panel.c_src.clone();
     let sort_key = |cell: &CursorCell, rank: i32| -> (u8, i32, i32) {
-        let fav = fav_pos(cell);
-        if fav != i32::MAX {
-            (0, fav, rank)
-        } else if cursor_cell_active(&active, cell) {
-            (1, 0, rank)
-        } else {
-            (2, 0, rank)
-        }
+        pick_sort_key(fav_pos(cell), cursor_cell_active(&active, cell), rank)
     };
     let mut ranked: Vec<((u8, i32, i32), CursorCell, Vec<u8>)> = Vec::new();
     for (i, (name, png)) in payload::CURSOR_VARIANTS.iter().enumerate() {
@@ -2669,14 +2675,7 @@ fn rebuild_font_rows(panel: &mut Panel) {
     };
     let active = panel.cur_font.clone();
     let sort_key = |name: &str, rank: i32| -> (u8, i32, i32) {
-        let fav = fav_pos(name);
-        if fav != i32::MAX {
-            (0, fav, rank)
-        } else if name.eq_ignore_ascii_case(&active) {
-            (1, 0, rank)
-        } else {
-            (2, 0, rank)
-        }
+        pick_sort_key(fav_pos(name), name.eq_ignore_ascii_case(&active), rank)
     };
     let mut ranked: Vec<((u8, i32, i32), FontRow)> = Vec::new();
     for (i, choice) in payload::FONTS.iter().enumerate() {
@@ -5255,7 +5254,27 @@ pub fn open_app(owner: Hwnd, scale: f32) -> Option<Toast> {
 
 #[cfg(test)]
 mod tests {
-    use super::search_rank;
+    use super::{pick_sort_key, search_rank};
+
+    #[test]
+    fn picks_sort_after_favorites_and_above_the_rest() {
+        // Roblox Default pinned favorite, another favorite, the active pick,
+        // then two ordinary items.
+        let mut items = vec![
+            ("Other A", pick_sort_key(i32::MAX, false, 0)),
+            ("Picked", pick_sort_key(i32::MAX, true, 0)),
+            ("Favorite 2", pick_sort_key(2, false, 0)),
+            ("Roblox Default", pick_sort_key(0, false, 0)),
+            ("Other B", pick_sort_key(i32::MAX, false, 1)),
+        ];
+        items.sort_by_key(|item| item.1);
+        let order: Vec<&str> = items.iter().map(|item| item.0).collect();
+        assert_eq!(order, vec!["Roblox Default", "Favorite 2", "Picked", "Other A", "Other B"]);
+        // A favorite stays in saved order even when it is also active.
+        assert_eq!(pick_sort_key(1, true, 3), (0, 1, 3));
+        // Search rank only orders items inside the same group.
+        assert!(pick_sort_key(i32::MAX, true, 9) < pick_sort_key(i32::MAX, false, 0));
+    }
 
     #[test]
     fn search_prefers_start_then_word_then_substring() {

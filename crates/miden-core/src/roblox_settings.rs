@@ -191,13 +191,12 @@ fn clean_snoozed(now: u128) -> String {
 
 /// Merge clean-start values into `appStorage.json` text. `full` rewrites every
 /// listed key (first pass); otherwise only absent keys are added. Unknown keys
-/// and the order of existing keys are kept.
+/// and the order of existing keys are kept. Text that is not a JSON object is
+/// returned unchanged instead of being replaced, so a damaged or unexpected
+/// file never loses the user's data.
 pub fn merge_app_storage(text: &str, full: bool) -> String {
-    let before = payload::parse_json(text).ok();
-    let mut pairs = match &before {
-        Some(value) => json_object(value).cloned().unwrap_or_default(),
-        None => Vec::new(),
-    };
+    let Some(parsed) = payload::parse_json(text).ok() else { return text.to_string() };
+    let Some(mut pairs) = json_object(&parsed).cloned() else { return text.to_string() };
     let old = pairs.clone();
     set_string(&mut pairs, "LaunchAtStartup", "false".to_string(), full);
     set_string(&mut pairs, "MinimizeToTray", "false".to_string(), full);
@@ -433,5 +432,9 @@ mod tests {
         let pairs = json_object(&parsed).unwrap();
         assert_eq!(get_string(pairs, "LaunchAtStartup").as_deref(), Some("true"));
         assert_eq!(later, user, "nothing missing means the file stays byte for byte");
+
+        // Damaged or non-object JSON is kept as-is, never wiped.
+        assert_eq!(merge_app_storage("{broken", true), "{broken");
+        assert_eq!(merge_app_storage("[1,2,3]", true), "[1,2,3]");
     }
 }
