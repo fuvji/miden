@@ -2427,16 +2427,18 @@ pub fn migrate_cursor_names() -> usize {
     migrate_cursor_names_in(&data_dir())
 }
 
-/// Old bundled default font name, replaced by Outfit. Any saved cloud copy,
-/// active pick or favorite that still uses it moves to Outfit.
+/// Old bundled default font name, replaced by Outfit. A saved cloud copy, or
+/// an active pick or favorite that no longer has a custom file, moves to Outfit.
 const RETIRED_DEFAULT_FONT: &str = "Black Ops One";
 
 /// Remove cloud-saved copies of cursors and fonts that are built in now or
 /// retired: anonymous 45 (`anonymous-45`), Outfit, Black Ops One and any other
-/// built-in font name. The active cursor and cursor favorites move to the
-/// bundled anonymous 45; the active font and favorites move to Outfit.
-/// Imported files without a cloud marker stay untouched. Safe to call at every
-/// start; returns how many items or settings changed.
+/// built-in font name. The active cursor and favorites that used the removed
+/// copy move to the bundled anonymous 45; picks and favorites that used a
+/// removed font point to the built-in font (Outfit for the retired default).
+/// Imported files without a cloud marker stay untouched, including a hand-
+/// imported font named Black Ops One. Safe to call at every start; returns how
+/// many items or settings changed.
 pub fn migrate_builtin_cloud_items_in(dir: &Path) -> usize {
     let mut changed = 0usize;
     let default_id = format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT);
@@ -2483,9 +2485,11 @@ pub fn migrate_builtin_cloud_items_in(dir: &Path) -> usize {
     }
     let old_font = s.font.clone();
     let old_font_favorites = s.favorite_fonts.clone();
+    let remaining_fonts: Vec<String> = custom_fonts_all_in(dir).into_iter().map(|font| font.name.to_ascii_lowercase()).collect();
+    let still_saved = |name: &str| remaining_fonts.iter().any(|saved| saved.eq_ignore_ascii_case(name));
     let map_font = |name: &str| -> String {
         if name.eq_ignore_ascii_case(RETIRED_DEFAULT_FONT) {
-            return FONT_DEFAULT.to_string();
+            return if still_saved(name) { name.to_string() } else { FONT_DEFAULT.to_string() };
         }
         if removed_fonts.iter().any(|removed| removed.eq_ignore_ascii_case(name)) {
             if let Some(choice) = FONTS.iter().find(|choice| choice.name.eq_ignore_ascii_case(name)) {
@@ -4158,6 +4162,20 @@ mod tests {
         let s = app_settings_in(&dir);
         assert_eq!(s.font, "Outfit");
         assert_eq!(s.favorite_fonts, vec!["Outfit".to_string()]);
+
+        // A hand-imported font named Black Ops One has no cloud marker and stays.
+        let mut hand_bytes = fit_font_to_default(assets::FONT_MINIMAL).unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
+        hand_bytes.extend_from_slice(b"-hand-black-ops");
+        assert_eq!(add_custom_font_in(&dir, &hand_bytes, "Black Ops One").unwrap(), "Black Ops One");
+        let mut s = AppSettings::default();
+        s.font = "Black Ops One".to_string();
+        s.favorite_fonts = vec!["Black Ops One".to_string()];
+        write_app_settings_in(&dir, &s).unwrap();
+        assert_eq!(migrate_builtin_cloud_items_in(&dir), 0, "a hand-imported Black Ops One stays active");
+        let s = app_settings_in(&dir);
+        assert_eq!(s.font, "Black Ops One");
+        assert_eq!(font_source_in(&dir, &s.font), Some(FontSource::Custom("Black Ops One".to_string())));
+        assert!(custom_fonts_all_in(&dir).iter().any(|f| f.name == "Black Ops One"));
 
         // A hand-imported cursor named anonymous 45 has no cloud marker and stays.
         let custom_png = cursor_library_dir_in(&dir).join("anonymous-45.png");

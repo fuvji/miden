@@ -80,6 +80,16 @@ pub const EMOTE_JUNK_SUBDIRS: &[&str] = &["TenFoot", "Editor/TenFoot"];
 /// Names of the spawn ForceField bubble textures.
 pub const FORCEFIELD_FILES: &[&str] = &["forcefield_glow_main.dds", "forcefield_vortex_main.dds"];
 
+/// DDS reserved bytes that mark Miden's 512 px ForceField maps. Roblox's own
+/// maps leave these bytes alone, so backup and restore never mistake an
+/// original for generated art.
+pub const FORCEFIELD_MAGIC: &[u8; 16] = b"MidenForcefield1";
+
+/// True when a DDS was written by Miden's ForceField renderer.
+pub fn has_forcefield_marker(data: &[u8]) -> bool {
+    data.starts_with(b"DDS ") && data.get(32..48) == Some(&FORCEFIELD_MAGIC[..])
+}
+
 /// True when a PNG was written by this module's emote renderer.
 pub fn has_emote_marker(bytes: &[u8]) -> bool {
     let needle = EMOTE_MARKER.as_bytes();
@@ -1092,7 +1102,9 @@ pub fn forcefield_files() -> Vec<(&'static str, Vec<u8>)> {
                 .enumerate()
                 .map(|(i, name)| {
                     let rgba = forcefield_pixels(i, size);
-                    (*name, encode_dds_dxt5(&rgba, size, size))
+                    let mut dds = encode_dds_dxt5(&rgba, size, size);
+                    dds[32..48].copy_from_slice(FORCEFIELD_MAGIC);
+                    (*name, dds)
                 })
                 .collect()
         })
@@ -1444,6 +1456,8 @@ mod tests {
             assert_eq!(u32::from_le_bytes(bytes[16..20].try_into().unwrap()), 512);
             assert_eq!(&bytes[84..88], b"DXT5");
             assert_eq!(bytes.len(), 128 + 128 * 128 * 16);
+            assert!(has_forcefield_marker(&bytes), "{name} carries the ForceField marker");
+            assert_eq!(&bytes[32..48], &FORCEFIELD_MAGIC[..]);
             assert!(bytes[128..].iter().any(|&b| b != 0));
         }
     }

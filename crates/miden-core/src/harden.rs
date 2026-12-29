@@ -1413,20 +1413,26 @@ fn save_backup_once(path: &Path, data: &[u8]) {
     let _ = fs::write(path, data);
 }
 
-/// True for one of Miden's own DXT5 ForceField bubble maps (the current
-/// 128x128 block 512 px maps or the older 64x64 block 256 px maps). Used to
-/// refuse to back up or restore a generated map in place of Roblox's original.
-fn is_generated_forcefield(data: &[u8]) -> bool {
+/// True for a DXT5 DDS map with the given square side and exact byte length.
+fn is_dxt5_map(data: &[u8], size: u32) -> bool {
     if !data.starts_with(b"DDS ") || data.get(84..88) != Some(b"DXT5") {
         return false;
     }
     let h = u32::from_le_bytes([data[12], data[13], data[14], data[15]]);
     let w = u32::from_le_bytes([data[16], data[17], data[18], data[19]]);
-    if w != h || !matches!(w, 256 | 512) {
-        return false;
+    let blocks = (size.div_ceil(4) as usize) * (size.div_ceil(4) as usize);
+    w == size && h == size && data.len() == 128 + blocks * 16
+}
+
+/// True for one of Miden's own DXT5 ForceField bubble maps. Current 512 px
+/// maps carry `FORCEFIELD_MAGIC`; unmarked 256 px maps are the legacy output
+/// from Miden 1.14 and earlier. An unmarked 512 px DXT5 map is treated as
+/// Roblox's original so backup and restore never lose it.
+fn is_generated_forcefield(data: &[u8]) -> bool {
+    if crate::custom::has_forcefield_marker(data) {
+        return is_dxt5_map(data, 512);
     }
-    let blocks = (w.div_ceil(4) as usize) * (h.div_ceil(4) as usize);
-    data.len() == 128 + blocks * 16
+    is_dxt5_map(data, 256)
 }
 
 /// Draw the Miden emote wheel over Roblox's wheel textures and write the two
@@ -3061,19 +3067,73 @@ mod tests {
     }
 
     #[test]
-    fn generated_forcefield_detection_accepts_old_and_new_maps() {
-        for size in [256u32, 512u32] {
+    fn generated_forcefield_detection_accepts_marked_and_legacy_only() {
+        let make = |size: u32| {
             let blocks = (size / 4) as usize;
             let mut dds = vec![0u8; 128 + blocks * blocks * 16];
             dds[..4].copy_from_slice(b"DDS ");
             dds[12..16].copy_from_slice(&size.to_le_bytes());
             dds[16..20].copy_from_slice(&size.to_le_bytes());
             dds[84..88].copy_from_slice(b"DXT5");
-            assert!(is_generated_forcefield(&dds), "{size} px generated map");
-            dds[0] = 0;
-            assert!(!is_generated_forcefield(&dds), "non-DDS bytes are not generated maps");
-        }
+            dds
+        };
+        let legacy = make(256);
+        assert!(is_generated_forcefield(&legacy), "legacy unmarked 256 px map");
+        let original_512 = make(512);
+        assert!(!is_generated_forcefield(&original_512), "an unmarked 512 px DXT5 map can be Roblox's original");
+        let mut generated = original_512.clone();
+        generated[32..48].copy_from_slice(crate::custom::FORCEFIELD_MAGIC);
+        assert!(is_generated_forcefield(&generated), "marked 512 px generated map");
+        let mut legacy_marked = legacy.clone();
+        legacy_marked[32..48].copy_from_slice(crate::custom::FORCEFIELD_MAGIC);
+        assert!(!is_generated_forcefield(&legacy_marked), "a marker on a wrong-size map is not accepted");
+        let mut truncated = generated.clone();
+        truncated.truncate(generated.len() - 1);
+        assert!(!is_generated_forcefield(&truncated), "truncated map is not accepted");
+        let mut bad_magic = generated.clone();
+        bad_magic[0] = 0;
+        assert!(!is_generated_forcefield(&bad_magic), "non-DDS bytes are not generated maps");
         assert!(!is_generated_forcefield(b"original"));
+    }
+
+    #[test]
+    fn unmarked_512_forcefield_original_is_backed_up_and_restored() {
+        let (base, install) = sandbox("fforig");
+        let backup = base.join("backup");
+        let cache = base.join("font-cache");
+        // A 512x512 DXT5 map with no Miden marker: a real Roblox original.
+        let size = 512u32;
+        let blocks = (size / 4) as usize;
+        let mut orig = vec![0x5Au8; 128 + blocks * blocks * 16];
+        orig[..4].copy_from_slice(b"DDS ");
+        orig[4..8].copy_from_slice(&124u32.to_le_bytes());
+        orig[8..12].copy_from_slice(&0x0008_1007u32.to_le_bytes());
+        orig[12..16].copy_from_slice(&size.to_le_bytes());
+        orig[16..20].copy_from_slice(&size.to_le_bytes());
+        orig[20..24].copy_from_slice(&((blocks * blocks * 16) as u32).to_le_bytes());
+        orig[76..80].copy_from_slice(&32u32.to_le_bytes());
+        orig[80..84].copy_from_slice(&4u32.to_le_bytes());
+        orig[84..88].copy_from_slice(b"DXT5");
+        orig[108..112].copy_from_slice(&0x1000u32.to_le_bytes());
+        let particles = install.content().join("textures/particles");
+        for name in crate::custom::FORCEFIELD_FILES {
+            fs::write(particles.join(name), &orig).unwrap();
+        }
+        let mut opts = OptimizeOptions::new(Some(&backup)).with_font_cache(&cache);
+        opts.apply_tweaks = false;
+        opts.clean_logs = false;
+        optimize(&install, &opts);
+        for (name, data) in crate::custom::forcefield_files() {
+            assert_eq!(fs::read(particles.join(name)).unwrap(), data, "installed map is marked Miden art: {name}");
+            assert_eq!(fs::read(backup.join("Particles").join(name)).unwrap(), orig, "real 512 px original is backed up: {name}");
+        }
+        release_locks(&install);
+        let report = revert(&install, Some(&backup));
+        assert!(report.changed);
+        for name in crate::custom::FORCEFIELD_FILES {
+            assert_eq!(fs::read(particles.join(name)).unwrap(), orig, "revert restores the real original: {name}");
+        }
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

@@ -2,13 +2,13 @@
 
 ## 1.15.0 — 2026-12-29
 
-- **Outfit is the default font:** bundled Outfit Regular (OFL) replaces Black Ops One. Every font is fitted to Outfit's 0.694 cap height. On startup, cloud-saved copies of Outfit, Black Ops One and other built-in fonts are removed; active picks and favorites move to Outfit. The cloud catalog drops its duplicate Outfit entry: 13 built-in and 2,026 cloud fonts (2,039 total).
+- **Outfit is the default font:** bundled Outfit Regular (OFL) replaces Black Ops One. Every font is fitted to Outfit's 0.694 cap height. On startup, cloud-saved copies of Outfit, Black Ops One and other built-in fonts are removed; picks and favorites that used them point to the built-in font (Outfit for the retired default), while hand-imported fonts stay. The cloud catalog drops its duplicate Outfit entry: 13 built-in and 2,026 cloud fonts (2,039 total).
 - **Cleaner emote wheels:** the Miden logo is gone from the centre hub; the translucent glass disc, hairline rim, spokes and hub stay. The `MidenEmoteV4` marker regenerates all 36 textures on upgrade.
-- **Cooler ForceField:** both spawn bubble maps are now 512 px BC3/DXT5 spiral aurora art with orbiting soul particles, a thin iridescent rim, a 62% alpha cap and much lower average opacity. The old 256 px generated maps are still refused on backup and restore.
+- **Cooler ForceField:** both spawn bubble maps are now 512 px BC3/DXT5 spiral aurora art with orbiting soul particles, a thin iridescent rim, a 62% alpha cap and much lower average opacity. A DDS reserved-byte marker keeps real 512 px originals safe on backup and restore; unmarked 256 px generated maps are still refused.
 - **Junk removed and locked out:** `RobloxPlayerBeta.exe.WebView2`, `RobloxStudioInstaller.exe` in `Versions`, WebView2 user data and `%TEMP%\Roblox` are erased. The version root is now locked too, so 7/7 folders are protected and the WebView2 folder cannot return. Keep and post-play cleanup also clear Roblox temp caches while Roblox is closed.
 - **Trimmed docs:** README and website copy are shorter, with Outfit, 7/7 locks and the new cleanup reflected.
 
-Built size: `Miden.exe` 1,257,984 bytes (1.26 MB).
+Built size: `Miden.exe` 1,259,008 bytes (1.26 MB).
 
 ## 1.14.1 — 2026-12-29
 
