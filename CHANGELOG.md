@@ -9,7 +9,7 @@
 - **Shorter, lighter website:** the green kicker labels (Preview, Benchmarks, Features, Compare, FAQ, Install, Developer) are gone, spacing is tighter, section anchors clear the sticky bar, stale screenshots from the previous build are removed, and `preview.mp4` is re-encoded at CRF 24 (17.3 MB to 2.7 MB, SSIM 0.995) for a much lighter page.
 - **Docs and version:** README, website metadata, changelog and installer move to 1.16.0; font licences and catalog source lists stay in the repo.
 
-Built size: `Miden.exe` 1,262,592 bytes (1.26 MB).
+Built size: `Miden.exe` 1,251,328 bytes (1.25 MB).
 
 ## 1.15.0 — 2026-12-29
 
