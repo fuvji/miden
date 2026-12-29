@@ -171,7 +171,7 @@ Usage:
   Miden --status        Show the newest Roblox install and its state
   Miden --restore       Unlock the folders so Roblox can update again
   Miden --fps [value]   Show or set the Roblox FPS cap (1-1004, 1004 = uncapped)
-  Miden --font [name]   List the Roblox UI fonts, or set one (default: Minimal)
+  Miden --font [name]   List the Roblox UI fonts, or set one (default: Black Ops One)
   Miden --cursors [id]  List the cursor variants, or set one by name or index
   Miden --export <file> Write the whole Miden profile to one settings file
   Miden --import <file> Load a Miden settings file and apply it
@@ -281,6 +281,7 @@ fn link_plan(install_ready: bool, optimized: bool, updating: bool) -> LinkPlan {
 #[cfg(windows)]
 fn main() {
     let _ = miden_core::payload::migrate_cursor_names();
+    let _ = miden_core::payload::migrate_builtin_cloud_items();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
 

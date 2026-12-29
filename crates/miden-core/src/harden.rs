@@ -1001,12 +1001,12 @@ fn install_builder_icons(install: &Install, report: &mut Report) {
     }
 }
 
-/// The font the saved profile selects (a missing custom font falls back to Minimal).
+/// The font the saved profile selects (a missing custom font falls back to Black Ops One).
 fn active_font() -> payload::FontSource {
-    payload::font_source(&payload::app_font()).unwrap_or(payload::FontSource::Minimal)
+    payload::font_source(&payload::app_font()).unwrap_or(payload::FontSource::BlackOps)
 }
 
-/// Built-in and Roblox font faces are fitted to Minimal's cap height too, so
+/// Built-in and Roblox font faces are fitted to Black Ops One's cap height too, so
 /// switching any font never changes the text size.
 fn fitted_font(bytes: Vec<u8>) -> Vec<u8> {
     payload::fit_font_to_default(&bytes).unwrap_or(bytes)
@@ -1014,6 +1014,7 @@ fn fitted_font(bytes: Vec<u8>) -> Vec<u8> {
 
 fn font_bytes_for(install: &Install, source: &payload::FontSource, slot: usize, backup_dir: Option<&Path>, font_cache: &Path) -> Option<Vec<u8>> {
     match source {
+        payload::FontSource::BlackOps => Some(assets::FONT_BLACK_OPS.to_vec()),
         payload::FontSource::Minimal => Some(assets::FONT_MINIMAL.to_vec()),
         payload::FontSource::Original => {
             let dir = backup_dir?;
@@ -1728,6 +1729,13 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
         {
             if install.platform == Platform::Windows {
                 crate::tweaks::apply(&mut report);
+                // Roblox's own settings: clean performance-first defaults first,
+                // then the FPS cap and Text Size keys on top of that file.
+                match crate::roblox_settings::apply() {
+                    crate::roblox_settings::Outcome::Applied => report.step("Applied the clean-start Roblox settings (config stays writable)"),
+                    crate::roblox_settings::Outcome::Failed => report.note("Could not write Roblox's clean-start settings"),
+                    _ => {}
+                }
                 // Roblox's own settings file holds the FPS cap (1004 = uncapped).
                 match crate::fps::apply() {
                     crate::fps::Outcome::Applied => report.step(format!("Set Roblox FPS cap to {}", payload::app_fps())),
@@ -2748,14 +2756,14 @@ mod tests {
         // ClientSettings payload installed byte for byte.
         assert_eq!(fs::read_to_string(install.settings.join("ClientAppSettings.json")).unwrap(), assets::CLIENT_APP_SETTINGS);
 
-        // Default font: the bundled Minimal fills the single Builder Sans slot;
-        // Roblox's original is backed up. BuilderIcons.json is compacted.
+        // Default font: bundled Black Ops One fills the single Builder Sans
+        // slot; Roblox's original is backed up. BuilderIcons.json is compacted.
         for slot in payload::FONT_SLOTS {
-            assert_eq!(fs::read(install.content().join("fonts").join(slot)).unwrap(), assets::FONT_MINIMAL);
+            assert_eq!(fs::read(install.content().join("fonts").join(slot)).unwrap(), assets::FONT_BLACK_OPS);
             assert_eq!(fs::read(backup.join("Fonts").join(slot)).unwrap(), b"orig-font");
         }
         assert_eq!(fs::read_to_string(builder_icons_path(&install)).unwrap(), assets::BUILDER_ICONS);
-        assert!(fonts_match_with(&install, &payload::FontSource::Minimal, Some(&backup), &cache));
+        assert!(fonts_match_with(&install, &payload::FontSource::BlackOps, Some(&backup), &cache));
         assert!(builder_icons_match(&install));
         assert!(face_match(&install));
 
@@ -2947,8 +2955,9 @@ mod tests {
         let mut report = Report::default();
         install_fonts_with(&install, &custom, Some(&backup), &cache, &mut report);
         assert!(report.changed && report.notes.is_empty());
+        let fitted_minimal = payload::fit_font_to_default(assets::FONT_MINIMAL).unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
         for slot in payload::FONT_SLOTS {
-            assert_eq!(fs::read(target.join(slot)).unwrap(), assets::FONT_MINIMAL);
+            assert_eq!(fs::read(target.join(slot)).unwrap(), fitted_minimal);
         }
         assert!(fonts_match_with(&install, &custom, Some(&backup), &cache));
         let _ = payload::remove_custom_font(&slug);

@@ -1579,9 +1579,9 @@ fn settings_export(panel: &mut Panel) {
 // ---------- Cursors actions ----------
 
 /// The PNG shown as the active cursor: the saved, fitted PNG when there is
-/// one, else bundled Miden Aura at its default size.
+/// one, else the default cursor fitted to its saved size.
 fn cursor_active_png() -> Vec<u8> {
-    payload::saved_cursor().unwrap_or_else(|| payload::CURSOR_VARIANTS[0].1.to_vec())
+    payload::saved_cursor().unwrap_or_else(|| payload::cursor_bytes(payload::CURSOR_SLOTS[0]))
 }
 
 fn cursor_active_name() -> String {
@@ -1605,9 +1605,11 @@ fn refresh_cursor_view(panel: &mut Panel) {
     panel.cursor_png = cursor_active_png();
     panel.c_size = payload::cursor_size();
     let query = panel.search.clone();
-    // Favorites sort first (0), then every other tile, each group by search
-    // rank. A cloud favorite is saved to the library first, so it keeps its
-    // star and its top place after a restart.
+    // Favorites sort first (0) in their saved order, then the active cursor
+    // (1), then every other tile (2), each group by search rank. A cloud
+    // favorite is saved to the library first, so it keeps its star and its
+    // top place after a restart. Picking a new cursor moves it just below the
+    // favorites at once.
     let favorites = payload::cursor_favorites();
     let library = payload::cursor_library();
     panel.fav_cursors = favorites.clone();
@@ -1617,18 +1619,31 @@ fn refresh_cursor_view(panel: &mut Panel) {
     let fav_pos = |cell: &CursorCell| -> i32 {
         cursor_cell_favorite_id(cell).and_then(|id| favorites.iter().position(|f| *f == id)).map(|i| i as i32).unwrap_or(i32::MAX)
     };
-    let mut ranked: Vec<(i32, i32, CursorCell, Vec<u8>)> = Vec::new();
+    let active = panel.c_src.clone();
+    let sort_key = |cell: &CursorCell, rank: i32| -> (u8, i32, i32) {
+        let fav = fav_pos(cell);
+        if fav != i32::MAX {
+            (0, fav, rank)
+        } else if cursor_cell_active(&active, cell) {
+            (1, 0, rank)
+        } else {
+            (2, 0, rank)
+        }
+    };
+    let mut ranked: Vec<((u8, i32, i32), CursorCell, Vec<u8>)> = Vec::new();
     for (i, (name, png)) in payload::CURSOR_VARIANTS.iter().enumerate() {
         if let Some(rank) = search_rank(&query, name) {
             let cell = CursorCell::Variant(i);
-            ranked.push((fav_pos(&cell), rank, cell, png.to_vec()));
+            let key = sort_key(&cell, rank);
+            ranked.push((key, cell, png.to_vec()));
         }
     }
     for entry in library {
         let Some(rank) = search_rank(&query, &entry.name) else { continue };
         let png = payload::library_cursor_bytes(&entry.slug).unwrap_or_default();
         let cell = CursorCell::Library(entry.slug);
-        ranked.push((fav_pos(&cell), rank, cell, png));
+        let key = sort_key(&cell, rank);
+        ranked.push((key, cell, png));
     }
     // With a search, match against the whole cloud catalog as soon as it is
     // in memory; only the previews of the best matches are fetched. Without a
@@ -1645,10 +1660,12 @@ fn refresh_cursor_view(panel: &mut Panel) {
             continue;
         }
         let png = panel.cloud_previews.get(&idx).cloned().unwrap_or_default();
-        ranked.push((i32::MAX, rank, CursorCell::Cloud(idx), png));
+        let cell = CursorCell::Cloud(idx);
+        let key = sort_key(&cell, rank);
+        ranked.push((key, cell, png));
     }
-    ranked.sort_by_key(|item| (item.0, item.1));
-    panel.cells = ranked.into_iter().map(|(_, _, cell, png)| (cell, png)).collect();
+    ranked.sort_by_key(|item| item.0);
+    panel.cells = ranked.into_iter().map(|(_, cell, png)| (cell, png)).collect();
     let max_scroll = cursor_rows(panel).saturating_sub(GRID_ROWS);
     panel.c_scroll = panel.c_scroll.min(max_scroll);
 }
@@ -1841,6 +1858,8 @@ fn cursor_commit<F: FnOnce() -> Result<(), &'static str>>(panel: &mut Panel, lab
     match result {
         Ok(()) => {
             refresh_cursor_view(panel);
+            // The picked cursor now sits just below the favorites: show the top.
+            panel.c_scroll = 0;
             panel.last_toast = Some(Toast::temp(&format!("Cursor set to {label}."), Tone::Good));
             say(panel, &format!("{label} · applied and locked."), Tone::Good);
         }
@@ -1913,8 +1932,9 @@ fn cursor_pick(panel: &mut Panel, index: usize) {
 }
 
 /// Remove the active saved cursor (a library entry or a legacy custom PNG)
-/// and bring Miden Aura back. Bundled cursors cannot be removed.
+/// and bring the default cursor back. Bundled cursors cannot be removed.
 fn cursor_remove(panel: &mut Panel) {
+    let def_name = payload::default_cursor_source().label();
     match payload::cursor_source() {
         CursorSource::Library(slug) => {
             let name = payload::cursor_name(&slug);
@@ -1924,7 +1944,7 @@ fn cursor_remove(panel: &mut Panel) {
                 let snap = payload::cursor_snapshot();
                 let backup = exe_backup();
                 let result: Result<(), String> = (|| {
-                    payload::select_cursor_aura().map_err(|e| e.to_string())?;
+                    payload::select_cursor_default().map_err(|e| e.to_string())?;
                     apply_payload_to(&backup).map(|_| ()).map_err(|e| e)
                 })();
                 match result {
@@ -1932,7 +1952,7 @@ fn cursor_remove(panel: &mut Panel) {
                         payload::hide_cursor_this_session(&slug);
                         refresh_cursor_view(panel);
                         panel.last_toast = Some(Toast::temp(&format!("Removed {name} for now · returns on restart."), Tone::Good));
-                        say(panel, &format!("Removed {name} for now · Miden Aura applied · it returns when Miden restarts."), Tone::Good);
+                        say(panel, &format!("Removed {name} for now · {def_name} applied · it returns when Miden restarts."), Tone::Good);
                     }
                     Err(e) => {
                         let _ = payload::restore_cursor_snapshot(&snap);
@@ -1962,7 +1982,7 @@ fn cursor_remove(panel: &mut Panel) {
                 Ok(()) => {
                     refresh_cursor_view(panel);
                     panel.last_toast = Some(Toast::temp(&format!("Removed {name}."), Tone::Good));
-                    say(panel, &format!("Removed {name} · Miden Aura applied."), Tone::Good);
+                    say(panel, &format!("Removed {name} · {def_name} applied."), Tone::Good);
                 }
                 Err(e) => {
                     // Put the cursor back: restore the active state, then the
@@ -1979,7 +1999,7 @@ fn cursor_remove(panel: &mut Panel) {
                 }
             }
         }
-        CursorSource::Custom => cursor_commit(panel, "Miden Aura", || payload::select_cursor_aura()),
+        CursorSource::Custom => cursor_commit(panel, &def_name, || payload::select_cursor_default()),
         _ => {
             panel.last_toast = None;
             say(panel, "Bundled cursors cannot be removed · pick a saved or cloud cursor first.", Tone::Neutral);
@@ -2007,7 +2027,7 @@ fn cursor_try_size(panel: &mut Panel, px: u16) {
             refresh_cursor_view(panel);
             panel.last_toast = None;
             if px == payload::default_cursor_size() {
-                say(panel, &format!("Cursor size {px} px · Miden Aura's own size."), Tone::Good);
+                say(panel, &format!("Cursor size {px} px · the default size."), Tone::Good);
             } else {
                 say(panel, &format!("Cursor size {px} px · every cursor is fitted to it."), Tone::Good);
             }
@@ -2082,14 +2102,16 @@ fn cursor_export(panel: &mut Panel) {
     }
 }
 
-/// Reset the cursor to Miden Aura and the cursor size to its default.
+/// Reset the cursor to the default (anonymous 45) and the cursor size to its default.
 fn cursor_reset(panel: &mut Panel) {
     let old_px = payload::cursor_size();
     let def_px = payload::default_cursor_size();
     let src = payload::cursor_source();
-    if src == CursorSource::Aura && old_px == def_px {
+    let def_src = payload::default_cursor_source();
+    let def_name = def_src.label();
+    if src == def_src && old_px == def_px {
         panel.last_toast = None;
-        say(panel, &format!("Miden Aura at {def_px} px is already active."), Tone::Neutral);
+        say(panel, &format!("{def_name} at {def_px} px is already active."), Tone::Neutral);
         return;
     }
     let snap = payload::cursor_snapshot();
@@ -2098,14 +2120,15 @@ fn cursor_reset(panel: &mut Panel) {
         if old_px != def_px {
             payload::set_cursor_size(def_px).map_err(|e| e.to_string())?;
         }
-        payload::select_cursor_aura().map_err(|e| e.to_string())?;
+        payload::select_cursor_default().map_err(|e| e.to_string())?;
         apply_payload_to(&backup).map(|_| ()).map_err(|e| e)
     })();
     match result {
         Ok(()) => {
             refresh_cursor_view(panel);
-            panel.last_toast = Some(Toast::temp(&format!("Cursor reset · Miden Aura · {def_px} px."), Tone::Good));
-            say(panel, &format!("Reset · Miden Aura and {def_px} px applied and locked."), Tone::Good);
+            panel.c_scroll = 0;
+            panel.last_toast = Some(Toast::temp(&format!("Cursor reset · {def_name} · {def_px} px."), Tone::Good));
+            say(panel, &format!("Reset · {def_name} and {def_px} px applied and locked."), Tone::Good);
         }
         Err(e) => {
             let _ = payload::restore_cursor_snapshot(&snap);
@@ -2635,15 +2658,27 @@ fn rebuild_font_rows(panel: &mut Panel) {
     panel.previews.clear();
     let query = panel.search.clone();
     let searching = !query.trim().is_empty();
-    // Favorites sort first in list order (Roblox Default is pinned at 0), then
-    // every other row, each group by search rank. Cloud favorites are saved as
-    // custom fonts, so the star and the top place survive a restart.
+    // Favorites sort first (0) in list order (Roblox Default is pinned at 0),
+    // then the active font (1), then every other row (2), each group by search
+    // rank. Cloud favorites are saved as custom fonts, so the star and the top
+    // place survive a restart. Picking a font moves it just below the favorites.
     let favorites = payload::font_favorites();
     panel.fav_fonts = favorites.clone();
     let fav_pos = |name: &str| -> i32 {
         favorites.iter().position(|f| f.eq_ignore_ascii_case(name)).map(|i| i as i32).unwrap_or(i32::MAX)
     };
-    let mut ranked: Vec<((i32, i32), FontRow)> = Vec::new();
+    let active = panel.cur_font.clone();
+    let sort_key = |name: &str, rank: i32| -> (u8, i32, i32) {
+        let fav = fav_pos(name);
+        if fav != i32::MAX {
+            (0, fav, rank)
+        } else if name.eq_ignore_ascii_case(&active) {
+            (1, 0, rank)
+        } else {
+            (2, 0, rank)
+        }
+    };
+    let mut ranked: Vec<((u8, i32, i32), FontRow)> = Vec::new();
     for (i, choice) in payload::FONTS.iter().enumerate() {
         let label = font_label(choice.name);
         let rank = match (search_rank(&query, label), search_rank(&query, choice.name)) {
@@ -2651,7 +2686,8 @@ fn rebuild_font_rows(panel: &mut Panel) {
             (a, b) => a.or(b),
         };
         let Some(rank) = rank else { continue };
-        ranked.push(((fav_pos(choice.name), rank), FontRow::Builtin(i)));
+        let key = sort_key(choice.name, rank);
+        ranked.push((key, FontRow::Builtin(i)));
     }
     let customs = payload::custom_fonts();
     panel.saved_fonts = customs.len();
@@ -2659,7 +2695,8 @@ fn rebuild_font_rows(panel: &mut Panel) {
     let saved_names = panel.saved_font_names.clone();
     for font in &customs {
         let Some(rank) = search_rank(&query, &font.name) else { continue };
-        ranked.push(((fav_pos(&font.name), rank), FontRow::Custom(font.name.clone())));
+        let key = sort_key(&font.name, rank);
+        ranked.push((key, FontRow::Custom(font.name.clone())));
     }
     let total = panel.cloud_fonts.len();
     let shown = panel.cloud_fonts_shown.min(total);
@@ -2674,7 +2711,8 @@ fn rebuild_font_rows(panel: &mut Panel) {
         if saved_names.iter().any(|n| *n == name.to_ascii_lowercase()) {
             continue;
         }
-        ranked.push(((fav_pos(name), rank), FontRow::Cloud(idx)));
+        let key = sort_key(name, rank);
+        ranked.push((key, FontRow::Cloud(idx)));
     }
     ranked.sort_by_key(|item| item.0);
     panel.font_rows = ranked.into_iter().map(|(_, row)| row).collect();
@@ -3006,6 +3044,8 @@ fn font_apply(panel: &mut Panel, name: &str) {
     let backup = exe_backup();
     match apply_payload_to(&backup) {
         Ok(_) => {
+            // The picked font now sits just below the favorites: show the top.
+            panel.f_scroll = 0;
             let label = font_label(name);
             panel.last_toast = Some(Toast::temp(&format!("Roblox font set to {label}."), Tone::Good));
             say(panel, &format!("{label} · applied and locked."), Tone::Good);
@@ -3017,9 +3057,9 @@ fn font_apply(panel: &mut Panel, name: &str) {
             say_parts(panel, &["Not applied: ", &e], Tone::Bad);
         }
     }
-    // Refresh the paint-only highlight at once, so the marked row moves to
-    // the font that was just picked without closing and reopening the panel.
-    cache_font_state(panel);
+    // Refresh the highlight and re-sort at once, so the picked row moves under
+    // the favorites without closing and reopening the panel.
+    rebuild_font_rows(panel);
     invalidate(panel.hwnd);
 }
 
@@ -3103,7 +3143,7 @@ fn fonts_add(panel: &mut Panel) {
 }
 
 /// Remove one saved custom font from its row (the small "×"). If it was the
-/// active font, Roblox goes back to Minimal; the change is rolled back when
+/// active font, Roblox goes back to Black Ops One; the change is rolled back when
 /// Roblox does not take it.
 fn fonts_remove_at(panel: &mut Panel, row: usize) {
     let Some(FontRow::Custom(name)) = panel.font_rows.get(row).cloned() else { return };
@@ -3130,7 +3170,7 @@ fn fonts_remove_at(panel: &mut Panel, row: usize) {
                     payload::hide_font_this_session(&name);
                     rebuild_font_rows(panel);
                     panel.last_toast = Some(Toast::temp(&format!("Removed {name} for now · returns on restart."), Tone::Good));
-                    say(panel, &format!("Removed {name} for now · Minimal applied · it returns when Miden restarts."), Tone::Good);
+                    say(panel, &format!("Removed {name} for now · Black Ops One applied · it returns when Miden restarts."), Tone::Good);
                 }
                 Err(e) => {
                     let _ = payload::set_app_font(&previous);
@@ -3162,7 +3202,7 @@ fn fonts_remove_at(panel: &mut Panel, row: usize) {
                     Ok(_) => {
                         rebuild_font_rows(panel);
                         panel.last_toast = Some(Toast::temp(&format!("Removed {name}."), Tone::Good));
-                        say(panel, &format!("Removed {name} · Minimal applied and locked."), Tone::Good);
+                        say(panel, &format!("Removed {name} · Black Ops One applied and locked."), Tone::Good);
                     }
                     Err(e) => {
                         // Put the font back so the library and Roblox stay in step.
@@ -3188,7 +3228,7 @@ fn fonts_remove_at(panel: &mut Panel, row: usize) {
 }
 
 /// Remove the active custom font from the library (and from Roblox) and go
-/// back to Minimal. Roblox fonts and Minimal itself cannot be removed.
+/// back to Black Ops One. Roblox fonts and built-in fonts cannot be removed.
 fn fonts_remove(panel: &mut Panel) {
     if let Some(FontSource::Custom(name)) = payload::font_source(&payload::app_font()) {
         if let Some(row) = panel.font_rows.iter().position(|r| matches!(r, FontRow::Custom(n) if *n == name)) {
@@ -3215,16 +3255,17 @@ fn fonts_remove(panel: &mut Panel) {
     say(panel, "Only a saved custom font can be removed · pick one first.", Tone::Neutral);
 }
 
-/// Reset the font to Minimal and the text size to its default (Small).
+/// Reset the font to Black Ops One and the text size to its default (Small).
 fn fonts_reset(panel: &mut Panel) {
     let prev_font = payload::app_font();
     let prev_ts = payload::app_text_size();
     let def_ts = payload::TEXT_SIZE_DEFAULT;
-    let font_done = prev_font == payload::FONT_DEFAULT;
+    let def_font = payload::FONT_DEFAULT;
+    let font_done = prev_font == def_font;
     let ts_done = prev_ts == def_ts;
     if font_done && ts_done {
         panel.last_toast = None;
-        say(panel, "Minimal and Small are already active.", Tone::Neutral);
+        say(panel, &format!("{def_font} and Small are already active."), Tone::Neutral);
         return;
     }
     if !font_done {
@@ -3245,11 +3286,11 @@ fn fonts_reset(panel: &mut Panel) {
         Ok(_) => {
             panel.t_size = def_ts;
             let (toast, msg, tone) = if ts_out == fps::Outcome::RobloxRunning {
-                (format!("Font reset to Minimal · restart Roblox for {ts_name} text size."), format!("Reset · Minimal applied and locked · restart Roblox to apply {ts_name} text size."), Tone::Good)
+                (format!("Font reset to {def_font} · restart Roblox for {ts_name} text size."), format!("Reset · {def_font} applied and locked · restart Roblox to apply {ts_name} text size."), Tone::Good)
             } else if ts_out == fps::Outcome::Failed {
-                (format!("Font reset to Minimal · {ts_name} text size saved."), format!("Reset · Minimal applied and locked · {ts_name} text size saved; Roblox's settings file could not be written."), Tone::Bad)
+                (format!("Font reset to {def_font} · {ts_name} text size saved."), format!("Reset · {def_font} applied and locked · {ts_name} text size saved; Roblox's settings file could not be written."), Tone::Bad)
             } else {
-                (format!("Font reset to Minimal · {ts_name} text size."), format!("Reset · Minimal and {ts_name} text size applied and locked."), Tone::Good)
+                (format!("Font reset to {def_font} · {ts_name} text size."), format!("Reset · {def_font} and {ts_name} text size applied and locked."), Tone::Good)
             };
             panel.last_toast = Some(Toast::temp(&toast, tone));
             say(panel, &msg, tone);
@@ -3265,7 +3306,8 @@ fn fonts_reset(panel: &mut Panel) {
             say_parts(panel, &["Not reset: ", &e], Tone::Bad);
         }
     }
-    cache_font_state(panel);
+    panel.f_scroll = 0;
+    rebuild_font_rows(panel);
     invalidate(panel.hwnd);
 }
 
@@ -3471,7 +3513,7 @@ fn bundle_summary(bundle: &Bundle) -> String {
     }
     match &bundle.cursor {
         CursorPart::Png(_) => bits.push("cursor".to_string()),
-        CursorPart::Bundled => bits.push("Aura cursor".to_string()),
+        CursorPart::Bundled => bits.push("default cursor".to_string()),
         CursorPart::Keep => {}
     }
     if let Some(px) = bundle.cursor_size {
@@ -3479,7 +3521,7 @@ fn bundle_summary(bundle: &Bundle) -> String {
     }
     match &bundle.font {
         FontPart::Named(name) => bits.push(format!("font {name}")),
-        FontPart::Default => bits.push("Minimal font".to_string()),
+        FontPart::Default => bits.push("Black Ops One font".to_string()),
         FontPart::Keep => {}
     }
     if let Some(v) = bundle.fps {
@@ -3570,7 +3612,7 @@ fn app_reset(panel: &mut Panel) {
                 }
                 Ok(_) => {
                     panel.last_toast = Some(Toast::temp("All settings reset to defaults.", Tone::Good));
-                    say(panel, "Reset · default ClientSettings, Miden Aura cursor, Minimal font, FPS 1004, Small text size.", Tone::Good);
+                    say(panel, "Reset · default ClientSettings, anonymous 45 cursor, Black Ops One font, FPS 1004, Small text size.", Tone::Good);
                 }
                 Err(e) => {
                     panel.last_toast = None;

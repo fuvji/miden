@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.14.0 — 2026-12-29
+
+- **New defaults:** Black Ops One (Google Fonts, OFL) is the bundled default Roblox UI font; Minimal stays as a built-in choice, and every other font is fitted to Black Ops One's cap height. anonymous 45 is the bundled default cursor; the default cursor size stays exactly 14 px. Both moved out of the cloud catalog so they never show twice (13 built-in + 2,027 cloud fonts; 19 built-in + 361 cloud cursors). On first start, old cloud-saved copies of anonymous 45 and Black Ops One are removed, and active picks or favorites that used them point to the built-in versions instead.
+- **Favorites first, then your pick:** cursor and font lists sort favorites first in saved order (Roblox Default pinned first), then the active cursor or font, then everything else. Picking an item re-sorts at once, moves it just below the favorites and scrolls to the top. Reset returns to anonymous 45 and Black Ops One.
+- **Clean-start Roblox config, still writable:** the first pass rewrites `GlobalBasicSettings_13.xml` and `LocalStorage/appStorage.json` for dark mode, classic camera, 0.1 sensitivity, haptics off, auto-translate off, message rephrase on, badges hidden, names and leaderboard hidden, UI navigation and VR off, reduced motion, lowest transparency, performance graphics, launch-at-startup and minimize-to-tray off, and snoozed notifications. Roblox startup Run values and Roblox Windows notification keys are removed too. The config folder stays unlocked; later passes only add missing keys, so the user's own settings stay and save.
+- **Quit button:** while Roblox runs, the Launch button turns dark red **Quit** and stays clickable. One click ends every Roblox Player process at once, also when Miden is opened while Roblox already runs, then the usual clean and lock pass runs.
+- **Version and docs:** README, changelog, website metadata and installer version move to 1.14.0; the built size follows the release build.
+
+Built size: `Miden.exe` 1,346,048 bytes (1.35 MB).
+
 All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag and the GitHub release.
 
 ## 1.13.0 — 2026-12-29

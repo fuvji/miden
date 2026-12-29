@@ -898,18 +898,18 @@ fn finish_cursor(app: &mut App, result: Result<&'static str, String>) {
     show_toast(app, result_toast(result));
 }
 
-/// Shift+click on the cursor icon: drop the saved PNG and go back to the
-/// bundled cursors without opening the panel.
-/// Shift+click on the cursors icon: go back to Miden Aura and push it into
-/// Roblox, rolling the saved state back when Roblox does not take it.
+/// Shift+click on the cursors icon: go back to the default cursor (anonymous
+/// 45) and push it into Roblox, rolling the saved state back when Roblox does
+/// not take it.
 fn restore_cursors(app: &mut App) {
     let result = (|| -> Result<&'static str, String> {
         let snap = payload::cursor_snapshot();
-        let changed = payload::cursor_source() != payload::CursorSource::Aura || snap.active.is_some();
-        payload::select_cursor_aura().map_err(|e| format!("Cursors not changed: {e}"))?;
+        let def = payload::default_cursor_source();
+        let changed = payload::cursor_source() != def || snap.active.is_some();
+        payload::select_cursor_default().map_err(|e| format!("Cursors not changed: {e}"))?;
         match ops::apply_payload(ops::exe_backup_dir().as_deref()) {
-            Ok(_) if changed => Ok("Miden Aura restored and locked in."),
-            Ok(_) => Ok("Miden Aura is already active."),
+            Ok(_) if changed => Ok("anonymous 45 restored and locked in."),
+            Ok(_) => Ok("anonymous 45 is already active."),
             Err(e) => {
                 let _ = payload::restore_cursor_snapshot(&snap);
                 Err(format!("Cursors not changed: {e}"))
@@ -995,6 +995,21 @@ fn on_click(app: &mut App, hot: Hot) {
             // Roblox may have been installed or updated after the window opened.
             app.info = Info::gather();
             if app.info.running {
+                // The button shows Quit while Roblox runs: end the game now.
+                let ended = ops::quit_roblox();
+                app.info = Info::gather();
+                app.hot = Hot::None;
+                app.pressed = Hot::None;
+                app.mouse_down = false;
+                if ended > 0 {
+                    show_toast(app, Toast::new("Roblox quit.", Tone::Good));
+                    if app.info.found && !app.info.optimized {
+                        // Roblox just closed: clean and lock the build at once.
+                        start_action(app, Action::Optimize);
+                    }
+                } else {
+                    show_toast(app, Toast::new("Roblox is not running.", Tone::Neutral));
+                }
                 return;
             }
             // The worker skips the optimize pass on a verified install, installs
@@ -1265,15 +1280,19 @@ fn draw_contents(p: &Painter, app: &App) {
         p.text(&values[i], Weight::SemiLight, 10.5, C_VALUE, col_x[i], c.y + 35.5 * s, col_w[i], 15.0 * s, Align::Left);
     }
 
-    // Launch button. While Roblox runs it shows the state and ignores clicks.
+    // Launch button. While Roblox runs it becomes a dark red Quit button that
+    // ends the game at once; Launching and Optimizing keep the quiet gray.
     let b = app.layout.launch;
     let running = info.found && info.running;
-    let idle_label = if !info.found { "Install Roblox" } else if running { "Running" } else { "Launch" };
+    let idle_label = if !info.found { "Install Roblox" } else if running { "Quit" } else { "Launch" };
     let (fill, line, label_color, label): (u32, u32, u32, &str) = if busy {
         (0xFF161616, 0xFF262626, 0xFF9A9A9A, app.busy.unwrap_or("Working…"))
+    } else if running && app.mouse_down && app.pressed == Hot::Launch {
+        (0xFF200A0E, 0xFF651722, 0xFFFFE4E6, idle_label)
+    } else if running && app.hot == Hot::Launch {
+        (0xFF3A1118, 0xFFA32A3A, 0xFFFFE4E6, idle_label)
     } else if running {
-        // Running is its own green state; Launching and Optimizing keep the quiet gray.
-        (0xFF0E2217, 0xFF245C3A, C_GOOD, idle_label)
+        (0xFF2A0D13, 0xFF7E1D2B, 0xFFF4D6DA, idle_label)
     } else if app.mouse_down && app.pressed == Hot::Launch {
         (C_BTN_DOWN, 0, 0xFF0A0A0A, idle_label)
     } else if app.hot == Hot::Launch {
@@ -1432,11 +1451,9 @@ fn paint(app: &App, _hdc: *mut c_void) {
     render(app.hwnd, app.width, app.height, app.scale, &|p| draw_contents(p, app));
 }
 
-/// Hit test with the running state applied: the Launch button is inert while
-/// Roblox is running.
+/// Hit test: the Launch button stays clickable while Roblox runs (it is Quit).
 fn live_hot(app: &App, x: f32, y: f32) -> Hot {
-    let hot = app.layout.hit(x, y);
-    if hot == Hot::Launch && app.info.running { Hot::None } else { hot }
+    app.layout.hit(x, y)
 }
 
 // ---------- Window procedure ----------
@@ -1664,11 +1681,6 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                 if running != app.info.running {
                     app.info.running = running;
                     repaint = true;
-                    if app.hot == Hot::Launch {
-                        // The Launch button is inert while Roblox runs: drop any
-                        // hover state so the hand cursor and highlight go away.
-                        app.hot = Hot::None;
-                    }
                     if !running && app.info.found && !app.info.optimized && app.busy.is_none() {
                         // Roblox just closed: clean and lock the build at once.
                         start_action(app, Action::Optimize);
@@ -1687,9 +1699,6 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                     if fresh.found != app.info.found || fresh.optimized != app.info.optimized || fresh.bloat_items != app.info.bloat_items || fresh.running != app.info.running {
                         app.info = fresh;
                         repaint = true;
-                        if app.info.running && app.hot == Hot::Launch {
-                            app.hot = Hot::None;
-                        }
                     }
                     if app.busy.is_none() {
                         if !app.info.found && !app.auto_install {

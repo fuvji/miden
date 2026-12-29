@@ -9,6 +9,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() -> ExitCode {
     let _ = miden_core::payload::migrate_cursor_names();
+    let _ = miden_core::payload::migrate_builtin_cloud_items();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = args.first().map(|s| s.as_str()).unwrap_or("launch");
     match command {
@@ -52,7 +53,7 @@ Usage:
   miden restore         Unlock the folders so Roblox can update again
   miden versions        List every detected Roblox install
   miden fps [value]     Show or set the Roblox FPS cap (1-1004, 1004 = uncapped)
-  miden font [name]     List the Roblox UI fonts, or set one (default: Minimal)
+  miden font [name]     List the Roblox UI fonts, or set one (default: Black Ops One)
   miden cursors [id]    List the cursor variants, or set one by name or index
   miden export <file>   Write the whole Miden profile to one settings file
   miden import <file>   Load a Miden settings file and apply it

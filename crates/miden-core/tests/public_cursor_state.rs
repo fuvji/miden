@@ -62,15 +62,24 @@ fn public_wrappers_follow_the_saved_cursor_and_font() {
     assert_eq!(payload::cursor_variant_index(), 2);
     assert_eq!(payload::cursor_source(), CursorSource::Variant(2));
 
-    // Removing the active library cursor brings Miden Aura back; back at the
-    // default size no PNG is saved and every slot is the bundled file again.
+    // Removing the active library cursor brings the default cursor
+    // (anonymous 45) back, fitted to the saved size.
     payload::select_cursor_library(&slug).unwrap();
     assert!(payload::remove_library_cursor(&slug).unwrap());
-    assert_eq!(payload::cursor_source(), CursorSource::Aura);
+    assert_eq!(payload::cursor_source(), payload::default_cursor_source());
     payload::set_cursor_size(payload::default_cursor_size()).unwrap();
+    assert_eq!(payload::cursor_source(), payload::default_cursor_source());
+    assert_eq!(payload::cursor_variant_index(), assets::DEFAULT_CURSOR_VARIANT);
+    let default_png = payload::saved_cursor().expect("fitted default cursor PNG");
+    assert_eq!(png::visible_px(&default_png), Some(payload::default_cursor_size() as u32));
+    for (rel, bundled) in assets::CURSORS {
+        let want: &[u8] = if payload::CURSOR_SLOTS.contains(rel) { &default_png } else { bundled };
+        assert_eq!(payload::cursor_bytes(rel), want, "slot {rel}");
+    }
+    // Aura stays available as an explicit bundled choice.
+    payload::select_cursor_aura().unwrap();
+    assert_eq!(payload::cursor_source(), CursorSource::Aura);
     assert!(!payload::has_custom_cursor());
-    assert!(payload::saved_cursor().is_none());
-    assert_eq!(payload::cursor_variant_index(), 0);
     for (rel, bundled) in assets::CURSORS {
         assert_eq!(payload::cursor_bytes(rel), *bundled);
     }

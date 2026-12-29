@@ -188,6 +188,7 @@ extern "system" {
     fn RegQueryValueExW(hKey: Hkey, lpValueName: *const u16, lpReserved: *mut u32, lpType: *mut u32, lpData: *mut u8, lpcbData: *mut u32) -> i32;
     fn RegDeleteValueW(hKey: Hkey, lpValueName: *const u16) -> i32;
     fn RegDeleteTreeW(hKey: Hkey, lpSubKey: *const u16) -> i32;
+    fn RegEnumKeyExW(hKey: Hkey, dwIndex: u32, lpName: *mut u16, lpcchName: *mut u32, lpReserved: *mut u32, lpClass: *mut u16, lpcchClass: *mut u32, lpftLastWriteTime: *mut c_void) -> i32;
     fn RegCloseKey(hKey: Hkey) -> i32;
     fn OpenProcessToken(ProcessHandle: Handle, DesiredAccess: u32, TokenHandle: *mut Handle) -> Bool;
     fn GetTokenInformation(TokenHandle: Handle, TokenInformationClass: u32, TokenInformation: *mut c_void, TokenInformationLength: u32, ReturnLength: *mut u32) -> Bool;
@@ -709,6 +710,29 @@ pub fn reg_delete_tree(root: RegRoot, subkey: &str) -> bool {
         let rc = RegDeleteTreeW(root.raw(), sub.as_ptr());
         rc == ERROR_SUCCESS
     }
+}
+
+/// Names of the direct subkeys of one registry key (empty when missing).
+pub fn reg_subkeys(root: RegRoot, subkey: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    unsafe {
+        let mut key: Hkey = ptr::null_mut();
+        let sub = wide(subkey);
+        if RegOpenKeyExW(root.raw(), sub.as_ptr(), 0, KEY_READ, &mut key) != ERROR_SUCCESS {
+            return out;
+        }
+        for index in 0..512u32 {
+            let mut buf = [0u16; 256];
+            let mut len = buf.len() as u32;
+            let rc = RegEnumKeyExW(key, index, buf.as_mut_ptr(), &mut len, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+            if rc != ERROR_SUCCESS {
+                break;
+            }
+            out.push(String::from_utf16_lossy(&buf[..len as usize]));
+        }
+        RegCloseKey(key);
+    }
+    out
 }
 
 // ---------- Folder locks (DACL) ----------

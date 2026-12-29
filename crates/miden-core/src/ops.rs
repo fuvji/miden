@@ -56,6 +56,33 @@ pub fn roblox_running() -> bool {
     }
 }
 
+/// End every Roblox Player process at once (the window's Quit button). Returns
+/// how many processes were terminated.
+pub fn quit_roblox() -> usize {
+    #[cfg(windows)]
+    {
+        let pids = crate::win::processes_named("RobloxPlayerBeta.exe");
+        let mut ended = 0usize;
+        for pid in pids {
+            if crate::win::terminate_pid(pid) {
+                ended += 1;
+            }
+        }
+        // Wait briefly so the next state read already shows Roblox as closed.
+        for _ in 0..20 {
+            if crate::win::processes_named("RobloxPlayerBeta.exe").is_empty() {
+                break;
+            }
+            unsafe { crate::win::Sleep(10) };
+        }
+        ended
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
 /// True when a running Roblox Player process belongs to this install folder.
 pub fn roblox_running_from(install: &Install) -> bool {
     #[cfg(windows)]
@@ -153,6 +180,7 @@ pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Ins
                 // Fast path: keep the Windows tweaks, the FPS cap and the text
                 // size fresh and skip the optimize scan entirely.
                 crate::tweaks::apply(&mut Report::default());
+                let _ = crate::roblox_settings::apply();
                 let _ = crate::fps::apply();
                 let _ = crate::textsize::apply();
                 (install, Report::default(), status)

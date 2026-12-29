@@ -602,7 +602,8 @@ struct AppSettings {
     font: String,
     overlay: bool,
     cursor_size: u16,
-    /// Cursor source id: empty for Miden Aura, `v:<n>` or `l:<slug>`.
+    /// Cursor source id: empty for the default cursor (anonymous 45), `aura`,
+    /// `v:<n>` or `l:<slug>`.
     cursor: String,
     /// Roblox Text Size: 1 Small (default) to 4 Largest.
     text_size: u8,
@@ -721,9 +722,7 @@ fn write_app_settings_in(dir: &Path, s: &AppSettings) -> Result<(), &'static str
     if s.cursor_size != default_cursor_size() {
         pairs.push(("cursorSize".to_string(), Json::Num(s.cursor_size.to_string())));
     }
-    // "aura" is only recorded at a custom size: there it keeps the resized
-    // Aura apart from a legacy custom PNG; at the default size it is implicit.
-    if !s.cursor.is_empty() && !(s.cursor == "aura" && s.cursor_size == default_cursor_size()) {
+    if !s.cursor.is_empty() {
         pairs.push(("cursor".to_string(), Json::Str(s.cursor.clone())));
     }
     if s.text_size != TEXT_SIZE_DEFAULT {
@@ -780,7 +779,7 @@ fn set_app_font_in(dir: &Path, name: &str) -> Result<(), &'static str> {
     write_app_settings_in(dir, &s)
 }
 
-/// Save the Roblox UI font choice. "Minimal" is the default.
+/// Save the Roblox UI font choice. "Black Ops One" is the default.
 pub fn set_app_font(name: &str) -> Result<(), &'static str> {
     set_app_font_in(&data_dir(), name)
 }
@@ -902,7 +901,9 @@ pub struct FontChoice {
 }
 
 /// Default Roblox UI font.
-pub const FONT_DEFAULT: &str = "Minimal";
+pub const FONT_DEFAULT: &str = "Black Ops One";
+/// Bundled fallback font kept in the Fonts menu.
+pub const FONT_MINIMAL: &str = "Minimal";
 /// Roblox's own UI font.
 pub const FONT_ORIGINAL: &str = "Builder Sans";
 /// Font files in Roblox's `content/fonts` that carry the UI text.
@@ -943,9 +944,10 @@ pub fn mapped_family_json(name: &str) -> String {
     out
 }
 
-/// Font menu. Minimal is the default; Builder Sans restores Roblox's own
+/// Font menu. Black Ops One is the default; Builder Sans restores Roblox's own
 /// files; the rest are families that Roblox already ships in content/fonts.
 pub const FONTS: &[FontChoice] = &[
+    FontChoice { name: "Black Ops One", faces: ["", "", "", ""] },
     FontChoice { name: "Minimal", faces: ["", "", "", ""] },
     FontChoice { name: "Builder Sans", faces: ["", "", "", ""] },
     FontChoice { name: "Montserrat", faces: ["Montserrat-Regular.ttf", "Montserrat-Medium.ttf", "Montserrat-Bold.ttf", "Montserrat-Black.ttf"] },
@@ -968,6 +970,8 @@ pub fn font_choice(name: &str) -> Option<&'static FontChoice> {
 /// Where a UI font's bytes come from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FontSource {
+    /// Bundled Black Ops One, the default UI font.
+    BlackOps,
     /// Bundled Minimal, written into the Builder Sans UI slot.
     Minimal,
     /// Roblox's own Builder Sans Regular file from the backup.
@@ -981,7 +985,8 @@ pub enum FontSource {
 impl FontSource {
     pub fn name(&self) -> &str {
         match self {
-            FontSource::Minimal => FONT_DEFAULT,
+            FontSource::BlackOps => FONT_DEFAULT,
+            FontSource::Minimal => FONT_MINIMAL,
             FontSource::Original => FONT_ORIGINAL,
             FontSource::Roblox(name) => name,
             FontSource::Custom(name) => name,
@@ -1336,10 +1341,10 @@ fn font_cap_ratio(data: &[u8]) -> Option<f32> {
     }
 }
 
-/// Target cap-height share: Miden's default Minimal font.
+/// Target cap-height share: Miden's default Black Ops One font.
 fn default_font_cap_ratio() -> f32 {
     static RATIO: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *RATIO.get_or_init(|| font_cap_ratio(assets::FONT_MINIMAL).unwrap_or(0.6))
+    *RATIO.get_or_init(|| font_cap_ratio(assets::FONT_BLACK_OPS).unwrap_or(0.6))
 }
 
 fn font_checksum(data: &[u8]) -> u32 {
@@ -1788,7 +1793,8 @@ pub fn font_source_in(dir: &Path, name: &str) -> Option<FontSource> {
     }
     if let Some(f) = FONTS.iter().find(|f| f.name.eq_ignore_ascii_case(wanted)) {
         return Some(match f.name {
-            FONT_DEFAULT => FontSource::Minimal,
+            FONT_DEFAULT => FontSource::BlackOps,
+            FONT_MINIMAL => FontSource::Minimal,
             FONT_ORIGINAL => FontSource::Original,
             other => FontSource::Roblox(other),
         });
@@ -1910,8 +1916,8 @@ pub fn add_cloud_custom_font(bytes: &[u8], hint: &str) -> Result<String, &'stati
     add_cloud_custom_font_in(&data_dir(), bytes, hint)
 }
 
-/// Remove one saved custom font. When it is the active font, Minimal becomes
-/// active again. Returns true when it was active.
+/// Remove one saved custom font. When it is the active font, Black Ops One
+/// becomes active again. Returns true when it was active.
 pub fn remove_custom_font_in(dir: &Path, name: &str) -> Result<bool, &'static str> {
     let wanted = name.trim();
     let list = custom_fonts_all_in(dir);
@@ -1921,7 +1927,7 @@ pub fn remove_custom_font_in(dir: &Path, name: &str) -> Result<bool, &'static st
     let entry_name = entry.name.clone();
     let path = entry.path.clone();
     // Read the active font before the file is gone: once it is removed, the
-    // saved font name no longer resolves and would read back as Minimal.
+    // saved font name no longer resolves and would read back as Black Ops One.
     let mut s = app_settings_in(dir);
     let active = s.font == entry_name;
     fs::remove_file(&path).map_err(|_| "could not remove the file.")?;
@@ -1985,11 +1991,12 @@ pub fn cached_roblox_font_in(cache: &Path, face: &str) -> Option<Vec<u8>> {
     fs::read(cache.join(face)).ok()
 }
 
-/// Source bytes for a font preview: the bundled Minimal, Roblox's original
+/// Source bytes for a font preview: bundled Black Ops One or Minimal, Roblox's original
 /// Builder Sans, a cached built-in face from Miden's roblox-fonts folder, or
 /// a saved custom font from Miden's fonts folder.
 pub fn font_preview_bytes(name: &str, install: Option<&crate::model::Install>, backup: Option<&Path>) -> Option<Vec<u8>> {
     match font_source(name)? {
+        FontSource::BlackOps => Some(assets::FONT_BLACK_OPS.to_vec()),
         FontSource::Minimal => Some(assets::FONT_MINIMAL.to_vec()),
         FontSource::Original => {
             let raw = if let Some(dir) = backup {
@@ -2419,6 +2426,74 @@ pub fn migrate_cursor_names() -> usize {
     migrate_cursor_names_in(&data_dir())
 }
 
+/// Remove cloud-saved copies of cursors and fonts that are built in now:
+/// anonymous 45 (`anonymous-45`) and Black Ops One (and any other built-in
+/// font name). The active cursor and cursor favorites move to the bundled
+/// anonymous 45. Imported files without a cloud marker stay untouched. Safe
+/// to call at every start; returns how many items or settings changed.
+pub fn migrate_builtin_cloud_items_in(dir: &Path) -> usize {
+    let mut changed = 0usize;
+    let default_id = format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT);
+    let ldir = cursor_library_dir_in(dir);
+    let old_png = ldir.join("anonymous-45.png");
+    let old_cloud = cursor_cloud_marker_in(dir, "anonymous-45");
+    let mut cursor_removed = false;
+    if old_cloud.is_file() && (!old_png.is_file() || fs::remove_file(&old_png).is_ok()) && fs::remove_file(&old_cloud).is_ok() {
+        cursor_removed = true;
+        changed += 1;
+    }
+
+    let mut removed_fonts: Vec<String> = Vec::new();
+    for font in custom_fonts_all_in(dir) {
+        let cloud = font_cloud_marker_in(dir, &font.slug);
+        if !cloud.is_file() || font_choice(&font.name).is_none() {
+            continue;
+        }
+        if fs::remove_file(&font.path).is_err() {
+            continue;
+        }
+        let _ = fs::remove_file(&cloud);
+        let _ = fs::remove_file(font_name_marker_in(dir, &font.slug));
+        removed_fonts.push(font.name.to_ascii_lowercase());
+        changed += 1;
+    }
+
+    let mut s = app_settings_in(dir);
+    let old_cursor = s.cursor.clone();
+    if cursor_removed && s.cursor == "l:anonymous-45" {
+        s.cursor = default_id.clone();
+    }
+    let old_favorites = s.favorite_cursors.clone();
+    if cursor_removed {
+        let mut favorites: Vec<String> = Vec::new();
+        for fav in &old_favorites {
+            let mapped = if fav == "l:anonymous-45" { default_id.clone() } else { fav.clone() };
+            if !favorites.contains(&mapped) {
+                favorites.push(mapped);
+            }
+        }
+        s.favorite_cursors = favorites;
+    }
+    let old_font = s.font.clone();
+    if let Some(font) = FONTS.iter().map(|choice| choice.name).find(|name| removed_fonts.iter().any(|removed| removed.eq_ignore_ascii_case(name))) {
+        if s.font.eq_ignore_ascii_case(font) {
+            s.font = font.to_string();
+        }
+    }
+    let settings_changed = s.cursor != old_cursor || s.favorite_cursors != old_favorites || s.font != old_font;
+    if settings_changed {
+        if write_app_settings_in(dir, &s).is_ok() {
+            changed += 1;
+        }
+    }
+    changed
+}
+
+/// Clean built-in cloud copies in the real profile folder.
+pub fn migrate_builtin_cloud_items() -> usize {
+    migrate_builtin_cloud_items_in(&data_dir())
+}
+
 fn active_cursor_path_in(dir: &Path) -> PathBuf {
     cursors_dir_in(dir).join(CUSTOM_CURSOR)
 }
@@ -2450,8 +2525,14 @@ pub fn saved_cursor() -> Option<Vec<u8>> {
     saved_cursor_in(&data_dir())
 }
 
+/// The default cursor: anonymous 45, fitted to the default cursor size.
+pub fn default_cursor_source() -> CursorSource {
+    CursorSource::Variant(crate::assets::DEFAULT_CURSOR_VARIANT)
+}
+
 /// Where the active cursor comes from. A recorded source wins when its file
-/// still exists; otherwise a saved PNG counts as a legacy custom cursor.
+/// still exists; otherwise a saved PNG counts as a legacy custom cursor and a
+/// fresh profile uses the default cursor (anonymous 45).
 pub fn cursor_source_in(dir: &Path) -> CursorSource {
     let id = app_settings_in(dir).cursor;
     if let Some(src) = CursorSource::parse(&id) {
@@ -2463,7 +2544,7 @@ pub fn cursor_source_in(dir: &Path) -> CursorSource {
     if saved_cursor_in(dir).is_some() {
         CursorSource::Custom
     } else {
-        CursorSource::Aura
+        default_cursor_source()
     }
 }
 
@@ -2520,7 +2601,7 @@ fn select_aura_in(dir: &Path) -> Result<(), &'static str> {
     let mut s = app_settings_in(dir);
     if s.cursor_size == default_cursor_size() {
         restore_cursor_in(dir, None)?;
-        s.cursor.clear();
+        s.cursor = "aura".to_string();
         return write_app_settings_in(dir, &s);
     }
     let out = normalized_cursor(CURSOR_VARIANTS[0].1, s.cursor_size)?;
@@ -2544,13 +2625,22 @@ pub fn select_cursor_library(slug: &str) -> Result<(), &'static str> {
     select_cursor_source_in(&data_dir(), &CursorSource::Library(slug.to_string()))
 }
 
-/// Go back to Miden's own cursor.
+/// Go back to Miden's own Aura cursor.
 pub fn select_cursor_aura() -> Result<(), &'static str> {
     select_cursor_source_in(&data_dir(), &CursorSource::Aura)
 }
 
-/// Remove one saved library cursor. If it is active, Miden Aura comes back.
-/// Returns true when the removed cursor was the active one.
+/// Make the default cursor (anonymous 45) active at the saved cursor size.
+pub fn select_cursor_default() -> Result<(), &'static str> {
+    select_cursor_source_in(&data_dir(), &default_cursor_source())
+}
+
+fn select_default_cursor_in(dir: &Path) -> Result<(), &'static str> {
+    select_cursor_source_in(dir, &default_cursor_source())
+}
+
+/// Remove one saved library cursor. If it is active, the default cursor
+/// (anonymous 45) comes back. Returns true when it was the active one.
 pub fn remove_library_cursor_in(dir: &Path, slug: &str) -> Result<bool, &'static str> {
     if !is_slug(slug) {
         return Err("unknown cursor.");
@@ -2565,7 +2655,7 @@ pub fn remove_library_cursor_in(dir: &Path, slug: &str) -> Result<bool, &'static
     fs::remove_file(&path).map_err(|_| "could not remove the file.")?;
     let _ = fs::remove_file(cursor_cloud_marker_in(dir, slug));
     if active {
-        select_aura_in(dir)?;
+        select_default_cursor_in(dir)?;
     }
     Ok(active)
 }
@@ -2593,6 +2683,16 @@ fn cursor_bytes_in(dir: &Path, rel: &str) -> Vec<u8> {
         if let Ok(data) = fs::read(active_cursor_path_in(dir)) {
             if is_png(&data) {
                 return data;
+            }
+        }
+        // The default cursor has no saved PNG on a fresh profile: fit its
+        // built-in artwork to the saved cursor size. An explicit Aura at the
+        // default size uses its bundled slot below.
+        if let CursorSource::Variant(i) = cursor_source_in(dir) {
+            if let Some((_, png)) = CURSOR_VARIANTS.get(i) {
+                if let Ok(out) = normalized_cursor(png, cursor_size_in(dir)) {
+                    return out;
+                }
             }
         }
     }
@@ -2636,8 +2736,10 @@ pub fn set_cursor_size_in(dir: &Path, px: u16) -> Result<(), &'static str> {
     let src = cursor_source_in(dir);
     let mut s = app_settings_in(dir);
     s.cursor_size = px;
-    if src == CursorSource::Aura {
-        s.cursor = if px == default_cursor_size() { String::new() } else { "aura".to_string() };
+    if src != CursorSource::Custom {
+        // Keep the source explicit so a saved PNG at the default size never
+        // reads back as a legacy custom cursor.
+        s.cursor = src.id();
     }
     write_app_settings_in(dir, &s)?;
     refit_source_in(dir, &src, px)
@@ -2978,7 +3080,7 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                 cursor_size = Some(n);
             }
             "cursorSource" => match value {
-                Json::Null => cursor_source = Some("aura".to_string()),
+                Json::Null => cursor_source = Some(default_cursor_source().id()),
                 Json::Str(s) => {
                     if CursorSource::parse(&s).is_some() || s == "custom" {
                         cursor_source = Some(s);
@@ -3156,7 +3258,7 @@ fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
         other => other,
     });
     match &bundle.cursor {
-        CursorPart::Bundled => select_aura_in(dir)?,
+        CursorPart::Bundled => select_default_cursor_in(dir)?,
         CursorPart::Png(png) => {
             let usable = match &wanted_source {
                 Some(CursorSource::Variant(i)) => *i >= 1 && *i < CURSOR_VARIANTS.len(),
@@ -3221,9 +3323,10 @@ fn reset_all_in(dir: &Path) -> Result<(), &'static str> {
     reset_settings_in(dir)
 }
 
-/// Back to the defaults: default ClientSettings, bundled cursors, default
-/// cursor size, FPS 1004, the Minimal font, overlay on, Text Size Small (the
-/// lowest slider step), and the saved cursor library and custom fonts removed.
+/// Back to the defaults: default ClientSettings, bundled default cursor,
+/// default cursor size, FPS 1004, the Black Ops One font, overlay on, Text
+/// Size Small (the lowest slider step), and the saved cursor library and
+/// custom fonts removed.
 pub fn reset_all() -> Result<(), &'static str> {
     reset_all_in(&data_dir())
 }
@@ -3356,9 +3459,15 @@ mod tests {
     fn cursor_pick_resizes_to_the_aura_size_and_keeps_the_gallery_index() {
         let dir = temp_dir("cursors");
         let target = default_cursor_size();
-        assert!((12..=40).contains(&target), "aura size {target}");
-        assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
-        assert_eq!(cursor_variant_index_in(&dir), 0);
+        assert!((12..=40).contains(&target), "default size {target}");
+        // A fresh profile starts on anonymous 45 without writing a PNG.
+        assert_eq!(cursor_source_in(&dir), default_cursor_source());
+        assert_eq!(cursor_source_in(&dir).label(), "anonymous 45");
+        assert_eq!(cursor_variant_index_in(&dir), crate::assets::DEFAULT_CURSOR_VARIANT);
+        assert!(!has_custom_cursor_in(&dir));
+        let default_png = cursor_bytes_in(&dir, CURSOR_SLOTS[0]);
+        assert_eq!(crate::png::visible_px(&default_png), Some(target as u32));
+        assert_eq!(default_png, normalized_cursor(CURSOR_VARIANTS[crate::assets::DEFAULT_CURSOR_VARIANT].1, target).unwrap());
 
         // Pick a gallery variant: the saved PNG is resized to the aura size.
         select_cursor_source_in(&dir, &CursorSource::Variant(3)).unwrap();
@@ -3379,9 +3488,10 @@ mod tests {
         }
         assert_eq!(app_settings_in(&dir).cursor, "v:3");
 
-        // Back to Aura clears the active PNG and the recorded source.
+        // Back to Aura clears the active PNG and records Aura explicitly.
         select_cursor_source_in(&dir, &CursorSource::Aura).unwrap();
         assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
+        assert_eq!(app_settings_in(&dir).cursor, "aura");
         assert!(!has_custom_cursor_in(&dir));
         assert_eq!(cursor_bytes_in(&dir, CURSOR_SLOTS[0]), bundled_cursor(CURSOR_SLOTS[0]).unwrap().to_vec());
         assert!(select_cursor_source_in(&dir, &CursorSource::Variant(999)).is_err());
@@ -3426,10 +3536,11 @@ mod tests {
         // Removing an inactive library cursor keeps the active one.
         assert_eq!(remove_library_cursor_in(&dir, "prism-hex-2"), Ok(false));
         assert_eq!(cursor_source_in(&dir), CursorSource::Library("prism-hex".to_string()));
-        // Removing the active one brings Miden Aura back.
+        // Removing the active one brings the default cursor (anonymous 45) back.
         assert_eq!(remove_library_cursor_in(&dir, "prism-hex"), Ok(true));
-        assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
-        assert!(!has_custom_cursor_in(&dir));
+        assert_eq!(cursor_source_in(&dir), default_cursor_source());
+        assert_eq!(app_settings_in(&dir).cursor, format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT));
+        assert!(has_custom_cursor_in(&dir));
         assert_eq!(remove_library_cursor_in(&dir, "prism-hex"), Err("unknown cursor."));
         assert_eq!(cursor_library_in(&dir).len(), 1);
         let _ = fs::remove_dir_all(&dir);
@@ -3441,6 +3552,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let target = default_cursor_size();
         let big = if target < CURSOR_SIZE_MAX { target + 6 } else { target - 6 };
+        select_cursor_source_in(&dir, &CursorSource::Aura).unwrap();
         set_cursor_size_in(&dir, big).unwrap();
         assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
         assert_eq!(cursor_variant_index_in(&dir), 0, "Aura tile stays selected");
@@ -3453,11 +3565,11 @@ mod tests {
         assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(big as u32));
         select_cursor_source_in(&dir, &CursorSource::Aura).unwrap();
         assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(big as u32));
-        // Back at the default size Aura is bundled again: no file, no id.
+        // Back at the default size Aura is bundled again: no PNG, explicit id.
         set_cursor_size_in(&dir, target).unwrap();
         assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
         assert!(!has_custom_cursor_in(&dir));
-        assert!(app_settings_in(&dir).cursor.is_empty());
+        assert_eq!(app_settings_in(&dir).cursor, "aura");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3531,10 +3643,12 @@ mod tests {
     }
 
     #[test]
-    fn font_setting_defaults_to_minimal_and_shares_miden_json() {
+    fn font_setting_defaults_to_black_ops_one_and_shares_miden_json() {
         let dir = temp_dir("font");
         fs::create_dir_all(&dir).unwrap();
-        assert_eq!(app_settings_in(&dir).font, "Minimal");
+        assert_eq!(app_settings_in(&dir).font, "Black Ops One");
+        assert_eq!(font_source_in(&dir, "Black Ops One"), Some(FontSource::BlackOps));
+        assert_eq!(font_source_in(&dir, "Minimal"), Some(FontSource::Minimal));
         assert_eq!(app_settings_in(&dir).fps, 1004);
         set_app_font_in(&dir, "montserrat").unwrap();
         assert_eq!(app_settings_in(&dir).font, "Montserrat");
@@ -3544,8 +3658,12 @@ mod tests {
         assert_eq!(app_settings_in(&dir).fps, 144);
         assert!(set_app_font_in(&dir, "NoSuchFont").is_err());
         assert_eq!(app_settings_in(&dir).font, "Montserrat");
-        // Back to Minimal with a custom FPS: only fps stays in the file.
+        // Minimal is a normal non-default choice and is recorded in the file.
         set_app_font_in(&dir, "Minimal").unwrap();
+        assert_eq!(app_settings_in(&dir).font, "Minimal");
+        assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"fps\": 144,\n  \"font\": \"Minimal\"\n}");
+        // Back to Black Ops One with a custom FPS: only fps stays in the file.
+        set_app_font_in(&dir, "Black Ops One").unwrap();
         assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"fps\": 144\n}");
         set_app_fps_in(&dir, 1004).unwrap();
         assert!(!dir.join("miden.json").exists());
@@ -3566,6 +3684,7 @@ mod tests {
         assert!(!is_font(&assets::FONT_MINIMAL[..200]), "a truncated font is rejected");
         assert_eq!(add_custom_font_in(&dir, TINY_PNG, "fake"), Err("not a valid TTF or OTF font file."));
 
+        let fitted_minimal = fit_font_to_default(assets::FONT_MINIMAL).unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
         let name = add_custom_font_in(&dir, assets::FONT_MINIMAL, "My Display.ttf").unwrap();
         assert_eq!(name, "My Display");
         let files: Vec<String> = fs::read_dir(fonts_dir_in(&dir)).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
@@ -3573,7 +3692,7 @@ mod tests {
         let list = custom_fonts_in(&dir);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].name, "My Display");
-        assert_eq!(fs::read(&list[0].path).unwrap(), assets::FONT_MINIMAL);
+        assert_eq!(fs::read(&list[0].path).unwrap(), fitted_minimal);
         // The same bytes again reuse the saved font instead of duplicating it.
         assert_eq!(add_custom_font_in(&dir, assets::FONT_MINIMAL, "other name").unwrap(), "My Display");
         assert_eq!(custom_fonts_in(&dir).len(), 1);
@@ -3583,17 +3702,15 @@ mod tests {
         set_app_font_in(&dir, "My Display").unwrap();
         assert_eq!(app_settings_in(&dir).font, "My Display");
         assert!(font_names_in(&dir).contains(&"My Display".to_string()));
-        // Names that collide with a built-in get a suffix.
-        let second = add_custom_font_in(&dir, &{
-            let mut v = assets::FONT_MINIMAL.to_vec();
-            v.extend_from_slice(b"tail");
-            v
-        }, "Roboto").unwrap();
+        // Names that collide with a built-in get a suffix. Black Ops One is
+        // already the default visual size, so it stays byte-identical and
+        // differs from the fitted Minimal copy above.
+        let second = add_custom_font_in(&dir, assets::FONT_BLACK_OPS, "Roboto").unwrap();
         assert_eq!(second, "Roboto 2");
 
-        // Removing the active custom font falls back to Minimal.
+        // Removing the active custom font falls back to Black Ops One.
         assert_eq!(remove_custom_font_in(&dir, "My Display"), Ok(true));
-        assert_eq!(app_settings_in(&dir).font, "Minimal");
+        assert_eq!(app_settings_in(&dir).font, "Black Ops One");
         assert!(!font_names_in(&dir).contains(&"My Display".to_string()));
         assert_eq!(remove_custom_font_in(&dir, "My Display"), Err("unknown font."));
         assert_eq!(remove_custom_font_in(&dir, "Roboto 2"), Ok(false));
@@ -3728,21 +3845,21 @@ mod tests {
         apply_bundle_in(&dir, &parse_bundle(default_bundle).unwrap()).unwrap();
         let s = app_settings_in(&dir);
         assert_eq!(s.fps, 1004);
-        assert_eq!(s.font, "Minimal");
-        assert_eq!(s.cursor, "");
+        assert_eq!(s.font, "Black Ops One");
+        assert_eq!(s.cursor, format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT));
         assert_eq!(s.cursor_size, 14);
-        assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
-        assert!(!has_custom_cursor_in(&dir));
+        assert_eq!(cursor_source_in(&dir), default_cursor_source());
+        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(14));
         assert!(!settings_custom_in(&dir));
         // Without a cursorSize the bundle keeps the saved size, so a null
-        // cursor becomes Aura at that size (a resized Aura PNG).
+        // cursor becomes the default cursor at that size.
         set_cursor_size_in(&dir, 30).unwrap();
         apply_bundle_in(&dir, &parse_bundle("{\"cursor\": null}").unwrap()).unwrap();
-        assert_eq!(app_settings_in(&dir).cursor, "aura");
-        assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
+        assert_eq!(app_settings_in(&dir).cursor, format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT));
+        assert_eq!(cursor_source_in(&dir), default_cursor_source());
         assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(30));
         set_cursor_size_in(&dir, 14).unwrap();
-        assert!(!has_custom_cursor_in(&dir));
+        assert!(has_custom_cursor_in(&dir));
 
         // An older bundle with only a raw cursor PNG still works: it lands in
         // the library and becomes the active, resized cursor.
@@ -3819,11 +3936,9 @@ mod tests {
         let _hidden = hidden_guard();
         let dir = temp_dir("collide");
         fs::create_dir_all(&dir).unwrap();
-        // A second valid font: Minimal plus trailing padding, so the bytes differ.
-        let mut other_storage = assets::FONT_MINIMAL.to_vec();
-        other_storage.extend_from_slice(b"another font");
-        let other_font: &[u8] = &other_storage;
-        // Local state: a "Bebas Neue" that is really Minimal, and a saved
+        // A second valid font with different bytes: Black Ops One.
+        let other_font: &[u8] = assets::FONT_BLACK_OPS;
+        // Local state: a "Bebas Neue" made from Minimal, and a saved
         // "prism-hex" cursor that is gallery image 3.
         assert_eq!(add_custom_font_in(&dir, assets::FONT_MINIMAL, "Bebas Neue").unwrap(), "Bebas Neue");
         assert_eq!(add_library_cursor_in(&dir, "prism-hex", gallery_png(3)).unwrap(), "prism-hex");
@@ -3967,6 +4082,56 @@ mod tests {
     }
 
     #[test]
+    fn builtin_cloud_copies_are_removed_and_settings_point_to_bundled() {
+        let dir = temp_dir("builtin_cloud");
+        fs::create_dir_all(&dir).unwrap();
+        // Cloud copies saved when anonymous 45 and Black Ops One were cloud items.
+        let old_png = cursor_library_dir_in(&dir).join("anonymous-45.png");
+        fs::create_dir_all(cursor_library_dir_in(&dir)).unwrap();
+        fs::write(&old_png, gallery_png(4)).unwrap();
+        fs::write(cursor_cloud_marker_in(&dir, "anonymous-45"), b"cloud").unwrap();
+        let _ = add_cloud_custom_font_in(&dir, assets::FONT_MINIMAL, "black-ops-one").unwrap();
+        let dir_fonts = fonts_dir_in(&dir);
+        let cloud_font = custom_fonts_all_in(&dir)[0].clone();
+        fs::write(font_name_marker_in(&dir, &cloud_font.slug), "Black Ops One").unwrap();
+        // A normal cloud font and a hand-imported anonymous 45 stay.
+        let kept_font = add_cloud_custom_font_in(&dir, assets::FONT_BLACK_OPS, "Kumbh Sans").unwrap();
+        let mut s = AppSettings::default();
+        s.cursor = "l:anonymous-45".to_string();
+        s.favorite_cursors = vec!["v:17".to_string(), "l:anonymous-45".to_string(), "v:18".to_string()];
+        s.font = "Black Ops One".to_string();
+        s.favorite_fonts = vec!["Black Ops One".to_string()];
+        write_app_settings_in(&dir, &s).unwrap();
+
+        assert!(migrate_builtin_cloud_items_in(&dir) >= 2);
+        assert!(!old_png.exists());
+        assert!(!cursor_cloud_marker_in(&dir, "anonymous-45").exists());
+        assert!(!dir_fonts.join(format!("{}.ttf", cloud_font.slug)).exists());
+        assert!(!dir_fonts.join(format!("{}.otf", cloud_font.slug)).exists());
+        assert!(!dir_fonts.join(format!("{}.cloud", cloud_font.slug)).exists());
+        let names: Vec<String> = custom_fonts_in(&dir).into_iter().map(|f| f.name).collect();
+        assert_eq!(names, vec![kept_font.clone()], "only the non-built-in cloud font stays");
+        let s = app_settings_in(&dir);
+        assert_eq!(s.cursor, format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT));
+        assert_eq!(s.favorite_cursors, vec!["v:17".to_string(), "v:18".to_string()]);
+        assert_eq!(font_source_in(&dir, &s.font), Some(FontSource::BlackOps));
+        assert_eq!(s.favorite_fonts, vec!["Black Ops One".to_string()]);
+        assert_eq!(migrate_builtin_cloud_items_in(&dir), 0, "a second pass changes nothing");
+
+        // A hand-imported cursor named anonymous 45 has no cloud marker and stays.
+        let custom_png = cursor_library_dir_in(&dir).join("anonymous-45.png");
+        fs::write(&custom_png, gallery_png(9)).unwrap();
+        let mut s = AppSettings::default();
+        s.cursor = "l:anonymous-45".to_string();
+        s.favorite_cursors = vec!["l:anonymous-45".to_string()];
+        write_app_settings_in(&dir, &s).unwrap();
+        assert_eq!(migrate_builtin_cloud_items_in(&dir), 0);
+        assert!(custom_png.is_file());
+        assert_eq!(cursor_source_in(&dir), CursorSource::Library("anonymous-45".to_string()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn reset_all_returns_text_size_to_small_and_clears_hidden() {
         let _hidden = hidden_guard();
         clear_session_hidden();
@@ -4041,16 +4206,16 @@ mod tests {
 
     #[test]
     fn fonts_are_fitted_to_the_default_visual_size() {
-        // Minimal is the reference: it must stay byte-identical.
-        assert!(fit_font_to_default(assets::FONT_MINIMAL).is_none());
-        // A 0.70 cap-height font is 17% taller than Minimal (0.599): its em is
-        // enlarged so Roblox draws it at the same visual size.
+        // Black Ops One is the reference: it must stay byte-identical.
+        assert!(fit_font_to_default(assets::FONT_BLACK_OPS).is_none());
+        // A 0.70 cap-height font is taller than Black Ops One (0.648): its em
+        // is enlarged so Roblox draws it at the same visual size.
         let raw = synth_font(1000, 700);
         let fitted = fit_font_to_default(&raw).expect("a taller font is fitted");
-        assert_eq!(font_upm(&fitted), 1169);
+        assert_eq!(font_upm(&fitted), 1080);
         let (_, os2, _) = font_table(&fitted, b"OS/2").unwrap();
         let ratio = be16(&fitted, os2 + 88).unwrap() as f32 / font_upm(&fitted) as f32;
-        assert!((ratio - 0.599).abs() < 0.002, "cap ratio matches Minimal: {ratio}");
+        assert!((ratio - 0.648).abs() < 0.002, "cap ratio matches Black Ops One: {ratio}");
         assert_eq!(font_checksum(&fitted), 0xB1B0_AFBA, "font checksum stays valid");
         assert!(fit_font_to_default(&fitted).is_none(), "a fitted font is stable");
         assert!(fit_font_to_default(b"not a font").is_none());
@@ -4061,7 +4226,7 @@ mod tests {
         let (_, os2, _) = font_table(&cff_tall, b"OS/2").unwrap();
         cff_tall[os2 + 88..os2 + 90].copy_from_slice(&700u16.to_be_bytes());
         let fitted_cff = fit_font_to_default(&cff_tall).expect("a taller CFF font is fitted");
-        assert_eq!(font_upm(&fitted_cff), 1169);
+        assert_eq!(font_upm(&fitted_cff), 1080);
         assert!(is_font(&fitted_cff), "the rebuilt sfnt keeps every required table");
         assert_eq!(font_checksum(&fitted_cff), 0xB1B0_AFBA, "the rebuilt font checksum is valid");
         let (_, cff_off, cff_len) = font_table(&fitted_cff, b"CFF ").unwrap();
@@ -4073,11 +4238,11 @@ mod tests {
         let entries = cff_parse_dict(&cff[tops[0].0..tops[0].1]).unwrap();
         let fm = entries.iter().find(|e| e.op == 0x0c07).expect("CFF FontMatrix is written");
         assert_eq!(fm.nums.len(), 6);
-        assert!((fm.nums[0] - 1.0 / 1169.0).abs() < 1e-6, "FontMatrix x scale is 1/unitsPerEm");
-        assert!((fm.nums[3] - 1.0 / 1169.0).abs() < 1e-6, "FontMatrix y scale is 1/unitsPerEm");
+        assert!((fm.nums[0] - 1.0 / 1080.0).abs() < 1e-6, "FontMatrix x scale is 1/unitsPerEm");
+        assert!((fm.nums[3] - 1.0 / 1080.0).abs() < 1e-6, "FontMatrix y scale is 1/unitsPerEm");
         assert_eq!((fm.nums[1], fm.nums[2], fm.nums[4], fm.nums[5]), (0.0, 0.0, 0.0, 0.0));
         let cff_ratio = font_cap_ratio(&fitted_cff).unwrap();
-        assert!((cff_ratio - 0.599).abs() < 0.002, "CFF cap ratio matches Minimal: {cff_ratio}");
+        assert!((cff_ratio - 0.648).abs() < 0.002, "CFF cap ratio matches Black Ops One: {cff_ratio}");
         assert!(fit_font_to_default(&fitted_cff).is_none(), "a fitted CFF font is stable");
 
         // Added fonts are stored fitted, deduplicate by fitted bytes, and old
@@ -4086,12 +4251,12 @@ mod tests {
         fs::create_dir_all(fonts_dir_in(&dir)).unwrap();
         let name = add_custom_font_in(&dir, &raw, "Tall.ttf").unwrap();
         let stored = fs::read(fonts_dir_in(&dir).join("tall.otf")).unwrap();
-        assert_eq!(font_upm(&stored), 1169);
+        assert_eq!(font_upm(&stored), 1080);
         assert_eq!(add_custom_font_in(&dir, &raw, "Tall.ttf").unwrap(), name);
         assert_eq!(custom_fonts_in(&dir).len(), 1);
         fs::write(fonts_dir_in(&dir).join("legacy.ttf"), &raw).unwrap();
         assert_eq!(refit_custom_fonts_in(&dir), 1);
-        assert_eq!(font_upm(&fs::read(fonts_dir_in(&dir).join("legacy.ttf")).unwrap()), 1169);
+        assert_eq!(font_upm(&fs::read(fonts_dir_in(&dir).join("legacy.ttf")).unwrap()), 1080);
         assert_eq!(refit_custom_fonts_in(&dir), 0, "a second pass changes nothing");
         let _ = fs::remove_dir_all(&dir);
     }

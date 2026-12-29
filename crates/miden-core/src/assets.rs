@@ -5,7 +5,10 @@
 /// Contents of `ClientSettings/ClientAppSettings.json`.
 pub const CLIENT_APP_SETTINGS: &str = include_str!("../../../ClientSettings/ClientAppSettings.json");
 
-/// Default Roblox UI font: Minimal by Rita Escobar (dafont.com/minimal.font).
+/// Default Roblox UI font: Black Ops One (Google Fonts, SIL Open Font License).
+pub const FONT_BLACK_OPS: &[u8] = include_bytes!("../../../Fonts/BlackOpsOne-Regular.ttf");
+
+/// Bundled Minimal font by Rita Escobar (dafont.com/minimal.font).
 pub const FONT_MINIMAL: &[u8] = include_bytes!("../../../Fonts/minimal.otf");
 
 /// Replacement `content/textures/face.png`: the Green Galaxy Gaze face
@@ -23,9 +26,13 @@ pub const BUILDER_ICONS: &str = "{\"name\":\"Builder Icons\",\"loadStrategy\":\"
 /// Index of Roblox's own cursor in `CURSOR_VARIANTS`; it is pinned first.
 pub const ROBLOX_CURSOR: usize = 17;
 
+/// Index of the default Miden cursor in `CURSOR_VARIANTS`.
+pub const DEFAULT_CURSOR_VARIANT: usize = 18;
+
 /// Cursor variants for the four KeyboardMouse slots. The first one is Miden's
 /// bundled aura cursor. The rest are picks from osuskinner.com/interface/cursor,
-/// plus Roblox's original 64 px arrow at `ROBLOX_CURSOR`.
+/// Roblox's original 64 px arrow at `ROBLOX_CURSOR`, and the default cursor
+/// `anonymous 45` at `DEFAULT_CURSOR_VARIANT`.
 pub const CURSOR_VARIANTS: &[(&str, &[u8])] = &[
     ("Miden Aura", include_bytes!("../../../Cursors/KeyboardMouse/ArrowCursor.png")),
     ("Lavender Ring", include_bytes!("../../../Cursors/Variants/s01.png")),
@@ -45,6 +52,7 @@ pub const CURSOR_VARIANTS: &[(&str, &[u8])] = &[
     ("Cobalt", include_bytes!("../../../Cursors/Variants/s15.png")),
     ("Coral Glow", include_bytes!("../../../Cursors/Variants/s16.png")),
     ("Roblox Default", include_bytes!("../../../Cursors/Roblox/ArrowCursor.png")),
+    ("anonymous 45", include_bytes!("../../../Cursors/Variants/s17.png")),
 ];
 
 /// Custom cursor files, relative to `content/textures/Cursors`.
@@ -104,8 +112,11 @@ mod tests {
         assert_eq!(crate::png::decode(FACE_PNG).map(|img| (img.w, img.h)), Some((128, 128)), "face.png is a 128 px decal");
         assert!(CURSOR_VARIANTS.len() >= 10, "expected a full cursor gallery");
         assert_eq!(CURSOR_VARIANTS[0].1, CURSORS[9].1, "variant 0 is the bundled aura cursor");
-        assert_eq!(ROBLOX_CURSOR, CURSOR_VARIANTS.len() - 1);
+        assert_eq!(ROBLOX_CURSOR, 17);
         assert_eq!(CURSOR_VARIANTS[ROBLOX_CURSOR].0, "Roblox Default");
+        assert_eq!(DEFAULT_CURSOR_VARIANT, 18);
+        assert_eq!(CURSOR_VARIANTS[DEFAULT_CURSOR_VARIANT].0, "anonymous 45");
+        assert!(FONT_BLACK_OPS.starts_with(&[0x00, 0x01, 0x00, 0x00]), "Black Ops One must be a TrueType font");
         assert_eq!(crate::png::decode(CURSOR_VARIANTS[ROBLOX_CURSOR].1).map(|img| (img.w, img.h)), Some((64, 64)), "Roblox's own arrow is 64 px");
         for (name, bytes) in CURSOR_VARIANTS {
             assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']), "variant {name} is not a PNG");
