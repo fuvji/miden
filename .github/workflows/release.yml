@@ -1,5 +1,13 @@
 name: release
 
+# Publishes the release: Windows Setup + portable zip, Linux tarball and a
+# SHA256SUMS.txt that covers them. macOS builds run in release-macos.yml on the
+# same tag. GitHub's macOS runners can stay queued for 15 minutes and then
+# cancel the job, and a cancelled job in this workflow would mark the release
+# run as failed, so the macOS jobs are kept out of here. A macOS queue timeout
+# can never fail this run; when the macOS builds finish they attach to the
+# release and refresh SHA256SUMS.txt so it covers the macOS tarballs too.
+
 on:
   push:
     tags:
@@ -77,61 +85,6 @@ jobs:
             dist/${{ matrix.artifact }}.*
             dist/Miden-Setup.exe
           if-no-files-found: error
-
-  # macOS runners can stay queued for a long time. These jobs never hold up the
-  # release: they wait for it to be published and then attach their tarball.
-  macos:
-    name: ${{ matrix.artifact }}
-    runs-on: macos-latest
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-apple-darwin
-            artifact: miden-macos-x64
-            test: false
-          - target: aarch64-apple-darwin
-            artifact: miden-macos-arm64
-            test: true
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - name: Test core
-        if: matrix.test
-        run: cargo test -p miden-core --target ${{ matrix.target }}
-
-      - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }}
-
-      - name: Package
-        run: |
-          mkdir -p dist/stage
-          cp "target/${{ matrix.target }}/release/miden-cli" dist/stage/miden
-          chmod 755 dist/stage/miden
-          tar -czf "dist/${{ matrix.artifact }}.tar.gz" -C dist/stage miden
-          rm -rf dist/stage
-
-      - name: Attach to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="$GITHUB_REF_NAME"
-          for attempt in $(seq 1 60); do
-            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release upload "$tag" "dist/${{ matrix.artifact }}.tar.gz" --repo "$GITHUB_REPOSITORY" --clobber
-              shasum -a 256 "dist/${{ matrix.artifact }}.tar.gz" | awk '{print $1}' > "dist/${{ matrix.artifact }}.tar.gz.sha256"
-              gh release upload "$tag" "dist/${{ matrix.artifact }}.tar.gz.sha256" --repo "$GITHUB_REPOSITORY" --clobber
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "release $tag was not published within 10 minutes" >&2
-          exit 1
 
   release:
     needs: build

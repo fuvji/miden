@@ -101,7 +101,7 @@ pub fn install_from(source_exe: &Path) -> Result<Report, String> {
 /// Same as `install_from`, but writes `version` to Apps & Features. A silent
 /// update runs from the old binary and installs the new exe, so it passes the
 /// new release's version instead of this build's `VERSION`.
-pub fn install_from_version(source_exe: &Path, version: &str) -> Result<Report, String> {
+fn install_from_version(source_exe: &Path, version: &str) -> Result<Report, String> {
     if !win::is_elevated() {
         return Err("Administrator rights are required to install Miden.".to_string());
     }
@@ -1037,12 +1037,21 @@ fn update_due(now: u64, last_ok: Option<u64>, last_attempt: Option<u64>, pending
 /// most every six hours after a successful check (forced with `force`). Only
 /// the installed copy updates unless forced, so development builds never
 /// overwrite a user install.
+///
+/// The new release's version is written to Apps & Features, not the running
+/// build's version, because the update runs from the old binary. On the
+/// installed copy this also repairs an Apps & Features version left by an
+/// older updater (before 1.16.1): if `DisplayVersion` names another version,
+/// the first Keep pass or window start sets it to this build's version, before
+/// the six-hour check gate and without a network call.
 pub fn auto_update_once(force: bool) -> Result<Option<String>, String> {
     auto_update(force, false)
 }
 
 /// GUI launch path: same as `auto_update_once(false)`, but a failed check or
-/// a pending update is retried on every launch instead of waiting.
+/// a pending update is retried on every launch instead of waiting. Like
+/// `auto_update_once`, it repairs an older Apps & Features version on the
+/// installed copy before the six-hour check gate.
 pub fn auto_update_on_launch() -> Result<Option<String>, String> {
     auto_update(false, true)
 }

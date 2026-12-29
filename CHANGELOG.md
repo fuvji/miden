@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.2 — 2026-12-29
+
+- **Release workflow hardened for macOS queue timeouts:** the macOS builds now run in their own `release-macos.yml` workflow on the same tag. Before, they ran inside `release.yml` with `continue-on-error`, but GitHub cancels macOS jobs that stay queued for 15 minutes, and a cancelled job still marked the release run as failed (v1.15.0 and v1.16.1). Now `release.yml` only builds Windows and Linux and publishes the release, so a macOS queue timeout cannot fail the release run. When the macOS runners pick the jobs up, `release-macos.yml` attaches both tarballs with their `.sha256` files, rebuilds `SHA256SUMS.txt` from every asset on the release (so it covers both macOS tarballs as well as Setup, the Windows zip and the Linux tarball), uploads it and checks every asset against it. A rerun of the failed jobs retries the macOS builds later.
+- **Updater tidy:** `install_from_version` is now private to `miden-core`, and the docs of `auto_update_once` and `auto_update_on_launch` state that the installed copy also repairs an Apps & Features version left by an older updater before the six-hour check gate.
+- **Checks:** workspace tests pass (105 core tests including the Apps & Features test), both workflows parse and pass actionlint, and the macOS publish script was tested against a mock release with both tarballs, one tarball and no tarballs.
+
+Built size: `Miden.exe` 1,263,104 bytes (1.26 MB).
+
 ## 1.16.1 — 2026-12-29
 
 - **Apps & Features shows the new version after a silent update:** the silent updater runs from the old `Miden.exe`, so before this fix it wrote the old build's version into Apps & Features. It now passes the new release's version to the installer, so the entry gets the new version as soon as the update lands. A copy that an older updater installed (for example 1.16.0 updating to this build) is repaired by this build on its next Miden Keep pass or window start, before the six-hour update check gate, so no reinstall is needed. A unit test checks that the installed entry gets the release version instead of the running build's version, that an old entry is repaired once, and that a missing entry is left alone.
