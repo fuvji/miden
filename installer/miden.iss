@@ -12,7 +12,7 @@
 
 #define MyAppName "Miden"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.15.0"
+  #define MyAppVersion "1.16.0"
 #endif
 #define MyAppPublisher "fuvji"
 #define MyAppURL "https://fuvji.github.io/miden/"

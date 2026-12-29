@@ -169,8 +169,8 @@ const CURSOR_INFO_X: f32 = 88.0;
 const CURSOR_PREVIEW_Y: f32 = 36.0;
 const CURSOR_PREVIEW: f32 = 62.0;
 const CS_Y: f32 = 96.0;
-const CS_X0: f32 = 136.0;
-const CS_X1: f32 = 374.0;
+const CS_X0: f32 = 122.0;
+const CS_X1: f32 = 390.0;
 const CURSOR_BTN_Y: f32 = 256.0;
 const CURSOR_STATUS_Y: f32 = 288.0;
 /// Search box in the header of the Cursors and Fonts panels.
@@ -202,7 +202,7 @@ const FONT_ROWS: usize = 6;
 const FONT_BTN_Y: f32 = 262.0;
 const FONT_STATUS_Y: f32 = 294.0;
 const TS_X0: f32 = 58.0;
-const TS_X1: f32 = 372.0;
+const TS_X1: f32 = 382.0;
 const TS_Y: f32 = 244.0;
 // Miden summary panel.
 const APP_BTN_Y: f32 = 186.0;
@@ -497,10 +497,14 @@ struct Panel {
     edit_dirty: bool,
     // Cursors
     cursor_png: Vec<u8>,
+    /// Visible content box of `cursor_png` as canvas fractions (x0, y0, x1, y1).
+    cursor_fit: Option<[f32; 4]>,
     c_size: u16,
     c_dragging: bool,
     c_scroll: usize,
     cells: Vec<(CursorCell, Vec<u8>)>,
+    /// Visible content box of each tile PNG, parallel to `cells`.
+    cell_fits: Vec<Option<[f32; 4]>>,
     /// Paint cache: favorites, saved item counts and names, the active cursor
     /// source and default size, the active font, the saved text size and
     /// whether that font can be removed. Refreshed when settings or lists
@@ -646,15 +650,15 @@ fn cursor_remove_box(s: f32) -> B {
 }
 
 fn cursor_track_box(s: f32) -> B {
-    bx(s, CS_X0 - 6.0, 84.0, CS_X1 - CS_X0 + 12.0, 26.0)
+    bx(s, CS_X0 - 6.0, CS_Y - 13.0, CS_X1 - CS_X0 + 12.0, 26.0)
 }
 
 fn cursor_minus_box(s: f32) -> B {
-    bx(s, 100.0, 86.0, 22.0, 22.0)
+    bx(s, 88.0, CS_Y - 11.0, 22.0, 22.0)
 }
 
 fn cursor_plus_box(s: f32) -> B {
-    bx(s, 386.0, 86.0, 22.0, 22.0)
+    bx(s, 402.0, CS_Y - 11.0, 22.0, 22.0)
 }
 
 fn tile_box(s: f32, i: usize) -> B {
@@ -669,11 +673,12 @@ fn text_minus_box(s: f32) -> B {
 }
 
 fn text_plus_box(s: f32) -> B {
-    bx(s, 384.0, 232.0, 24.0, 24.0)
+    bx(s, 400.0, 232.0, 24.0, 24.0)
 }
 
 fn text_track_box(s: f32) -> B {
-    bx(s, 44.0, 232.0, 336.0, 24.0)
+    // Symmetric around the rail (TS_X0..TS_X1): 14 px of slack on each side.
+    bx(s, TS_X0 - 14.0, TS_Y - 12.0, TS_X1 - TS_X0 + 28.0, 24.0)
 }
 
 /// Star corner on cursor tile `k` (visible index): saves it as a favorite.
@@ -1150,14 +1155,20 @@ fn png_dims(bytes: &[u8]) -> (f32, f32) {
     (1.0, 1.0)
 }
 
-/// Fit a PNG inside a logical box, centered, keeping its aspect ratio.
-fn draw_fit_png(p: &Painter, bytes: &[u8], x: f32, y: f32, w: f32, h: f32) -> bool {
+/// Fit the visible content of a PNG (not its transparent canvas padding)
+/// inside a logical box, centered, keeping its aspect ratio. A pointer cursor
+/// carries a larger canvas around its tip and body, so fitting the canvas
+/// would shrink it next to the rings and dots.
+fn draw_fit_content(p: &Painter, bytes: &[u8], fit: Option<[f32; 4]>, x: f32, y: f32, w: f32, h: f32) -> bool {
     let s = p.scale;
     let (iw, ih) = png_dims(bytes);
-    let k = (w / iw).min(h / ih);
-    let dw = iw * k;
-    let dh = ih * k;
-    p.draw_png(bytes, (x + (w - dw) / 2.0) * s, (y + (h - dh) / 2.0) * s, dw * s, dh * s)
+    let [fx0, fy0, fx1, fy1] = fit.unwrap_or([0.0, 0.0, 1.0, 1.0]);
+    let cw = ((fx1 - fx0) * iw).max(1.0);
+    let ch = ((fy1 - fy0) * ih).max(1.0);
+    let k = (w / cw).min(h / ch);
+    let cx = (fx0 + fx1) * 0.5 * iw;
+    let cy = (fy0 + fy1) * 0.5 * ih;
+    p.draw_png(bytes, (x + w / 2.0 - cx * k) * s, (y + h / 2.0 - cy * k) * s, iw * k * s, ih * k * s)
 }
 
 fn fit_text(p: &Painter, text: &str, weight: Weight, size: f32, max_logical: f32) -> String {
@@ -1616,6 +1627,7 @@ fn refresh_cursor_view(panel: &mut Panel) {
     panel.c_src = payload::cursor_source();
     panel.c_default_px = payload::default_cursor_size();
     panel.cursor_png = cursor_active_png();
+    panel.cursor_fit = miden_core::png::content_fit(&panel.cursor_png);
     panel.c_size = payload::cursor_size();
     let query = panel.search.clone();
     // Favorites sort first (0) in their saved order, then the active cursor
@@ -1672,6 +1684,7 @@ fn refresh_cursor_view(panel: &mut Panel) {
     }
     ranked.sort_by_key(|item| item.0);
     panel.cells = ranked.into_iter().map(|(_, cell, png)| (cell, png)).collect();
+    panel.cell_fits = panel.cells.iter().map(|(_, png)| miden_core::png::content_fit(png)).collect();
     let max_scroll = cursor_rows(panel).saturating_sub(GRID_ROWS);
     panel.c_scroll = panel.c_scroll.min(max_scroll);
 }
@@ -2445,7 +2458,7 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
                 if got == 0 {
                     say(panel, "Cloud cursors did not download · scroll to the bottom to retry.", Tone::Bad);
                 } else if ok == got {
-                    say(panel, &format!("Loaded {ok} cloud cursors · {} shown · click one to apply.", panel.cloud_cursors_shown), Tone::Good);
+                    say(panel, &format!("Loaded {ok} cloud cursors · {} shown.", panel.cloud_cursors_shown), Tone::Good);
                 } else {
                     let skipped = got.saturating_sub(ok);
                     say(panel, &format!("Loaded {ok} cloud cursors · {skipped} skipped as invalid."), Tone::Bad);
@@ -2491,7 +2504,7 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
             if pending.is_none() && panel.kind == Kind::Cursors {
                 panel.last_toast = None;
                 if ok > 0 {
-                    say(panel, &format!("Loaded {ok} cloud cursors · click one to apply."), Tone::Good);
+                    say(panel, &format!("Loaded {ok} cloud cursors."), Tone::Good);
                 } else if fail_count > 0 {
                     say(panel, "Cloud cursors did not download · click a tile to retry.", Tone::Bad);
                 }
@@ -2570,7 +2583,7 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
                 if got == 0 {
                     say(panel, "Cloud fonts did not download · scroll to the bottom to retry.", Tone::Bad);
                 } else if ok == got {
-                    say(panel, &format!("Loaded {ok} cloud fonts · {} shown · click one to save and apply.", panel.cloud_fonts_shown), Tone::Good);
+                    say(panel, &format!("Loaded {ok} cloud fonts · {} shown.", panel.cloud_fonts_shown), Tone::Good);
                 } else {
                     let skipped = got.saturating_sub(ok);
                     say(panel, &format!("Loaded {ok} cloud fonts · {skipped} skipped as invalid."), Tone::Bad);
@@ -2630,7 +2643,7 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
                 if pending.is_none() && panel.kind == Kind::Fonts {
                     panel.last_toast = None;
                     if ok > 0 {
-                        say(panel, &format!("Loaded {ok} cloud fonts · click one to save and apply."), Tone::Good);
+                        say(panel, &format!("Loaded {ok} cloud fonts."), Tone::Good);
                     } else if fail_count > 0 {
                         say(panel, "Cloud fonts did not download · click a row to retry.", Tone::Bad);
                     }
@@ -3884,15 +3897,16 @@ fn draw_scrollbar(p: &Painter, panel: &Panel) {
 }
 
 /// Five-point star for the favorite button: filled gold when saved, outline
-/// otherwise; hover brightens it.
+/// otherwise; hover brightens it. Uses a fixed array so painting allocates
+/// nothing for the stars.
 fn draw_star(p: &Painter, cx: f32, cy: f32, r: f32, filled: bool, color: u32) {
     let s = p.scale;
     let inner = r * 0.46;
-    let mut pts: Vec<(f32, f32)> = Vec::with_capacity(10);
-    for i in 0..10 {
+    let mut pts = [(0.0f32, 0.0f32); 10];
+    for (i, pt) in pts.iter_mut().enumerate() {
         let angle = -std::f64::consts::FRAC_PI_2 + i as f64 * std::f64::consts::PI / 5.0;
         let rr = if i % 2 == 0 { r } else { inner };
-        pts.push((cx + (angle.cos() as f32) * rr * s, cy + (angle.sin() as f32) * rr * s));
+        *pt = (cx + (angle.cos() as f32) * rr * s, cy + (angle.sin() as f32) * rr * s);
     }
     if filled {
         p.fill_poly(&pts, color);
@@ -3992,17 +4006,13 @@ fn loading_label(panel: &Panel) -> Option<&'static str> {
     }
 }
 
-/// Rounded loading pill with a rolling dot spinner, shown while cloud data is
-/// on its way (catalog or previews).
-fn draw_loading_pill(p: &Painter, panel: &Panel, x: f32, y: f32, label: &str) {
+/// Compact loading line, drawn like the status line with no box behind it:
+/// the rolling dot spinner sits where the text starts and the label follows
+/// on the same 13 px baseline row.
+fn draw_loading_line(p: &Painter, panel: &Panel, x: f32, y: f32, label: &str) {
     let s = p.scale;
-    let text_w = p.measure(label, Weight::Regular, 9.0) / s;
-    let w = 26.0 + text_w + 10.0;
-    let h = 20.0;
-    p.fill_round(x * s, y * s, w * s, h * s, h * s / 2.0, 0xFF111111);
-    p.stroke_round(x * s, y * s, w * s, h * s, h * s / 2.0, 0xFF262626, 1.0);
-    draw_spinner(p, panel, x + 11.0, y + h / 2.0, 4.0);
-    p.text(label, Weight::Regular, 9.0, 0xFFB5B5B5, (x + 20.0) * s, y * s, (text_w + 8.0) * s, h * s, Align::Left);
+    draw_spinner(p, panel, x + 4.0, y + 6.5, 4.0);
+    p.text(label, Weight::Regular, 9.5, C_SOFT, (x + 12.0) * s, y * s, (panel.lw - x - 30.0) * s, 13.0 * s, Align::Left);
 }
 
 fn draw_settings(p: &Painter, panel: &Panel) {
@@ -4106,7 +4116,7 @@ fn draw_cursors(p: &Painter, panel: &Panel) {
     // Active cursor preview.
     p.fill_round(16.0 * s, CURSOR_PREVIEW_Y * s, CURSOR_PREVIEW * s, CURSOR_PREVIEW * s, 11.0 * s, 0xFF0B0B0B);
     p.stroke_round(16.0 * s, CURSOR_PREVIEW_Y * s, CURSOR_PREVIEW * s, CURSOR_PREVIEW * s, 11.0 * s, 0xFF1F1F1F, 1.0);
-    draw_fit_png(p, &panel.cursor_png, 20.0, 40.0, 54.0, 54.0);
+    draw_fit_content(p, &panel.cursor_png, panel.cursor_fit, 20.0, 40.0, 54.0, 54.0);
 
     // Name and the Remove button for saved cursors.
     p.text("IN USE", Weight::Light, 8.0, C_HINT, CURSOR_INFO_X * s, 37.0 * s, 90.0 * s, 10.0 * s, Align::Left);
@@ -4175,7 +4185,10 @@ fn draw_cursors(p: &Painter, panel: &Panel) {
         if png.is_empty() {
             p.text("…", Weight::Regular, 11.0, C_HINT, b.x, b.y, b.w, b.h, Align::Center);
         } else {
-            p.draw_png(png, b.x + 5.0 * s, b.y + 5.0 * s, 32.0 * s, 32.0 * s);
+            let fit = panel.cell_fits.get(i).copied().flatten();
+            let lx = GRID_X + (k % TILE_COLS) as f32 * (TILE + TILE_GAP);
+            let ly = GRID_Y + (k / TILE_COLS) as f32 * GRID_PITCH_Y;
+            draw_fit_content(p, png, fit, lx + 5.0, ly + 5.0, TILE - 10.0, TILE - 10.0);
         }
         // Every tile carries a small star: gold when the cursor is a
         // favorite, outline otherwise. Favorites sit at the top of the grid.
@@ -4191,7 +4204,7 @@ fn draw_cursors(p: &Painter, panel: &Panel) {
     draw_button(p, panel, Hot::B1, cursor_btn(s, 1), "Export", false);
     draw_button(p, panel, Hot::B2, cursor_btn(s, 2), "Reset", false);
     if let Some(label) = loading_label(panel) {
-        draw_loading_pill(p, panel, 18.0, CURSOR_STATUS_Y - 3.0, label);
+        draw_loading_line(p, panel, 18.0, CURSOR_STATUS_Y, label);
     } else {
         draw_status(p, panel, CURSOR_STATUS_Y);
     }
@@ -4290,7 +4303,7 @@ fn draw_fonts(p: &Painter, panel: &Panel) {
     draw_button(p, panel, Hot::B1, font_btn(s, 1), "Add font", false);
     draw_button_enabled(p, panel, Hot::Remove, font_btn(s, 2), "Remove", false, panel.can_remove_font);
     if let Some(label) = loading_label(panel) {
-        draw_loading_pill(p, panel, 18.0, FONT_STATUS_Y - 3.0, label);
+        draw_loading_line(p, panel, 18.0, FONT_STATUS_Y, label);
     } else {
         draw_status(p, panel, FONT_STATUS_Y);
     }
@@ -4369,9 +4382,9 @@ fn draw_app(p: &Painter, panel: &Panel) {
             p.fill_round(12.0 * s, y * s, (lw - 24.0) * s, 24.0 * s, 7.0 * s, 0xFF101010);
         }
         p.text(label, Weight::Regular, 10.5, C_SOFT, 18.0 * s, y * s, 200.0 * s, 24.0 * s, Align::Left);
-        let value = fit_text(p, value, Weight::SemiLight, 11.0, 226.0);
+        let value = fit_text(p, value, Weight::SemiLight, 11.0, 224.0);
         let value_color = if is_overlay { if panel.sum_overlay { C_GOOD } else { 0xFF8A8A8A } } else { 0xFFF0F0F0 };
-        p.text(&value, Weight::SemiLight, 11.0, value_color, (lw - 252.0) * s, y * s, 236.0 * s, 24.0 * s, Align::Right);
+        p.text(&value, Weight::SemiLight, 11.0, value_color, (lw - 254.0) * s, y * s, 236.0 * s, 24.0 * s, Align::Right);
         p.line(18.0 * s, (y + 24.0) * s, (lw - 18.0) * s, (y + 24.0) * s, 0xFF1B1B1B, 1.0);
     }
 
@@ -4549,10 +4562,12 @@ fn open(owner: Hwnd, scale: f32, kind: Kind) -> Option<Toast> {
         scroll: 0,
         edit_dirty: false,
         cursor_png: Vec::new(),
+        cursor_fit: None,
         c_size: payload::default_cursor_size(),
         c_dragging: false,
         c_scroll: 0,
         cells: Vec::new(),
+        cell_fits: Vec::new(),
         fav_cursors: Vec::new(),
         fav_fonts: Vec::new(),
         saved_cursors: 0,

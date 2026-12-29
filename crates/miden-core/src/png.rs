@@ -551,6 +551,16 @@ pub fn visible_px(png: &[u8]) -> Option<u32> {
     visible_size(&decode(png)?)
 }
 
+/// Visible content box of a PNG as canvas fractions (x0, y0, x1, y1). Used
+/// when a cursor is drawn larger or smaller than its canvas: the visible
+/// shape, not the transparent padding around it, must fill the box.
+pub fn content_fit(png: &[u8]) -> Option<[f32; 4]> {
+    let img = decode(png)?;
+    let (x0, y0, x1, y1) = alpha_bbox(&img, ALPHA_CUT)?;
+    let (w, h) = (img.w as f32, img.h as f32);
+    Some([x0 as f32 / w, y0 as f32 / h, x1 as f32 / w, y1 as f32 / h])
+}
+
 /// Pixel size of an opaque-ish sample used for bilinear reads.
 fn sample(img: &Image, x: i32, y: i32) -> (f32, f32, f32, f32) {
     let (x, y) = (x.clamp(0, img.w as i32 - 1), y.clamp(0, img.h as i32 - 1));
@@ -560,89 +570,236 @@ fn sample(img: &Image, x: i32, y: i32) -> (f32, f32, f32, f32) {
     (img.rgba[q] as f32 * a, img.rgba[q + 1] as f32 * a, img.rgba[q + 2] as f32 * a, a)
 }
 
+/// Aim point of a cursor in source edge coordinates. A pointer-shaped cursor
+/// (one narrow, solid tip that widens into a wide base or head, like Roblox's
+/// own hand, a classic stem arrow or an up arrow) aims with its tip. Every
+/// other cursor (rings, dots, faces, crosshairs, stars, diamonds) aims with
+/// the centre of its solid shape.
+fn cursor_anchor(img: &Image, solid: (u32, u32, u32, u32)) -> (f32, f32) {
+    let (x0, y0, x1, y1) = solid;
+    let sw = (x1 - x0) as usize;
+    let sh = (y1 - y0) as usize;
+    if sw >= 4 && sh >= 6 {
+        // Solid pixels of one row: (first solid x, last solid x, count).
+        let row = |dy: usize| -> (usize, usize, usize) {
+            let y = y0 + dy as u32;
+            let (mut first, mut last, mut count) = (usize::MAX, 0usize, 0usize);
+            for x in x0..x1 {
+                if img.rgba[((y * img.w + x) * 4 + 3) as usize] >= 128 {
+                    let xi = x as usize;
+                    if xi < first {
+                        first = xi;
+                    }
+                    last = xi;
+                    count += 1;
+                }
+            }
+            (first, last, count)
+        };
+        let width_at = |t: f32| row(((t * (sh - 1) as f32).round() as usize).min(sh - 1)).2;
+        let (first, last, top_n) = row(0);
+        let tip_x = (first + last + 1) as f32 / 2.0;
+        let top_run = last + 1 - first == top_n;
+        let near_top = width_at(0.1);
+        let low = width_at(0.2);
+        let tail = width_at(0.92);
+        let mut base = 0usize;
+        for dy in (sh * 2 / 5)..sh {
+            let w = row(dy).2;
+            if w > base {
+                base = w;
+            }
+        }
+        // A pointer needs: a single narrow run on the top row, visible growth
+        // just below it (a crosshair's thin vertical line does not grow), a
+        // wide base that covers most of the shape and is clearly wider than
+        // the top (a face or glow is already wide near the top), and a body
+        // that stays wider than the top near the bottom (a star or diamond
+        // tapers back to a point, so it stays centred).
+        if top_run
+            && top_n * 4 <= sw
+            && low * 2 >= top_n * 3
+            && base * 10 >= low * 15
+            && base * 2 >= sw
+            && tail * 2 >= near_top * 3
+        {
+            return (tip_x, y0 as f32);
+        }
+    }
+    ((x0 + x1) as f32 / 2.0, (y0 + y1) as f32 / 2.0)
+}
+
 /// Rescale the visible content of `src_png` to a `target_px` square (longer
-/// side) and center it on a clean transparent canvas. Used so every picked
-/// cursor is exactly the same size as Miden's own cursor.
+/// side) on a clean transparent canvas. Roblox's cursor hotspot is the canvas
+/// centre, so the cursor's aim point (the pointer tip, or the centre of the
+/// solid shape) is placed exactly on that centre with sub-pixel precision, so
+/// clicks land where the cursor points.
 ///
 /// The solid shape (alpha >= 128) drives the scale when a very faint halo or
 /// stray semi-transparent pixels (over 85% of visible pixels below alpha 48)
 /// make the full alpha box much larger than the shape itself. Without that
 /// guard a custom cursor with a faint halo shrinks to a speck next to Miden
-/// Aura. The full shape, glow included, is kept on the canvas and centred on
-/// the solid core. A normal soft glow keeps its full visible size.
+/// Aura. The full shape, glow included, is kept on the canvas around the aim
+/// point. A normal soft glow keeps its full visible size.
+///
+/// Downscaled cursors are area-averaged over the exact source footprint so
+/// fine detail stays clean and the edges never drift, and the canvas is
+/// always even so its centre falls on a pixel boundary.
 pub fn normalize_cursor(src_png: &[u8], target_px: u32) -> Option<Vec<u8>> {
     let img = decode(src_png)?;
     let (fx0, fy0, fx1, fy1) = alpha_bbox(&img, ALPHA_CUT)?;
     let full_side = (fx1 - fx0).max(fy1 - fy0) as f32;
-    let anchor = match alpha_bbox(&img, 128) {
-        Some(s) => {
-            let solid_side = (s.2 - s.0).max(s.3 - s.1) as f32;
-            // Only a very faint halo (nearly all pixels under alpha 48) is
-            // ignored. A regular soft glow keeps its full visible size.
-            let mut full_count = 0u64;
-            let mut soft_count = 0u64;
-            for y in fy0..fy1 {
-                for x in fx0..fx1 {
-                    let a = img.rgba[((y * img.w + x) * 4 + 3) as usize];
-                    if a >= ALPHA_CUT {
-                        full_count += 1;
-                        if a >= 48 {
-                            soft_count += 1;
-                        }
+    let solid = alpha_bbox(&img, 128);
+    // Size from the solid shape only when a very faint halo (nearly all pixels
+    // under alpha 48) is much wider than it. A regular soft glow keeps its
+    // full visible size.
+    let mut from_solid = false;
+    if let Some(s) = solid {
+        let solid_side = (s.2 - s.0).max(s.3 - s.1) as f32;
+        let mut full_count = 0u64;
+        let mut soft_count = 0u64;
+        for y in fy0..fy1 {
+            for x in fx0..fx1 {
+                let a = img.rgba[((y * img.w + x) * 4 + 3) as usize];
+                if a >= ALPHA_CUT {
+                    full_count += 1;
+                    if a >= 48 {
+                        soft_count += 1;
                     }
                 }
             }
-            let faint = full_count > 0 && (full_count - soft_count) * 100 > full_count * 85;
-            if faint && solid_side * 100.0 < full_side * 62.0 { s } else { (fx0, fy0, fx1, fy1) }
         }
-        None => (fx0, fy0, fx1, fy1),
+        from_solid = full_count > 0 && (full_count - soft_count) * 100 > full_count * 85 && solid_side * 100.0 < full_side * 62.0;
+    }
+    let anchor = match solid {
+        Some(s) => cursor_anchor(&img, s),
+        None => ((fx0 + fx1) as f32 / 2.0, (fy0 + fy1) as f32 / 2.0),
     };
+    let target = target_px.clamp(8, 96);
+    let side = match (solid, from_solid) {
+        (Some(s), true) => (s.2 - s.0).max(s.3 - s.1) as f32,
+        _ => full_side,
+    };
+    let k = target as f32 / side;
     let fw = (fx1 - fx0) as f32;
     let fh = (fy1 - fy0) as f32;
-    let aw = (anchor.2 - anchor.0) as f32;
-    let ah = (anchor.3 - anchor.1) as f32;
-    let target = target_px.clamp(8, 96);
-    let k = target as f32 / aw.max(ah);
     let dw = ((fw * k).round() as u32).max(1);
     let dh = ((fh * k).round() as u32).max(1);
-    let canvas = (target + 4).max(32).max(dw + 4).max(dh + 4).min(192);
-    let acx = (anchor.0 + anchor.2) as f32 / 2.0;
-    let acy = (anchor.1 + anchor.3) as f32 / 2.0;
-    let ox = (canvas as f32 / 2.0 - (acx - fx0 as f32) * k).round() as i32;
-    let oy = (canvas as f32 / 2.0 - (acy - fy0 as f32) * k).round() as i32;
+    // The canvas must hold the whole shape around its aim point, whichever
+    // corner of the shape that point sits in (a pointer tip reaches farthest).
+    let extent = [
+        (anchor.0 - fx0 as f32) * dw as f32 / fw,
+        (fx1 as f32 - anchor.0) * dw as f32 / fw,
+        (anchor.1 - fy0 as f32) * dh as f32 / fh,
+        (fy1 as f32 - anchor.1) * dh as f32 / fh,
+    ]
+    .into_iter()
+    .fold(0.0f32, f32::max);
+    let mut canvas = (2.0 * (extent + 2.0)).ceil().max((target + 4) as f32).max(32.0).min(192.0) as u32;
+    canvas = (canvas + 1) & !1;
+    // Destination rectangle of the visible content: the aim point sits exactly
+    // on the canvas centre, which is Roblox's cursor hotspot.
+    let center = canvas as f32 / 2.0;
+    let ox = center - (anchor.0 - fx0 as f32) * dw as f32 / fw;
+    let oy = center - (anchor.1 - fy0 as f32) * dh as f32 / fh;
     let mut out = Image { w: canvas, h: canvas, rgba: vec![0u8; (canvas * canvas * 4) as usize] };
-    for dy in 0..dh {
-        let ty = oy + dy as i32;
-        if ty < 0 || ty >= canvas as i32 {
-            continue;
+    if dw <= (fx1 - fx0) && dh <= (fy1 - fy0) {
+        // Area average: each source pixel under a destination pixel counts by
+        // how much of it is covered, so small cursors keep their exact shape
+        // and anti-aliased edges stay inside the target size.
+        let sx_span = fw / dw as f32;
+        let sy_span = fh / dh as f32;
+        let area = sx_span * sy_span;
+        let tx0 = (ox.floor() as i32).max(0);
+        let tx1 = ((ox + dw as f32).ceil() as i32).min(canvas as i32);
+        let ty0 = (oy.floor() as i32).max(0);
+        let ty1 = ((oy + dh as f32).ceil() as i32).min(canvas as i32);
+        for ty in ty0..ty1 {
+            let top = fy0 as f32 + (ty as f32 - oy) * sy_span;
+            let bottom = top + sy_span;
+            let jy0 = top.floor().max(fy0 as f32) as i32;
+            let jy1 = bottom.ceil().min(fy1 as f32) as i32;
+            for tx in tx0..tx1 {
+                let left = fx0 as f32 + (tx as f32 - ox) * sx_span;
+                let right = left + sx_span;
+                let jx0 = left.floor().max(fx0 as f32) as i32;
+                let jx1 = right.ceil().min(fx1 as f32) as i32;
+                let (mut pr, mut pg, mut pb, mut pa) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+                for sy in jy0..jy1 {
+                    let wy = (bottom.min((sy + 1) as f32) - top.max(sy as f32)).max(0.0);
+                    if wy <= 0.0 {
+                        continue;
+                    }
+                    for sx in jx0..jx1 {
+                        let wx = (right.min((sx + 1) as f32) - left.max(sx as f32)).max(0.0);
+                        if wx <= 0.0 {
+                            continue;
+                        }
+                        let (r, g, b, a) = sample(&img, sx, sy);
+                        let w = wx * wy;
+                        pr += r * w;
+                        pg += g * w;
+                        pb += b * w;
+                        pa += a * w;
+                    }
+                }
+                let a = pa / area;
+                if a > 0.002 {
+                    let q = ((ty as u32 * canvas + tx as u32) * 4) as usize;
+                    out.rgba[q] = ((pr / pa).clamp(0.0, 255.0)).round() as u8;
+                    out.rgba[q + 1] = ((pg / pa).clamp(0.0, 255.0)).round() as u8;
+                    out.rgba[q + 2] = ((pb / pa).clamp(0.0, 255.0)).round() as u8;
+                    out.rgba[q + 3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            }
         }
-        // Destination pixel center mapped into the cropped source rect.
-        let sy = fy0 as f32 + (dy as f32 + 0.5) * fh / dh as f32 - 0.5;
-        let iy = sy.floor() as i32;
-        let fy = sy - iy as f32;
-        for dx in 0..dw {
-            let tx = ox + dx as i32;
-            if tx < 0 || tx >= canvas as i32 {
+    } else {
+        // Upscaling: bilinear inside the shape's own box with fractional edge
+        // coverage. Every destination pixel that touches the scaled box is
+        // written (no dropped partial edge column) and reads never step
+        // outside the visible box, so edges never blend with transparent
+        // pixels outside the shape.
+        let (dwf, dhf) = (dw as f32, dh as f32);
+        let tx0 = (ox.floor() as i32).max(0);
+        let tx1 = ((ox + dwf).ceil() as i32).min(canvas as i32);
+        let ty0 = (oy.floor() as i32).max(0);
+        let ty1 = ((oy + dhf).ceil() as i32).min(canvas as i32);
+        let mix = |a: f32, b: f32, c: f32, d: f32, fx: f32, fy: f32| (a * (1.0 - fx) + b * fx) * (1.0 - fy) + (c * (1.0 - fx) + d * fx) * fy;
+        for ty in ty0..ty1 {
+            let top = (ty as f32).max(oy);
+            let bottom = ((ty + 1) as f32).min(oy + dhf);
+            let cov_y = bottom - top;
+            if cov_y <= 0.0 {
                 continue;
             }
-            let sx = fx0 as f32 + (dx as f32 + 0.5) * fw / dw as f32 - 0.5;
-            let ix = sx.floor() as i32;
-            let fx = sx - ix as f32;
-            let p00 = sample(&img, ix, iy);
-            let p10 = sample(&img, ix + 1, iy);
-            let p01 = sample(&img, ix, iy + 1);
-            let p11 = sample(&img, ix + 1, iy + 1);
-            let mix = |a: f32, b: f32, c: f32, d: f32| (a * (1.0 - fx) + b * fx) * (1.0 - fy) + (c * (1.0 - fx) + d * fx) * fy;
-            let pr = mix(p00.0, p10.0, p01.0, p11.0);
-            let pg = mix(p00.1, p10.1, p01.1, p11.1);
-            let pb = mix(p00.2, p10.2, p01.2, p11.2);
-            let pa = mix(p00.3, p10.3, p01.3, p11.3);
-            let q = ((ty as u32 * canvas + tx as u32) * 4) as usize;
-            if pa > 0.002 {
-                out.rgba[q] = ((pr / pa).clamp(0.0, 255.0)).round() as u8;
-                out.rgba[q + 1] = ((pg / pa).clamp(0.0, 255.0)).round() as u8;
-                out.rgba[q + 2] = ((pb / pa).clamp(0.0, 255.0)).round() as u8;
-                out.rgba[q + 3] = (pa * 255.0).clamp(0.0, 255.0).round() as u8;
+            let sy = (fy0 as f32 - 0.5 + ((top + bottom) * 0.5 - oy) * fh / dhf).clamp(fy0 as f32, fy1 as f32 - 1.0);
+            let iy = sy.floor() as i32;
+            let fy = sy - iy as f32;
+            for tx in tx0..tx1 {
+                let left = (tx as f32).max(ox);
+                let right = ((tx + 1) as f32).min(ox + dwf);
+                let cov_x = right - left;
+                if cov_x <= 0.0 {
+                    continue;
+                }
+                let sx = (fx0 as f32 - 0.5 + ((left + right) * 0.5 - ox) * fw / dwf).clamp(fx0 as f32, fx1 as f32 - 1.0);
+                let ix = sx.floor() as i32;
+                let fx = sx - ix as f32;
+                let p00 = sample(&img, ix, iy);
+                let p10 = sample(&img, ix + 1, iy);
+                let p01 = sample(&img, ix, iy + 1);
+                let p11 = sample(&img, ix + 1, iy + 1);
+                let pr = mix(p00.0, p10.0, p01.0, p11.0, fx, fy);
+                let pg = mix(p00.1, p10.1, p01.1, p11.1, fx, fy);
+                let pb = mix(p00.2, p10.2, p01.2, p11.2, fx, fy);
+                let pa = mix(p00.3, p10.3, p01.3, p11.3, fx, fy) * cov_x * cov_y;
+                let q = ((ty as u32 * canvas + tx as u32) * 4) as usize;
+                if pa > 0.002 {
+                    out.rgba[q] = ((pr / pa).clamp(0.0, 255.0)).round() as u8;
+                    out.rgba[q + 1] = ((pg / pa).clamp(0.0, 255.0)).round() as u8;
+                    out.rgba[q + 2] = ((pb / pa).clamp(0.0, 255.0)).round() as u8;
+                    out.rgba[q + 3] = (pa * 255.0).clamp(0.0, 255.0).round() as u8;
+                }
             }
         }
     }
@@ -684,23 +841,110 @@ mod tests {
         assert_eq!((norm.w, norm.h), (32, 32), "default size uses a 32 px canvas");
         let (x0, y0, x1, y1) = alpha_bbox(&norm, 8).unwrap();
         assert_eq!(x1 - x0, 28, "visible width matches the target");
-        assert_eq!(y1 - y0, 19, "aspect ratio is kept (28 * 20 / 30)");
+        assert!((19..=20).contains(&(y1 - y0)), "aspect ratio is kept with soft edges (28 * 20 / 30 = 19): {}", y1 - y0);
         assert!(x0 >= 1 && x1 <= 31 && y0 >= 4 && y1 <= 28);
-        assert!((x0 as i32 - (32 - (x1 - x0) as i32) / 2).abs() <= 1, "centered horizontally");
+        assert_eq!((x0 + x1) as f32 / 2.0, 16.0, "centered horizontally on the hotspot");
+        assert_eq!((y0 + y1) as f32 / 2.0, 16.0, "centered vertically on the hotspot");
 
         // A larger target grows the canvas so nothing is clipped.
         let big = decode(&normalize_cursor(&src, 48).unwrap()).unwrap();
-        let (bx0, _, bx1, _) = alpha_bbox(&big, 8).unwrap();
+        let (bx0, by0, bx1, by1) = alpha_bbox(&big, 8).unwrap();
         assert_eq!((big.w, big.h), (52, 52));
         assert_eq!(bx1 - bx0, 48);
+        assert_eq!(by1 - by0, 32);
+        assert_eq!((bx0 + bx1) as f32 / 2.0, 26.0);
+        assert_eq!((by0 + by1) as f32 / 2.0, 26.0);
 
         // Tiny cursor content upscales to the same visible size.
         let tiny = encode(&solid(16, 16, (4, 4, 10, 10), [10, 10, 10, 255]));
         let up = decode(&normalize_cursor(&tiny, 28).unwrap()).unwrap();
         let (ux0, uy0, ux1, uy1) = alpha_bbox(&up, 8).unwrap();
-        assert!((ux1 - ux0).max(uy1 - uy0) == 28 && (ux1 - ux0) == (uy1 - uy0));
-        assert_eq!(alpha_bbox(&up, 8).is_some(), true);
-        let _ = uy0;
+        assert_eq!((ux1 - ux0, uy1 - uy0), (28, 28), "upscaled content is 28 px and square");
+        assert_eq!(((ux0 + ux1) as f32 / 2.0, (uy0 + uy1) as f32 / 2.0), (16.0, 16.0), "upscaled content stays centred");
+    }
+
+    #[test]
+    fn content_fit_reports_the_visible_fraction_of_the_canvas() {
+        let img = solid(60, 40, (10, 5, 40, 25), [255, 255, 255, 255]);
+        let fit = content_fit(&encode(&img)).expect("visible box");
+        assert!((fit[0] - 10.0 / 60.0).abs() < 1e-6);
+        assert!((fit[1] - 5.0 / 40.0).abs() < 1e-6);
+        assert!((fit[2] - 40.0 / 60.0).abs() < 1e-6);
+        assert!((fit[3] - 25.0 / 40.0).abs() < 1e-6);
+        assert!(content_fit(&encode(&solid(8, 8, (0, 0, 8, 8), [0, 0, 0, 0]))).is_none(), "an empty canvas has no visible box");
+        assert!(content_fit(b"junk").is_none());
+    }
+
+    #[test]
+    fn normalize_aims_pointers_with_the_tip_on_the_hotspot() {
+        // A pointer: one narrow tip near the top-left that widens into a wide
+        // base. Its tip must land on the canvas centre (Roblox's hotspot).
+        let mut img = solid(64, 64, (0, 0, 64, 64), [0, 0, 0, 0]);
+        for y in 10..44u32 {
+            let half = (y - 10) / 2;
+            for x in (16 - half)..(17 + half) {
+                let q = ((y * 64 + x) * 4) as usize;
+                img.rgba[q..q + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+        let out = decode(&normalize_cursor(&encode(&img), 28).unwrap()).unwrap();
+        assert_eq!(out.w % 2, 0, "even canvas puts the hotspot on a pixel boundary");
+        let center = out.w as f32 / 2.0;
+        let (sx0, sy0, sx1, _) = alpha_bbox(&out, 128).expect("solid pointer");
+        let top: Vec<u32> = (sx0..sx1).filter(|&x| out.rgba[((sy0 * out.w + x) * 4 + 3) as usize] >= 128).collect();
+        let tip_x = (top.iter().min().unwrap() + top.iter().max().unwrap() + 1) as f32 / 2.0;
+        assert!((tip_x - center).abs() <= 1.0, "pointer tip x {tip_x} sits on the hotspot {center}");
+        assert!((sy0 as f32 - center).abs() <= 1.0, "pointer tip y {sy0} sits on the hotspot {center}");
+        // The whole pointer fits on the canvas below the hotspot.
+        let (_, _, _, sy1) = alpha_bbox(&out, 8).unwrap();
+        assert!(sy1 as f32 > center + 12.0 && sy1 <= out.h, "pointer body stays visible below the tip");
+
+        // Symmetric art (rings, dots, faces) stays centred on the hotspot.
+        let ring = encode(&solid(64, 64, (12, 12, 52, 52), [120, 220, 255, 255]));
+        let fitted = decode(&normalize_cursor(&ring, 28).unwrap()).unwrap();
+        let c = fitted.w as f32 / 2.0;
+        let (x0, y0, x1, y1) = alpha_bbox(&fitted, 8).unwrap();
+        assert_eq!((x0 + x1) as f32 / 2.0, c, "symmetric cursor stays centred horizontally");
+        assert_eq!((y0 + y1) as f32 / 2.0, c, "symmetric cursor stays centred vertically");
+
+        // A classic stem arrow (tip on the shape's left edge, wide head, thin
+        // stem below) also aims with its tip, not with its centre.
+        let mut arrow = solid(64, 64, (0, 0, 64, 64), [0, 0, 0, 0]);
+        for y in 8..40u32 {
+            let right = if y < 28 { 8 + (y - 8) * 3 / 4 } else { 12 };
+            for x in 8..=right {
+                let q = ((y * 64 + x) * 4) as usize;
+                arrow.rgba[q..q + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+        let arrow_out = decode(&normalize_cursor(&encode(&arrow), 28).unwrap()).unwrap();
+        let ac = arrow_out.w as f32 / 2.0;
+        let (ax0, ay0, ax1, _) = alpha_bbox(&arrow_out, 48).expect("solid arrow tip");
+        let atop: Vec<u32> = (ax0..ax1).filter(|&x| arrow_out.rgba[((ay0 * arrow_out.w + x) * 4 + 3) as usize] >= 48).collect();
+        let atip = (atop.iter().min().unwrap() + atop.iter().max().unwrap() + 1) as f32 / 2.0;
+        assert!((atip - ac).abs() <= 1.0, "stem arrow tip x {atip} sits on the hotspot {ac}");
+        assert!((ay0 as f32 - ac).abs() <= 1.0, "stem arrow tip y {ay0} sits on the hotspot {ac}");
+
+        // A crosshair has a narrow top row too, but it stays thin at the
+        // bottom: it must aim with its centre, where the lines cross.
+        let mut cross = solid(64, 64, (0, 0, 64, 64), [0, 0, 0, 0]);
+        for y in 6..58u32 {
+            for x in 30..34u32 {
+                let q = ((y * 64 + x) * 4) as usize;
+                cross.rgba[q..q + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+        for y in 28..32u32 {
+            for x in 14..50u32 {
+                let q = ((y * 64 + x) * 4) as usize;
+                cross.rgba[q..q + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+        let cross_out = decode(&normalize_cursor(&encode(&cross), 28).unwrap()).unwrap();
+        let cc = cross_out.w as f32 / 2.0;
+        let (cx0, cy0, cx1, cy1) = alpha_bbox(&cross_out, 128).expect("solid crosshair");
+        assert_eq!((cx0 + cx1) as f32 / 2.0, cc, "crosshair stays centred horizontally");
+        assert_eq!((cy0 + cy1) as f32 / 2.0, cc, "crosshair stays centred vertically");
     }
 
     #[test]
@@ -771,7 +1015,6 @@ mod tests {
             assert!(crate::payload::is_png(&out), "{name} output is a valid PNG");
             let got = visible_px(&out).unwrap();
             assert!((got as i32 - aura_px as i32).abs() <= 1, "{name}: {got} px vs {aura_px} px");
-            let _ = &got;
             assert_eq!(decode(&out).unwrap().w, 32, "{name} fits the 32 px canvas");
         }
     }

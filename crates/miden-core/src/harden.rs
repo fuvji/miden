@@ -1467,7 +1467,7 @@ fn install_custom_textures(install: &Install, backup_dir: Option<&Path>, report:
         }
     }
     let particles = textures.join("particles");
-    for (name, data) in crate::custom::forcefield_files() {
+    for &(name, ref data) in crate::custom::forcefield_files() {
         let target = particles.join(name);
         let current = fs::read(&target).ok();
         if current.as_deref() == Some(data.as_slice()) {
@@ -1480,7 +1480,7 @@ fn install_custom_textures(install: &Install, backup_dir: Option<&Path>, report:
         }
         let _ = fs::create_dir_all(&particles);
         clear_readonly(&target);
-        match fs::write(&target, &data) {
+        match fs::write(&target, data) {
             Ok(()) => {
                 written += 1;
                 bytes_out += data.len() as u64;
@@ -1950,10 +1950,10 @@ pub fn verify(install: &Install) -> Status {
             Err(_) => custom_items += 1,
         }
     }
-    for (name, expected) in crate::custom::forcefield_files() {
+    for &(name, ref expected) in crate::custom::forcefield_files() {
         let path = particles.join(name);
         match fs::read(&path) {
-            Ok(data) if data == expected => {}
+            Ok(data) if &data == expected => {}
             Ok(data) => {
                 custom_items += 1;
                 custom_bytes += data.len() as u64;
@@ -2209,7 +2209,7 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
         }
         let particles = install.content().join("textures/particles");
         let mut restored = 0u32;
-        for (name, current) in crate::custom::forcefield_files() {
+        for &(name, ref current) in crate::custom::forcefield_files() {
             let target = particles.join(name);
             let backup = fs::read(dir.join("Particles").join(name)).ok().filter(|d| !is_generated_forcefield(d));
             if let Some(orig) = backup {
@@ -2217,7 +2217,7 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
                 if fs::write(&target, &orig).is_ok() {
                     restored += 1;
                 }
-            } else if fs::read(&target).map(|d| is_generated_forcefield(&d) || d == current).unwrap_or(false) && remove_path(&target).is_some() {
+            } else if fs::read(&target).map(|d| is_generated_forcefield(&d) || &d == current).unwrap_or(false) && remove_path(&target).is_some() {
                 restored += 1;
             }
         }
@@ -2715,8 +2715,8 @@ mod tests {
         assert!(!install.content().join("sounds").exists(), "default sounds go");
         assert!(!install.content().join("textures/particles/old_particle.dds").exists(), "default particle sheets go");
         let forcefield = install.content().join("textures/particles");
-        for (name, data) in crate::custom::forcefield_files() {
-            assert_eq!(fs::read(forcefield.join(name)).unwrap(), data, "{name}");
+        for &(name, ref data) in crate::custom::forcefield_files() {
+            assert_eq!(&fs::read(forcefield.join(name)).unwrap(), data, "{name}");
         }
         assert!(!install.content().join("textures/ui/Emotes/TenFoot").exists());
         assert!(!install.content().join("textures/ui/Emotes/Editor/TenFoot").exists());
@@ -3123,8 +3123,8 @@ mod tests {
         opts.apply_tweaks = false;
         opts.clean_logs = false;
         optimize(&install, &opts);
-        for (name, data) in crate::custom::forcefield_files() {
-            assert_eq!(fs::read(particles.join(name)).unwrap(), data, "installed map is marked Miden art: {name}");
+        for &(name, ref data) in crate::custom::forcefield_files() {
+            assert_eq!(&fs::read(particles.join(name)).unwrap(), data, "installed map is marked Miden art: {name}");
             assert_eq!(fs::read(backup.join("Particles").join(name)).unwrap(), orig, "real 512 px original is backed up: {name}");
         }
         release_locks(&install);

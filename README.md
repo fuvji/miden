@@ -9,14 +9,14 @@
 
 <p align="center">
   <strong>Roblox optimized. Nothing else.</strong><br />
-  Cleaner. Faster. Lighter. 1.25 MB. Free to download. By @epufk.
+  Cleaner. Faster. Lighter. 1.26 MB. Free to download. By @epufk.
 </p>
 
 <p align="center">
   <a href="https://fuvji.github.io/miden"><img src="https://img.shields.io/badge/website-fuvji.github.io%2Fmiden-1f1f1f?style=flat-square&labelColor=000000" alt="Website" /></a>
   <a href="https://github.com/fuvji/Miden/releases/latest"><img src="https://img.shields.io/github/v/release/fuvji/Miden?style=flat-square&labelColor=000000&color=1f1f1f" alt="Latest release" /></a>
   <a href="https://discord.gg/fvrdYzrQjq"><img src="https://img.shields.io/badge/discord-join-5865F2?style=flat-square&labelColor=000000&logo=discord&logoColor=white" alt="Discord community" /></a>
-  <img src="https://img.shields.io/badge/size-1.25%20MB-5ad98a?style=flat-square&labelColor=000000" alt="1.25 MB" />
+  <img src="https://img.shields.io/badge/size-1.26%20MB-5ad98a?style=flat-square&labelColor=000000" alt="1.26 MB" />
   <img src="https://img.shields.io/badge/telemetry-zero-f26b6b?style=flat-square&labelColor=000000" alt="Zero telemetry" />
 </p>
 
@@ -25,9 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/shots/fonts.png"><img src="docs/shots/fonts.png" width="205" alt="Fonts panel: Roblox Default favorite first, active Outfit second, then Minimal, Montserrat, Roboto and Oswald, each row drawn in its own font with a favorite star and scrollbar" /></a>
-  <a href="docs/shots/cursors.png"><img src="docs/shots/cursors.png" width="205" alt="Cursors panel: anonymous 45 active at 14 px, Roblox Default favorite first, bundled and cloud cursors with favorite stars" /></a>
-  <a href="docs/shots/settings.png"><img src="docs/shots/settings.png" width="205" alt="ClientSettings panel: 29 flags with True green, False red, and Import, Export and Reset" /></a>
+  <a href="docs/shots/settings.png"><img src="docs/shots/settings.png" width="420" alt="ClientSettings panel: 29 flags with True green, False red, and Import, Export and Reset" /></a>
 </p>
 
 <p align="center"><sub>Made by <a href="https://github.com/fuvji">@epufk</a> · <a href="https://fuvji.github.io/miden">fuvji.github.io/miden</a> · <a href="https://discord.gg/fvrdYzrQjq">Discord</a></sub></p>
@@ -36,12 +34,12 @@
 
 ## Features
 
-- **1.25 MB, one native .exe.** No runtime, no dependencies, no telemetry.
+- **1.26 MB, one native .exe.** No runtime, no dependencies, no telemetry.
 - **Junk gone.** Studio art, test places, extra fonts, shaders, sky, sounds and thumbnails go. Logs, crash dumps, caches, `RobloxPlayerBeta.exe.WebView2`, `RobloxStudioInstaller.exe` and `%TEMP%\Roblox` are erased after play and while Roblox is closed.
 - **Locked.** Seven folders per build, including the version root, get a protected ACL. Miden Keep re-tunes and re-locks every new build at logon and every 5 minutes.
 - **Fast.** 29 allowlisted ClientSettings flags, Above Normal priority, power throttling off, GPU preference, Game Mode, borderless fullscreen and a 1–1004 FPS cap.
 - **Performance stats.** FPS, frame time, 1% low, CPU, GPU, RAM, ping and loss in one slim fullscreen strip. Ping and loss are echo probes to Roblox's edge servers, not the game server's UDP ping.
-- **Your look.** 19 built-in and 361 cloud cursors. 13 built-in and 2,026 cloud fonts (every open-license Google Fonts family; Outfit default). Roblox Default pinned first, favorites first, smart search, custom imports and a text size slider. Every cursor and font auto-fits to one visual size. Emote wheels are logo-free translucent glass; spawn ForceField art is a 512 px BC3/DXT5 spiral aurora with soul particles, capped at 62% alpha.
+- **Your look.** 19 built-in and 361 cloud cursors. 13 built-in and 2,026 cloud fonts (every open-license Google Fonts family; Outfit default). Roblox Default pinned first, favorites first, smart search, custom imports and a text size slider. Every cursor auto-fits to one size with its aim point (pointer tip or shape centre) on Roblox's exact hotspot; every font auto-fits to one visual size. Cursor tiles and the preview fit the visible shape, not its padding. Emote wheels are logo-free translucent glass; spawn ForceField art is a 512 px BC3/DXT5 cool aurora bubble with soul motes, a dark inner limb and a 36% alpha cap.
 - **Clean profile.** Every change auto-saves, applies and re-locks. Export/import one JSON file or reset all. Roblox's config folder stays writable with clean-start settings.
 - **Silent update and links.** Self-updates in the background, stays the `roblox-player:` handler, runs one window, and turns Launch into a dark red Quit button while Roblox runs.
 - **Uninstall removes Roblox too.**
@@ -52,7 +50,7 @@ Measured December 2026 on Windows 11, Ryzen 7 5700G, RX 580, Roblox 0.751.0.7511
 
 | Metric | Value |
 | --- | --- |
-| `Miden.exe` size | 1,247,744 bytes (1.25 MB) |
+| `Miden.exe` size | 1,262,592 bytes (1.26 MB) |
 | Miden RAM in game | 14 MB |
 | Miden CPU in game | 0.00 s |
 | Miden | 362.0 FPS average, 2.76 ms frame time, 106.5 1% low |
@@ -102,8 +100,8 @@ curl -fsSL https://raw.githubusercontent.com/fuvji/Miden/main/installer/install.
 
 ## Notes
 
-- **Fonts:** Outfit Regular (OFL) is bundled. Roblox's font pack is erased down to one UI slot, `BuilderSans-Regular.otf`; 42 family maps point every Roblox font family at it. On startup, cloud copies of built-in fonts and the retired Black Ops One are removed; picks or favorites that used them point to the built-in font, and saved fonts are refitted to Outfit's 0.694 cap height. `docs/catalog/fonts.json` (2,026 open-license Google Fonts families) and `docs/catalog/cursors.json` (361 osuskinner.com cursors) hold the cloud catalogs; `tools/build-font-catalog.ts` rebuilds the font list.
-- **Art:** Emote wheels use `MidenEmoteV4` and have no Miden logo. Spawn ForceField maps are 512 px BC3/DXT5 spiral aurora textures on a faint bubble, with orbiting soul particles and a 62% alpha cap. Originals are backed up under `backup\Emotes`, `backup\Particles`, `backup\UI`, `backup\Logos` and `backup\ClearTextures`; Uninstall restores them.
+- **Fonts:** Outfit Regular (OFL) is bundled. Roblox's font pack is erased down to one UI slot, `BuilderSans-Regular.otf`; 42 family maps point every Roblox font family at it. On startup, cloud copies of built-in fonts and the retired Black Ops One are removed; picks or favorites that used them point to the built-in font, and saved fonts are refitted to Outfit's 0.694 cap height. `docs/catalog/fonts.json` (2,026 open-license Google Fonts families) and `docs/catalog/cursors.json` (361 osuskinner.com cursors) hold the cloud catalogs with their source URLs; `tools/build-font-catalog.ts` and `tools/build-catalog.sh` rebuild them. Font licence sources stay in `Fonts/Outfit-OFL.txt` and `Fonts/minimal.txt`, so every source list is kept in the repo.
+- **Art:** Emote wheels use `MidenEmoteV4` and have no Miden logo. Spawn ForceField maps are 512 px BC3/DXT5 cool aurora glass bubbles (teal, azure, indigo, orchid) with a dark inner limb, a fine double rim and orbiting soul motes, capped at 36% alpha. Originals are backed up under `backup\Emotes`, `backup\Particles`, `backup\UI`, `backup\Logos` and `backup\ClearTextures`; Uninstall restores them.
 - **Cleanup:** After each session and in the Keep pass while Roblox is closed, Miden erases logs, crash dumps, caches, WebView2 data, `%TEMP%\Roblox` and memory dumps. The version root is locked, so `RobloxPlayerBeta.exe.WebView2` cannot be recreated there.
 - **Updates:** Roblox installs a new `version-*` folder. Miden strips, tunes and locks it on the next launch, window open or Keep run, and removes older builds. A running build is never modified.
 - **Linux and macOS:** the shared core and CLI run there; the GUI, overlay, tweaks and uninstaller are Windows only.

@@ -1161,7 +1161,10 @@ fn icon_aura_cursor(p: &Painter, cx: f32, cy: f32, color: u32) {
     let ox = cx - 2.1 * s;
     let oy = cy - 4.0 * s;
     let shape: [(f32, f32); 7] = [(0.0, 0.0), (0.0, 11.6), (2.9, 9.0), (5.0, 13.0), (7.2, 12.0), (5.1, 8.05), (8.8, 8.05)];
-    let pts: Vec<(f32, f32)> = shape.iter().map(|(x, y)| (ox + x * k, oy + y * k)).collect();
+    let mut pts = [(0.0f32, 0.0f32); 7];
+    for (pt, (x, y)) in pts.iter_mut().zip(shape) {
+        *pt = (ox + x * k, oy + y * k);
+    }
     p.fill_poly(&pts, color);
 }
 
@@ -1250,7 +1253,8 @@ fn draw_contents(p: &Painter, app: &App) {
         0xFF9A9A9A
     };
     p.circle(c.x + 11.0 * s, c.y + 14.0 * s, 2.4 * s, dot_color);
-    p.text(info.title(), Weight::SemiLight, 12.0, if info.found { C_TEXT } else { C_TEXT_SOFT }, c.x + 20.0 * s, c.y + 4.0 * s, c.w - 104.0 * s, 19.0 * s, Align::Left);
+    // Title box is centred on y + 14, the same line as the dot and the badge.
+    p.text(info.title(), Weight::SemiLight, 12.0, if info.found { C_TEXT } else { C_TEXT_SOFT }, c.x + 20.0 * s, c.y + 4.5 * s, c.w - 104.0 * s, 19.0 * s, Align::Left);
 
     // Badge.
     let badge = info.badge();

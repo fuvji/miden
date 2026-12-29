@@ -823,17 +823,18 @@ pub fn encode_png(img: &Image, marker: &str) -> Vec<u8> {
 // ---------- Spawn ForceField bubble DDS (DXT5) textures ----------
 
 fn aurora_gradient(t: f32) -> [f32; 3] {
-    let mint = [0.33, 0.86, 0.66];
-    let teal = [0.38, 0.86, 0.90];
-    let sky = [0.42, 0.68, 1.0];
-    let violet = [0.66, 0.55, 1.0];
+    // Cool aurora ring: deep teal → azure → indigo → orchid.
+    let teal = [0.20, 0.72, 0.84];
+    let azure = [0.24, 0.58, 0.98];
+    let indigo = [0.40, 0.46, 1.0];
+    let orchid = [0.62, 0.42, 1.0];
     let t = clamp01(t);
     if t < 0.34 {
-        mix3(mint, teal, t / 0.34)
+        mix3(teal, azure, t / 0.34)
     } else if t < 0.67 {
-        mix3(teal, sky, (t - 0.34) / 0.33)
+        mix3(azure, indigo, (t - 0.34) / 0.33)
     } else {
-        mix3(sky, violet, (t - 0.67) / 0.33)
+        mix3(indigo, orchid, (t - 0.67) / 0.33)
     }
 }
 
@@ -842,22 +843,25 @@ fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
     let s = size as f32;
     let half = s * 0.5;
     let c = half;
-    let teal = [0.38, 0.86, 0.90];
-    let sky = [0.42, 0.68, 1.0];
-    let violet = [0.66, 0.55, 1.0];
-    let frost = [0.90, 0.97, 1.0];
-    let cap_alpha = 0.62f32;
+    let teal = [0.20, 0.72, 0.84];
+    let azure = [0.24, 0.58, 0.98];
+    let indigo = [0.40, 0.46, 1.0];
+    let orchid = [0.62, 0.42, 1.0];
+    let frost = [0.78, 0.92, 1.0];
+    let deep = [0.025, 0.045, 0.11];
+    // Very translucent bubble: every pixel stays at or below 36% alpha.
+    let cap_alpha = 0.36f32;
     // Soul particles: x, y, 1/sigma^2, strength, colour stop. Each sits on one
     // of the three spiral aurora arms and fades with the arm envelope.
-    let mut souls: Vec<(f32, f32, f32, f32, f32)> = Vec::with_capacity(18);
-    for k in 0..18 {
+    let mut souls: Vec<(f32, f32, f32, f32, f32)> = Vec::with_capacity(24);
+    for k in 0..24 {
         let arm = (k % 3) as f32;
         let band = (k / 3) as f32;
-        let rad = 0.25 + band * 0.115 + 0.018 * (k as f32 * 1.7).sin();
+        let rad = 0.21 + band * 0.092 + 0.016 * (k as f32 * 1.7).sin();
         let mut ang = (std::f32::consts::TAU * (arm + 0.5) + 0.38 - 11.0 * rad) / 3.0;
         ang -= 1.15 * (2.0 * ang - 4.2 * rad).sin() / 3.0;
-        let sigma = 0.020 + 0.008 * ((k * 5) % 3) as f32 / 2.0;
-        let strength = 0.34 + 0.18 * ((k * 7) % 4) as f32 / 3.0;
+        let sigma = 0.015 + 0.007 * ((k * 5) % 3) as f32 / 2.0;
+        let strength = 0.20 + 0.16 * ((k * 7) % 4) as f32 / 3.0;
         let color_t = clamp01(0.5 + 0.5 * (ang * 0.42 + rad * 1.1).sin());
         souls.push((rad * ang.cos(), rad * ang.sin(), 1.0 / (sigma * sigma), strength, color_t));
     }
@@ -877,25 +881,32 @@ fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
             let iris = aurora_gradient(iris_t);
             let mut layer = Layer::new();
             if which == 0 {
-                // forcefield_glow_main: a faint glass veil, two quiet aurora
-                // wisps, a thin iridescent rim, cool lens highlights and a few
-                // soft soul motes, all capped at 62% alpha.
-                let veil = 0.022 + 0.034 * smooth(0.94, 0.12, r);
-                layer.over(mix3(teal, sky, 0.40 + 0.20 * iris_t), veil * outer);
-                let sw = 0.5 + 0.5 * (2.0 * ang + 9.0 * r + 0.9 * (3.0 * ang - 4.0 * r).sin()).cos();
-                let wisp = sw.powf(5.0);
-                let env = smooth(0.05, 0.32, r) * smooth(0.93, 0.70, r);
+                // forcefield_glow_main: a nearly clear glass veil that deepens
+                // toward a dark inner limb, two quiet cool wisps, a fine double
+                // rim and a few soft soul motes.
+                let veil = 0.010 + 0.020 * smooth(0.97, 0.15, r);
+                layer.over(mix3(teal, azure, 0.35 + 0.25 * iris_t), veil * outer);
+                let sw = 0.5 + 0.5 * (2.0 * ang + 8.0 * r + 0.8 * (3.0 * ang - 5.0 * r).sin()).cos();
+                let env = smooth(0.08, 0.34, r) * smooth(0.92, 0.66, r);
                 let wcol = aurora_gradient(clamp01(0.5 + 0.5 * (2.1 * ang + 5.4 * r).sin()));
-                layer.over(mix3(wcol, frost, 0.08), wisp * 0.15 * env * outer);
-                let rim_r = 0.895;
-                let rim = (-((r - rim_r) / 0.015).powi(2)).exp();
-                let halo = (-((r - rim_r) / 0.065).powi(2)).exp();
-                layer.over(mix3(iris, frost, 0.30), (rim * 0.42 + halo * 0.06) * outer);
-                let lens1 = (-((ang + 2.15) / 0.28).powi(2)).exp() * (-((r - 0.66) / 0.085).powi(2)).exp();
-                let lens2 = (-((ang + 1.75) / 0.11).powi(2)).exp() * (-((r - 0.77) / 0.045).powi(2)).exp();
-                layer.over(frost, (lens1 * 0.20 + lens2 * 0.18).min(0.30) * outer);
-                let inner_limb = (-((r - 0.72) / 0.14).powi(2)).exp() * 0.03;
-                layer.over(mix3(iris, frost, 0.25), inner_limb * outer);
+                layer.over(mix3(wcol, frost, 0.06), sw.powf(6.0) * 0.11 * env * outer);
+                let sw2 = 0.5 + 0.5 * (-1.5 * ang + 6.5 * r + 0.7 * (2.0 * ang + 3.0 * r).sin()).cos();
+                let env2 = smooth(0.14, 0.38, r) * smooth(0.90, 0.60, r);
+                layer.over(mix3(indigo, orchid, 0.5 + 0.5 * iris_t), sw2.powf(7.0) * 0.055 * env2 * outer);
+                // Dark inner limb adds glass depth, so the rim reads cooler.
+                let limb = (-((r - 0.80) / 0.105).powi(2)).exp();
+                layer.over(deep, limb * 0.10 * outer);
+                let rim_r = 0.90;
+                let rim = (-((r - rim_r) / 0.011).powi(2)).exp();
+                let halo = (-((r - rim_r) / 0.055).powi(2)).exp();
+                layer.over(mix3(iris, frost, 0.20), (rim * 0.30 + halo * 0.032) * outer);
+                // Fine inner glint: a thin broken highlight just inside the rim.
+                let glint_r = (-((r - 0.862) / 0.006).powi(2)).exp();
+                let glint_t = 0.35 + 0.65 * (0.5 + 0.5 * (2.0 * ang + 0.7).sin());
+                layer.over(frost, glint_r * glint_t * 0.10 * outer);
+                let lens1 = (-((ang + 2.15) / 0.30).powi(2)).exp() * (-((r - 0.64) / 0.10).powi(2)).exp();
+                let lens2 = (-((ang + 1.72) / 0.12).powi(2)).exp() * (-((r - 0.76) / 0.05).powi(2)).exp();
+                layer.over(frost, (lens1 * 0.10 + lens2 * 0.11).min(0.20) * outer);
                 for &(px, py, inv_s2, strength, color_t) in &souls {
                     let d2 = (nx - px).powi(2) + (ny - py).powi(2);
                     if d2 > 9.0 / inv_s2 {
@@ -904,31 +915,37 @@ fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
                     let g = (-d2 * inv_s2).exp();
                     let core = (-d2 * inv_s2 * 9.0).exp();
                     let col = aurora_gradient(color_t);
-                    layer.over(mix3(col, frost, 0.45), (g * 0.10 + core * 0.18) * strength * outer);
+                    layer.over(mix3(col, frost, 0.35), (g * 0.05 + core * 0.11) * strength * outer);
                 }
             } else {
-                // forcefield_vortex_main: three silk aurora ribbons with a
-                // quiet counter-swirl, orbiting soul particles and a thin
-                // iridescent rim. Low alpha everywhere for a cleaner, cooler look.
-                let veil = 0.020 + 0.030 * smooth(0.95, 0.10, r);
-                layer.over(mix3(teal, violet, 0.5 + 0.5 * (ang + 2.0 * r).sin()), veil * outer);
+                // forcefield_vortex_main: three cool silk ribbons with a quiet
+                // counter-swirl, orbiting soul particles and the fine double rim.
+                let veil = 0.008 + 0.018 * smooth(0.97, 0.12, r);
+                layer.over(mix3(indigo, orchid, 0.5 + 0.5 * (ang + 2.0 * r).sin()), veil * outer);
                 let phase1 = 3.0 * ang + 11.0 * r + 1.15 * (2.0 * ang - 4.2 * r).sin();
-                let arm1 = (0.5 + 0.5 * phase1.cos()).powf(4.0);
+                let arm1 = (0.5 + 0.5 * phase1.cos()).powf(4.5);
                 let env1 = smooth(0.04, 0.26, r) * (1.0 - smooth(0.68, 0.92, r));
                 let col1 = aurora_gradient(clamp01(0.5 + 0.5 * (0.9 * ang + 4.8 * r).sin()));
-                layer.over(mix3(col1, frost, 0.08), arm1 * 0.25 * env1 * outer);
-                layer.over(frost, arm1.powf(2.5) * 0.055 * env1 * outer);
+                layer.over(mix3(col1, frost, 0.06), arm1 * 0.18 * env1 * outer);
+                layer.over(frost, arm1.powf(2.5) * 0.035 * env1 * outer);
                 let phase2 = -2.0 * ang + 8.0 * r + 0.8 * (3.0 * ang + 4.5 * r).sin();
                 let arm2 = (0.5 + 0.5 * phase2.cos()).powf(5.0);
                 let env2 = smooth(0.09, 0.32, r) * (1.0 - smooth(0.58, 0.86, r));
                 let col2 = aurora_gradient(clamp01(0.18 + 0.55 * (0.5 + 0.5 * (-1.1 * ang + 3.5 * r).sin())));
-                layer.over(mix3(col2, frost, 0.05), arm2 * 0.14 * env2 * outer);
+                layer.over(mix3(col2, frost, 0.04), arm2 * 0.10 * env2 * outer);
+                let phase3 = 5.0 * ang + 14.0 * r + 1.3 * (1.5 * ang + 3.0 * r).sin();
+                let arm3 = (0.5 + 0.5 * phase3.cos()).powf(7.0);
+                let env3 = smooth(0.16, 0.40, r) * (1.0 - smooth(0.62, 0.88, r));
+                layer.over(mix3(frost, azure, 0.45), arm3 * 0.055 * env3 * outer);
+                let limb = (-((r - 0.81) / 0.10).powi(2)).exp();
+                layer.over(deep, limb * 0.09 * outer);
                 let rim_r = 0.905;
-                let rim = (-((r - rim_r) / 0.013).powi(2)).exp();
-                let halo = (-((r - rim_r) / 0.060).powi(2)).exp();
-                layer.over(mix3(iris, frost, 0.28), (rim * 0.36 + halo * 0.055) * outer);
-                let inner_rim = (-((r - 0.735) / 0.055).powi(2)).exp();
-                layer.over(mix3(iris, frost, 0.35), inner_rim * 0.035 * outer);
+                let rim = (-((r - rim_r) / 0.010).powi(2)).exp();
+                let halo = (-((r - rim_r) / 0.052).powi(2)).exp();
+                layer.over(mix3(iris, frost, 0.18), (rim * 0.27 + halo * 0.028) * outer);
+                let glint_r = (-((r - 0.868) / 0.006).powi(2)).exp();
+                let glint_t = 0.35 + 0.65 * (0.5 + 0.5 * (2.0 * ang - 0.9).sin());
+                layer.over(frost, glint_r * glint_t * 0.085 * outer);
                 let soul_env = smooth(0.04, 0.22, r) * smooth(0.96, 0.80, r);
                 for &(px, py, inv_s2, strength, color_t) in &souls {
                     let d2 = (nx - px).powi(2) + (ny - py).powi(2);
@@ -938,11 +955,11 @@ fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
                     let g = (-d2 * inv_s2).exp();
                     let core = (-d2 * inv_s2 * 9.0).exp();
                     let col = aurora_gradient(color_t);
-                    layer.glow(col, g * 0.22 * strength * soul_env * outer);
-                    layer.over(mix3(col, frost, 0.52), core * 0.42 * strength * soul_env * outer);
+                    layer.glow(col, g * 0.10 * strength * soul_env * outer);
+                    layer.over(mix3(col, frost, 0.42), core * 0.20 * strength * soul_env * outer);
                 }
             }
-            // Stay a translucent bubble at every point (at most 62% alpha).
+            // Stay a very translucent bubble at every point (at most 36% alpha).
             if layer.a > cap_alpha {
                 let k = cap_alpha / layer.a;
                 layer.r *= k;
@@ -1090,25 +1107,24 @@ pub fn encode_dds_dxt5(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
 }
 
 /// The two ForceField bubble textures, rendered at 512 px and BC3 packed for
-/// smooth, crisp spiral aurora shapes. Rendered once per process: `verify`
-/// compares the installed files with the same bytes on every status check.
-pub fn forcefield_files() -> Vec<(&'static str, Vec<u8>)> {
+/// smooth, crisp spiral aurora shapes. Rendered once per process and shared
+/// without copying: `verify` compares the installed files with the same bytes
+/// on every status check.
+pub fn forcefield_files() -> &'static [(&'static str, Vec<u8>)] {
     static CACHE: std::sync::OnceLock<Vec<(&'static str, Vec<u8>)>> = std::sync::OnceLock::new();
-    CACHE
-        .get_or_init(|| {
-            let size = 512u32;
-            FORCEFIELD_FILES
-                .iter()
-                .enumerate()
-                .map(|(i, name)| {
-                    let rgba = forcefield_pixels(i, size);
-                    let mut dds = encode_dds_dxt5(&rgba, size, size);
-                    dds[32..48].copy_from_slice(FORCEFIELD_MAGIC);
-                    (*name, dds)
-                })
-                .collect()
-        })
-        .clone()
+    CACHE.get_or_init(|| {
+        let size = 512u32;
+        FORCEFIELD_FILES
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let rgba = forcefield_pixels(i, size);
+                let mut dds = encode_dds_dxt5(&rgba, size, size);
+                dds[32..48].copy_from_slice(FORCEFIELD_MAGIC);
+                (*name, dds)
+            })
+            .collect()
+    })
 }
 
 /// Compress one image as a tight indexed PNG when it fits a palette, else as RGBA.
@@ -1441,14 +1457,14 @@ mod tests {
         for which in [0, 1] {
             let rgba = forcefield_pixels(which, 256);
             let max_a = rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
-            assert!(max_a <= 160, "bubble {which} alpha must stay translucent (62% cap): {max_a}");
-            assert!(max_a >= 100, "bubble {which} keeps a clear soft rim: {max_a}");
+            assert!(max_a <= 94, "bubble {which} alpha must stay very translucent (36% cap): {max_a}");
+            assert!(max_a >= 55, "bubble {which} keeps a clear soft rim: {max_a}");
             let visible: Vec<&[u8]> = rgba.chunks_exact(4).filter(|p| p[3] > 0).collect();
             let avg = visible.iter().map(|p| p[3] as f32).sum::<f32>() / visible.len() as f32;
-            assert!(avg < 60.0, "bubble {which} stays light overall: average alpha {avg}");
+            assert!(avg < 35.0, "bubble {which} stays very light overall: average alpha {avg}");
             assert_eq!(rgba[3], 0, "corners stay transparent");
         }
-        for (name, bytes) in forcefield_files() {
+        for &(name, ref bytes) in forcefield_files() {
             assert!(name.starts_with("forcefield_"));
             assert_eq!(&bytes[..4], b"DDS ");
             assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 0x0008_1007);

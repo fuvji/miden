@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.0 — 2026-12-29
+
+- **Cleaner loading line:** the loading indicator in Cursors and Fonts is now only the rolling-dot spinner and its label, with no pill box or border behind it, on the same line as the status text. Cloud load messages are shorter: the "click one to apply" hint is gone.
+- **Better cursor aim:** every picked, cloud and bundled cursor is anchored on Roblox's cursor hotspot with sub-pixel precision. Roblox's hand, classic stem arrows and up arrows aim with their tip; rings, dots, faces, crosshairs, stars and diamonds aim with their solid centre; the canvas is always even so the hotspot falls on a pixel boundary. Downscaled cursors use area averaging over the exact source footprint; upscaled cursors use bilinear reads inside the shape with fractional edge coverage, so no edge column is lost or blended with transparency. Cursor tiles and the active preview fit the visible shape, so pointer cursors no longer look small next to rings.
+- **More translucent, cooler ForceField:** both spawn bubble maps now use a deep teal, azure, indigo and orchid palette with a nearly clear glass veil, a dark inner limb, a fine double rim with a broken glint and orbiting soul motes, capped at 36% alpha (was 62%). The rendered maps are cached and shared instead of copied on every check.
+- **Aligned panels and window:** the Cursors and Fonts size sliders now end flush with the right edge and sit symmetrically around their tracks, the Miden summary values align with the row lines, the window title shares one line with the dot and badge, and favorite stars paint without allocations.
+- **Shorter, lighter website:** the green kicker labels (Preview, Benchmarks, Features, Compare, FAQ, Install, Developer) are gone, spacing is tighter, section anchors clear the sticky bar, stale screenshots from the previous build are removed, and `preview.mp4` is re-encoded at CRF 24 (17.3 MB to 2.7 MB, SSIM 0.995) for a much lighter page.
+- **Docs and version:** README, website metadata, changelog and installer move to 1.16.0; font licences and catalog source lists stay in the repo.
+
+Built size: `Miden.exe` 1,262,592 bytes (1.26 MB).
+
 ## 1.15.0 — 2026-12-29
 
 - **Outfit is the default font:** bundled Outfit Regular (OFL) replaces Black Ops One. Every font is fitted to Outfit's 0.694 cap height. On startup, cloud-saved copies of Outfit, Black Ops One and other built-in fonts are removed; picks and favorites that used them point to the built-in font (Outfit for the retired default), while hand-imported fonts stay. The cloud catalog drops its duplicate Outfit entry: 13 built-in and 2,026 cloud fonts (2,039 total).
