@@ -5,8 +5,8 @@
 /// Contents of `ClientSettings/ClientAppSettings.json`.
 pub const CLIENT_APP_SETTINGS: &str = include_str!("../../../ClientSettings/ClientAppSettings.json");
 
-/// Default Roblox UI font: Black Ops One (Google Fonts, SIL Open Font License).
-pub const FONT_BLACK_OPS: &[u8] = include_bytes!("../../../Fonts/BlackOpsOne-Regular.ttf");
+/// Default Roblox UI font: Outfit Regular (Outfit Fonts, SIL Open Font License).
+pub const FONT_OUTFIT: &[u8] = include_bytes!("../../../Fonts/Outfit.ttf");
 
 /// Bundled Minimal font by Rita Escobar (dafont.com/minimal.font).
 pub const FONT_MINIMAL: &[u8] = include_bytes!("../../../Fonts/minimal.otf");
@@ -116,7 +116,7 @@ mod tests {
         assert_eq!(CURSOR_VARIANTS[ROBLOX_CURSOR].0, "Roblox Default");
         assert_eq!(DEFAULT_CURSOR_VARIANT, 18);
         assert_eq!(CURSOR_VARIANTS[DEFAULT_CURSOR_VARIANT].0, "anonymous 45");
-        assert!(FONT_BLACK_OPS.starts_with(&[0x00, 0x01, 0x00, 0x00]), "Black Ops One must be a TrueType font");
+        assert!(FONT_OUTFIT.starts_with(&[0x00, 0x01, 0x00, 0x00]), "Outfit must be a TrueType font");
         assert_eq!(crate::png::decode(CURSOR_VARIANTS[ROBLOX_CURSOR].1).map(|img| (img.w, img.h)), Some((64, 64)), "Roblox's own arrow is 64 px");
         for (name, bytes) in CURSOR_VARIANTS {
             assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']), "variant {name} is not a PNG");

@@ -20,7 +20,7 @@ const HEADERS = { "User-Agent": "miden-font-catalog" };
 
 // Fonts already built into the Fonts panel (payload::FONTS).
 const BUILTIN = new Set(
-  ["minimal", "builder sans", "montserrat", "roboto", "oswald", "source sans pro", "nunito", "josefin sans", "jura", "ubuntu", "michroma", "press start 2p"],
+  ["outfit", "minimal", "builder sans", "montserrat", "roboto", "oswald", "source sans pro", "nunito", "josefin sans", "jura", "ubuntu", "michroma", "press start 2p"],
 );
 
 // Old families that have no METADATA.pb and are not in the web metadata.

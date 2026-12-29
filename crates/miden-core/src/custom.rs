@@ -1,17 +1,15 @@
 //! Miden-styled Roblox assets generated at optimize time: the emote wheel
-//! textures (very translucent dark glass, mint and violet hairline art, Miden
-//! mark in the centre), the spawn ForceField bubble textures and the restyled
-//! gameplay UI (frosted translucent Miden palette, sharp shapes kept). Nothing
-//! is embedded except the existing 256 px Miden mark; everything else is drawn,
-//! re-coloured and compressed here, so the textures cost bytes on disk and
-//! almost nothing in Miden.exe.
+//! textures (very translucent dark glass, mint and violet hairline art, a clean
+//! glass hub with no logo), the spawn ForceField spiral aurora bubble textures
+//! and the restyled gameplay UI (frosted translucent Miden palette, sharp
+//! shapes kept). Everything is drawn, re-coloured and compressed here, so the
+//! textures cost bytes on disk and nothing in Miden.exe.
 
-use crate::assets;
 use crate::png::{self, Image};
 
 /// Text hidden in the PNG `Software` text chunk of every generated emote
 /// texture. `verify` checks it instead of re-rendering the art.
-pub const EMOTE_MARKER: &str = "MidenEmoteV3";
+pub const EMOTE_MARKER: &str = "MidenEmoteV4";
 /// Text hidden in the PNG `Software` text chunk of every restyled UI texture.
 pub const UI_MARKER: &str = "MidenUI1";
 
@@ -118,29 +116,6 @@ fn gradient(t: f32) -> [f32; 3] {
     } else {
         mix3(teal, violet, (t - 0.5) * 2.0)
     }
-}
-
-fn logo_image() -> &'static Image {
-    static LOGO: std::sync::OnceLock<Image> = std::sync::OnceLock::new();
-    LOGO.get_or_init(|| png::decode(assets::LOGO_PNG).unwrap_or(Image { w: 1, h: 1, rgba: vec![0, 0, 0, 0] }))
-}
-
-fn logo_alpha(logo: &Image, u: f32, v: f32) -> f32 {
-    if u < 0.0 || v < 0.0 || u >= 1.0 || v >= 1.0 {
-        return 0.0;
-    }
-    let fx = u * (logo.w as f32 - 1.0);
-    let fy = v * (logo.h as f32 - 1.0);
-    let x0 = fx.floor() as u32;
-    let y0 = fy.floor() as u32;
-    let x1 = (x0 + 1).min(logo.w - 1);
-    let y1 = (y0 + 1).min(logo.h - 1);
-    let tx = fx - x0 as f32;
-    let ty = fy - y0 as f32;
-    let a = |x: u32, y: u32| logo.rgba[((y * logo.w + x) * 4 + 3) as usize] as f32 / 255.0;
-    let top = a(x0, y0) * (1.0 - tx) + a(x1, y0) * tx;
-    let bot = a(x0, y1) * (1.0 - tx) + a(x1, y1) * tx;
-    clamp01(top * (1.0 - ty) + bot * ty)
 }
 
 /// Premultiplied RGBA accumulators for one pixel.
@@ -259,14 +234,14 @@ fn draw_spokes(layer: &mut Layer, dx: f32, dy: f32, s: f32, radius: f32, inner: 
     }
 }
 
-/// Translucent centre medallion with a hairline ring and the Miden mark.
+/// Clean translucent centre hub with a hairline ring and no logo.
 fn draw_center(layer: &mut Layer, dx: f32, dy: f32, s: f32, hole_r: f32) {
     let dist = (dx * dx + dy * dy).sqrt();
     let cov = clamp01(hole_r - dist + 0.5);
     if cov <= 0.0 {
         return;
     }
-    layer.over([0.040, 0.052, 0.080], 0.44 * cov);
+    layer.over([0.040, 0.052, 0.080], 0.40 * cov);
     let inner = clamp01(1.0 - dist / hole_r);
     layer.over([0.16, 0.22, 0.28], 0.05 * inner * inner * cov);
     let ang = dy.atan2(dx);
@@ -274,15 +249,6 @@ fn draw_center(layer: &mut Layer, dx: f32, dy: f32, s: f32, hole_r: f32) {
     let ring_w = (s * 0.0032).max(1.0);
     let ring_cov = clamp01(ring_w * 0.5 + 0.5 - (dist - (hole_r - ring_w * 0.6)).abs());
     layer.over(ring_col, ring_cov * 0.62 * cov);
-    // Miden mark: compact inside the medallion so the rim stays the star.
-    let logo = logo_image();
-    let l = s * 0.27;
-    let u = (dx + l * 0.5) / l;
-    let v = (dy + l * 0.5) / l;
-    let a = logo_alpha(logo, u, v);
-    if a > 0.0 {
-        layer.over([0.957, 0.985, 0.965], a * 0.94 * cov);
-    }
 }
 
 fn render_wheel_like(kind: EmoteKind, w: u32, h: u32) -> Image {
@@ -846,69 +812,133 @@ pub fn encode_png(img: &Image, marker: &str) -> Vec<u8> {
 
 // ---------- Spawn ForceField bubble DDS (DXT5) textures ----------
 
+fn aurora_gradient(t: f32) -> [f32; 3] {
+    let mint = [0.33, 0.86, 0.66];
+    let teal = [0.38, 0.86, 0.90];
+    let sky = [0.42, 0.68, 1.0];
+    let violet = [0.66, 0.55, 1.0];
+    let t = clamp01(t);
+    if t < 0.34 {
+        mix3(mint, teal, t / 0.34)
+    } else if t < 0.67 {
+        mix3(teal, sky, (t - 0.34) / 0.33)
+    } else {
+        mix3(sky, violet, (t - 0.67) / 0.33)
+    }
+}
+
 fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
     let mut rgba = vec![0u8; (size as usize) * (size as usize) * 4];
     let s = size as f32;
-    let c = s * 0.5;
-    let mint = [0.353, 0.851, 0.541];
-    let teal = [0.561, 0.890, 0.816];
-    let sky = [0.50, 0.76, 1.0];
-    let violet = [0.761, 0.651, 1.0];
-    let frost = [0.94, 0.99, 0.97];
+    let half = s * 0.5;
+    let c = half;
+    let teal = [0.38, 0.86, 0.90];
+    let sky = [0.42, 0.68, 1.0];
+    let violet = [0.66, 0.55, 1.0];
+    let frost = [0.90, 0.97, 1.0];
+    let cap_alpha = 0.62f32;
+    // Soul particles: x, y, 1/sigma^2, strength, colour stop. Each sits on one
+    // of the three spiral aurora arms and fades with the arm envelope.
+    let mut souls: Vec<(f32, f32, f32, f32, f32)> = Vec::with_capacity(18);
+    for k in 0..18 {
+        let arm = (k % 3) as f32;
+        let band = (k / 3) as f32;
+        let rad = 0.25 + band * 0.115 + 0.018 * (k as f32 * 1.7).sin();
+        let mut ang = (std::f32::consts::TAU * (arm + 0.5) + 0.38 - 11.0 * rad) / 3.0;
+        ang -= 1.15 * (2.0 * ang - 4.2 * rad).sin() / 3.0;
+        let sigma = 0.020 + 0.008 * ((k * 5) % 3) as f32 / 2.0;
+        let strength = 0.34 + 0.18 * ((k * 7) % 4) as f32 / 3.0;
+        let color_t = clamp01(0.5 + 0.5 * (ang * 0.42 + rad * 1.1).sin());
+        souls.push((rad * ang.cos(), rad * ang.sin(), 1.0 / (sigma * sigma), strength, color_t));
+    }
     for y in 0..size {
         for x in 0..size {
             let dx = x as f32 + 0.5 - c;
             let dy = y as f32 + 0.5 - c;
-            let dist = (dx * dx + dy * dy).sqrt() / (s * 0.5);
-            if dist >= 1.0 {
+            let r = (dx * dx + dy * dy).sqrt() / half;
+            if r >= 1.0 {
                 continue;
             }
+            let nx = dx / half;
+            let ny = dy / half;
             let ang = dy.atan2(dx);
-            // Iridescent mint -> teal -> sky -> violet that drifts around the bubble.
-            let phase = 0.5 + 0.5 * (ang + dist * 1.8).sin();
-            let iris = if phase < 0.34 {
-                mix3(mint, teal, phase / 0.34)
-            } else if phase < 0.68 {
-                mix3(teal, sky, (phase - 0.34) / 0.34)
-            } else {
-                mix3(sky, violet, (phase - 0.68) / 0.32)
-            };
-            // Clean bubble envelope with a crisp rim at 86% radius.
-            let rim_r = 0.86;
-            let rim = (-((dist - rim_r) / 0.022).powi(2)).exp();
-            let rim_halo = (-((dist - rim_r) / 0.085).powi(2)).exp();
-            let outer = smooth(1.0, 0.955, dist);
+            let outer = smooth(1.0, 0.955, r);
+            let iris_t = clamp01(0.5 + 0.5 * (ang * 0.9 + r * 2.2).sin());
+            let iris = aurora_gradient(iris_t);
             let mut layer = Layer::new();
             if which == 0 {
-                // forcefield_glow_main: faint glass veil, crisp iridescent rim
-                // and two clean lens highlights.
-                let veil = 0.045 + 0.035 * smooth(0.90, 0.10, dist);
-                let center = (-(dist / 0.16).powi(2)).exp() * 0.07;
-                layer.over(mix3(teal, iris, 0.45), (veil + center) * outer);
-                layer.over(mix3(iris, frost, 0.28), (rim * 0.72 + rim_halo * 0.10) * outer);
-                let lens1 = (-((ang + 2.15) / 0.28).powi(2)).exp() * (-((dist - 0.66) / 0.085).powi(2)).exp();
-                let lens2 = (-((ang + 1.75) / 0.11).powi(2)).exp() * (-((dist - 0.78) / 0.050).powi(2)).exp();
-                layer.over(frost, (lens1 * 0.55 + lens2 * 0.50).min(0.75) * outer);
+                // forcefield_glow_main: a faint glass veil, two quiet aurora
+                // wisps, a thin iridescent rim, cool lens highlights and a few
+                // soft soul motes, all capped at 62% alpha.
+                let veil = 0.022 + 0.034 * smooth(0.94, 0.12, r);
+                layer.over(mix3(teal, sky, 0.40 + 0.20 * iris_t), veil * outer);
+                let sw = 0.5 + 0.5 * (2.0 * ang + 9.0 * r + 0.9 * (3.0 * ang - 4.0 * r).sin()).cos();
+                let wisp = sw.powf(5.0);
+                let env = smooth(0.05, 0.32, r) * smooth(0.93, 0.70, r);
+                let wcol = aurora_gradient(clamp01(0.5 + 0.5 * (2.1 * ang + 5.4 * r).sin()));
+                layer.over(mix3(wcol, frost, 0.08), wisp * 0.15 * env * outer);
+                let rim_r = 0.895;
+                let rim = (-((r - rim_r) / 0.015).powi(2)).exp();
+                let halo = (-((r - rim_r) / 0.065).powi(2)).exp();
+                layer.over(mix3(iris, frost, 0.30), (rim * 0.42 + halo * 0.06) * outer);
+                let lens1 = (-((ang + 2.15) / 0.28).powi(2)).exp() * (-((r - 0.66) / 0.085).powi(2)).exp();
+                let lens2 = (-((ang + 1.75) / 0.11).powi(2)).exp() * (-((r - 0.77) / 0.045).powi(2)).exp();
+                layer.over(frost, (lens1 * 0.20 + lens2 * 0.18).min(0.30) * outer);
+                let inner_limb = (-((r - 0.72) / 0.14).powi(2)).exp() * 0.03;
+                layer.over(mix3(iris, frost, 0.25), inner_limb * outer);
+                for &(px, py, inv_s2, strength, color_t) in &souls {
+                    let d2 = (nx - px).powi(2) + (ny - py).powi(2);
+                    if d2 > 9.0 / inv_s2 {
+                        continue;
+                    }
+                    let g = (-d2 * inv_s2).exp();
+                    let core = (-d2 * inv_s2 * 9.0).exp();
+                    let col = aurora_gradient(color_t);
+                    layer.over(mix3(col, frost, 0.45), (g * 0.10 + core * 0.18) * strength * outer);
+                }
             } else {
-                // forcefield_vortex_main: faint base, a smooth three-arm silk
-                // swirl with a quiet counter-swirl and an iris rim.
-                let silk = 0.5 + 0.5 * (3.0 * ang + 15.0 * dist + 1.1 * (2.0 * ang - 8.0 * dist).sin()).sin();
-                let counter = 0.5 + 0.5 * (-2.0 * ang + 10.0 * dist + 0.7 * (3.0 * ang + 6.0 * dist).sin()).sin();
-                let arms = 0.72 * silk.powf(1.9) + 0.28 * counter.powf(2.2);
-                let envelope = smooth(0.05, 0.72, dist) * (1.0 - 0.55 * smooth(0.86, 0.97, dist));
-                let veil = 0.040 + 0.030 * (1.0 - dist);
-                let swirl_col = mix3(mix3(mint, teal, counter), iris, 0.55);
-                layer.over(mix3(teal, violet, 0.5 + 0.5 * ang.sin()), (veil + counter.powf(3.0) * 0.08) * outer);
-                layer.over(swirl_col, arms * 0.42 * envelope * outer);
-                layer.over(mix3(iris, frost, 0.20), (rim * 0.48 + rim_halo * 0.10) * outer);
+                // forcefield_vortex_main: three silk aurora ribbons with a
+                // quiet counter-swirl, orbiting soul particles and a thin
+                // iridescent rim. Low alpha everywhere for a cleaner, cooler look.
+                let veil = 0.020 + 0.030 * smooth(0.95, 0.10, r);
+                layer.over(mix3(teal, violet, 0.5 + 0.5 * (ang + 2.0 * r).sin()), veil * outer);
+                let phase1 = 3.0 * ang + 11.0 * r + 1.15 * (2.0 * ang - 4.2 * r).sin();
+                let arm1 = (0.5 + 0.5 * phase1.cos()).powf(4.0);
+                let env1 = smooth(0.04, 0.26, r) * (1.0 - smooth(0.68, 0.92, r));
+                let col1 = aurora_gradient(clamp01(0.5 + 0.5 * (0.9 * ang + 4.8 * r).sin()));
+                layer.over(mix3(col1, frost, 0.08), arm1 * 0.25 * env1 * outer);
+                layer.over(frost, arm1.powf(2.5) * 0.055 * env1 * outer);
+                let phase2 = -2.0 * ang + 8.0 * r + 0.8 * (3.0 * ang + 4.5 * r).sin();
+                let arm2 = (0.5 + 0.5 * phase2.cos()).powf(5.0);
+                let env2 = smooth(0.09, 0.32, r) * (1.0 - smooth(0.58, 0.86, r));
+                let col2 = aurora_gradient(clamp01(0.18 + 0.55 * (0.5 + 0.5 * (-1.1 * ang + 3.5 * r).sin())));
+                layer.over(mix3(col2, frost, 0.05), arm2 * 0.14 * env2 * outer);
+                let rim_r = 0.905;
+                let rim = (-((r - rim_r) / 0.013).powi(2)).exp();
+                let halo = (-((r - rim_r) / 0.060).powi(2)).exp();
+                layer.over(mix3(iris, frost, 0.28), (rim * 0.36 + halo * 0.055) * outer);
+                let inner_rim = (-((r - 0.735) / 0.055).powi(2)).exp();
+                layer.over(mix3(iris, frost, 0.35), inner_rim * 0.035 * outer);
+                let soul_env = smooth(0.04, 0.22, r) * smooth(0.96, 0.80, r);
+                for &(px, py, inv_s2, strength, color_t) in &souls {
+                    let d2 = (nx - px).powi(2) + (ny - py).powi(2);
+                    if d2 > 9.0 / inv_s2 {
+                        continue;
+                    }
+                    let g = (-d2 * inv_s2).exp();
+                    let core = (-d2 * inv_s2 * 9.0).exp();
+                    let col = aurora_gradient(color_t);
+                    layer.glow(col, g * 0.22 * strength * soul_env * outer);
+                    layer.over(mix3(col, frost, 0.52), core * 0.42 * strength * soul_env * outer);
+                }
             }
-            // Stay a translucent bubble at every point (at most 90% alpha).
-            if layer.a > 0.90 {
-                let k = 0.90 / layer.a;
+            // Stay a translucent bubble at every point (at most 62% alpha).
+            if layer.a > cap_alpha {
+                let k = cap_alpha / layer.a;
                 layer.r *= k;
                 layer.g *= k;
                 layer.b *= k;
-                layer.a = 0.90;
+                layer.a = cap_alpha;
             }
             layer.write(&mut rgba, ((y * size + x) * 4) as usize);
         }
@@ -1049,14 +1079,14 @@ pub fn encode_dds_dxt5(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
     out
 }
 
-/// The two ForceField bubble textures, rendered at 256 px and BC3 packed.
-/// Rendered once per process: `verify` compares the installed files with the
-/// same bytes on every status check.
+/// The two ForceField bubble textures, rendered at 512 px and BC3 packed for
+/// smooth, crisp spiral aurora shapes. Rendered once per process: `verify`
+/// compares the installed files with the same bytes on every status check.
 pub fn forcefield_files() -> Vec<(&'static str, Vec<u8>)> {
     static CACHE: std::sync::OnceLock<Vec<(&'static str, Vec<u8>)>> = std::sync::OnceLock::new();
     CACHE
         .get_or_init(|| {
-            let size = 256u32;
+            let size = 512u32;
             FORCEFIELD_FILES
                 .iter()
                 .enumerate()
@@ -1291,8 +1321,10 @@ mod tests {
     }
 
     #[test]
-    fn wheel_background_is_very_translucent_with_mark_in_centre() {
+    fn wheel_background_is_very_translucent_with_clean_hub_no_logo() {
         let img = render_emote(EmoteKind::CircleBackground, 400, 400, None);
+        assert!(has_emote_marker(&img));
+        assert_eq!(EMOTE_MARKER, "MidenEmoteV4");
         let decoded = png::decode(&img).unwrap();
         assert_eq!((decoded.w, decoded.h), (400, 400));
         let a = |x: u32, y: u32| decoded.rgba[((y * 400 + x) * 4 + 3) as usize];
@@ -1300,32 +1332,28 @@ mod tests {
         let disc = a(200, 70);
         assert!((40..=110).contains(&disc), "disc fill stays very translucent: {disc}");
         let medallion = a(200, 115);
-        assert!((115..=190).contains(&medallion), "medallion is translucent glass: {medallion}");
+        assert!((80..=190).contains(&medallion), "hub is translucent glass: {medallion}");
         assert!(a(394, 200) > 140, "hairline rim is crisp: {}", a(394, 200));
-        // The mark is bright near the centre; the medallion background is dark.
-        // It stays compact: the bright mark fits inside the centre medal.
-        let i = ((200 * 400 + 200) * 4) as usize;
-        let bright = decoded.rgba.chunks_exact(4).filter(|p| p[3] > 220 && p[0] > 180).count();
-        assert!(bright > 100, "the Miden mark is drawn in the centre (centre pixel {:?})", &decoded.rgba[i..i + 4]);
-        // Only the mark is bright inside the dark medallion (radius under 82).
-        // A 0.27 scale keeps every mark pixel inside 57 px of the centre; the
-        // old 0.40 logo reached 80 px.
-        let mut max_extent = 0.0f32;
+        // The Miden logo is gone: the centre hub holds no bright, near-opaque pixels.
+        let mut bright_center = 0usize;
         for y in 0..400u32 {
             for x in 0..400u32 {
                 let dx = x as f32 + 0.5 - 200.0;
                 let dy = y as f32 + 0.5 - 200.0;
-                if (dx * dx + dy * dy).sqrt() >= 82.0 {
+                if (dx * dx + dy * dy).sqrt() >= 80.0 {
                     continue;
                 }
-                let p = &decoded.rgba[((y * 400 + x) * 4) as usize..((y * 400 + x) * 4 + 4) as usize];
+                let i = ((y * 400 + x) * 4) as usize;
+                let p = &decoded.rgba[i..i + 4];
                 if p[3] > 210 && p[0] > 180 {
-                    max_extent = max_extent.max(dx.abs()).max(dy.abs());
+                    bright_center += 1;
                 }
             }
         }
-        assert!(max_extent > 20.0, "the Miden mark is visible in the centre: {max_extent}");
-        assert!(max_extent <= 400.0 * 0.27 * 0.5 + 3.0, "the Miden mark stays compact: {max_extent}");
+        assert_eq!(bright_center, 0, "the centre hub has no logo");
+        let i = ((200 * 400 + 200) * 4) as usize;
+        let center_alpha = decoded.rgba[i + 3];
+        assert!((100..=170).contains(&center_alpha), "centre hub is clean translucent glass: {center_alpha}");
     }
 
     #[test]
@@ -1401,22 +1429,21 @@ mod tests {
         for which in [0, 1] {
             let rgba = forcefield_pixels(which, 256);
             let max_a = rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
-            assert!(max_a < 240, "bubble {which} alpha must stay translucent: {max_a}");
-            assert!(max_a > 100, "bubble {which} has a visible rim: {max_a}");
+            assert!(max_a <= 160, "bubble {which} alpha must stay translucent (62% cap): {max_a}");
+            assert!(max_a >= 100, "bubble {which} keeps a clear soft rim: {max_a}");
+            let visible: Vec<&[u8]> = rgba.chunks_exact(4).filter(|p| p[3] > 0).collect();
+            let avg = visible.iter().map(|p| p[3] as f32).sum::<f32>() / visible.len() as f32;
+            assert!(avg < 60.0, "bubble {which} stays light overall: average alpha {avg}");
+            assert_eq!(rgba[3], 0, "corners stay transparent");
         }
-        let rgba = forcefield_pixels(1, 256);
-        let max_a = rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
-        let min_a = rgba.chunks_exact(4).map(|p| p[3]).min().unwrap();
-        println!("vortex alpha range {min_a}..{max_a}");
-        assert!(max_a < 240, "vortex alpha must stay translucent: {max_a}");
         for (name, bytes) in forcefield_files() {
             assert!(name.starts_with("forcefield_"));
             assert_eq!(&bytes[..4], b"DDS ");
             assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 0x0008_1007);
-            assert_eq!(u32::from_le_bytes(bytes[12..16].try_into().unwrap()), 256);
-            assert_eq!(u32::from_le_bytes(bytes[16..20].try_into().unwrap()), 256);
+            assert_eq!(u32::from_le_bytes(bytes[12..16].try_into().unwrap()), 512);
+            assert_eq!(u32::from_le_bytes(bytes[16..20].try_into().unwrap()), 512);
             assert_eq!(&bytes[84..88], b"DXT5");
-            assert_eq!(bytes.len(), 128 + 64 * 64 * 16);
+            assert_eq!(bytes.len(), 128 + 128 * 128 * 16);
             assert!(bytes[128..].iter().any(|&b| b != 0));
         }
     }

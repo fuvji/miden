@@ -73,7 +73,7 @@ impl Info {
             bloat_bytes: 0,
             bloat_items: 0,
             locked: 0,
-            lock_total: 6,
+            lock_total: 7,
             optimized: false,
             running: false,
         }
@@ -171,7 +171,7 @@ Usage:
   Miden --status        Show the newest Roblox install and its state
   Miden --restore       Unlock the folders so Roblox can update again
   Miden --fps [value]   Show or set the Roblox FPS cap (1-1004, 1004 = uncapped)
-  Miden --font [name]   List the Roblox UI fonts, or set one (default: Black Ops One)
+  Miden --font [name]   List the Roblox UI fonts, or set one (default: Outfit)
   Miden --cursors [id]  List the cursor variants, or set one by name or index
   Miden --export <file> Write the whole Miden profile to one settings file
   Miden --import <file> Load a Miden settings file and apply it

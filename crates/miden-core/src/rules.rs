@@ -111,11 +111,22 @@ pub const CONFIG_KEEP: &[&str] = &[
     "UniversalAppPatchConfig",
 ];
 
-/// Root folders that only hold an installer for a runtime Windows already has.
-pub const ROOT_JUNK_DIRS: &[&str] = &["WebView2RuntimeInstaller"];
+/// Root folders that are installer leftovers or runtime caches and never
+/// needed to play: the WebView2 runtime installer and the WebView2 user data
+/// folder Roblox creates next to RobloxPlayerBeta.exe.
+pub const ROOT_JUNK_DIRS: &[&str] = &["WebView2RuntimeInstaller", "RobloxPlayerBeta.exe.WebView2"];
 
 /// Loose root files that are installer leftovers and never needed to play.
 pub const ROOT_JUNK_FILES: &[&str] = &["RobloxPlayerInstaller.exe"];
+
+/// Installer leftovers in the `Versions` folder next to the version folder,
+/// never inside a version and never needed to play.
+pub const VERSIONS_JUNK_FILES: &[&str] = &["RobloxStudioInstaller.exe"];
+
+/// Folders under `%TEMP%` that only hold Roblox per-session caches (sounds,
+/// textures and WebView2 data). Erased after each session and while Roblox is
+/// closed; Roblox rebuilds them when needed.
+pub const TEMP_JUNK_DIRS: &[&str] = &["Roblox"];
 
 /// `ExtraContent` folders wiped for the lightest build: localization tables
 /// and the app texture pack. Places and the BuilderIcons package stay: the
@@ -160,6 +171,8 @@ pub const POST_PLAY_PATHS: &[&str] = &[
     "rbx-storage.id",
     "UniversalApp",
     "ClientSettings/IxpSettings.json",
+    "RobloxPlayerBeta.exe.WebView2",
+    "EBWebView",
     "frm.cfg",
 ];
 

@@ -779,7 +779,7 @@ fn set_app_font_in(dir: &Path, name: &str) -> Result<(), &'static str> {
     write_app_settings_in(dir, &s)
 }
 
-/// Save the Roblox UI font choice. "Black Ops One" is the default.
+/// Save the Roblox UI font choice. "Outfit" is the default.
 pub fn set_app_font(name: &str) -> Result<(), &'static str> {
     set_app_font_in(&data_dir(), name)
 }
@@ -901,7 +901,7 @@ pub struct FontChoice {
 }
 
 /// Default Roblox UI font.
-pub const FONT_DEFAULT: &str = "Black Ops One";
+pub const FONT_DEFAULT: &str = "Outfit";
 /// Bundled fallback font kept in the Fonts menu.
 pub const FONT_MINIMAL: &str = "Minimal";
 /// Roblox's own UI font.
@@ -944,10 +944,10 @@ pub fn mapped_family_json(name: &str) -> String {
     out
 }
 
-/// Font menu. Black Ops One is the default; Builder Sans restores Roblox's own
+/// Font menu. Outfit is the default; Builder Sans restores Roblox's own
 /// files; the rest are families that Roblox already ships in content/fonts.
 pub const FONTS: &[FontChoice] = &[
-    FontChoice { name: "Black Ops One", faces: ["", "", "", ""] },
+    FontChoice { name: "Outfit", faces: ["", "", "", ""] },
     FontChoice { name: "Minimal", faces: ["", "", "", ""] },
     FontChoice { name: "Builder Sans", faces: ["", "", "", ""] },
     FontChoice { name: "Montserrat", faces: ["Montserrat-Regular.ttf", "Montserrat-Medium.ttf", "Montserrat-Bold.ttf", "Montserrat-Black.ttf"] },
@@ -970,8 +970,8 @@ pub fn font_choice(name: &str) -> Option<&'static FontChoice> {
 /// Where a UI font's bytes come from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FontSource {
-    /// Bundled Black Ops One, the default UI font.
-    BlackOps,
+    /// Bundled Outfit, the default UI font.
+    Outfit,
     /// Bundled Minimal, written into the Builder Sans UI slot.
     Minimal,
     /// Roblox's own Builder Sans Regular file from the backup.
@@ -985,7 +985,7 @@ pub enum FontSource {
 impl FontSource {
     pub fn name(&self) -> &str {
         match self {
-            FontSource::BlackOps => FONT_DEFAULT,
+            FontSource::Outfit => FONT_DEFAULT,
             FontSource::Minimal => FONT_MINIMAL,
             FontSource::Original => FONT_ORIGINAL,
             FontSource::Roblox(name) => name,
@@ -1341,10 +1341,10 @@ fn font_cap_ratio(data: &[u8]) -> Option<f32> {
     }
 }
 
-/// Target cap-height share: Miden's default Black Ops One font.
+/// Target cap-height share: Miden's default Outfit font.
 fn default_font_cap_ratio() -> f32 {
     static RATIO: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *RATIO.get_or_init(|| font_cap_ratio(assets::FONT_BLACK_OPS).unwrap_or(0.6))
+    *RATIO.get_or_init(|| font_cap_ratio(assets::FONT_OUTFIT).unwrap_or(0.6))
 }
 
 fn font_checksum(data: &[u8]) -> u32 {
@@ -1793,7 +1793,7 @@ pub fn font_source_in(dir: &Path, name: &str) -> Option<FontSource> {
     }
     if let Some(f) = FONTS.iter().find(|f| f.name.eq_ignore_ascii_case(wanted)) {
         return Some(match f.name {
-            FONT_DEFAULT => FontSource::BlackOps,
+            FONT_DEFAULT => FontSource::Outfit,
             FONT_MINIMAL => FontSource::Minimal,
             FONT_ORIGINAL => FontSource::Original,
             other => FontSource::Roblox(other),
@@ -1916,7 +1916,7 @@ pub fn add_cloud_custom_font(bytes: &[u8], hint: &str) -> Result<String, &'stati
     add_cloud_custom_font_in(&data_dir(), bytes, hint)
 }
 
-/// Remove one saved custom font. When it is the active font, Black Ops One
+/// Remove one saved custom font. When it is the active font, Outfit
 /// becomes active again. Returns true when it was active.
 pub fn remove_custom_font_in(dir: &Path, name: &str) -> Result<bool, &'static str> {
     let wanted = name.trim();
@@ -1927,7 +1927,7 @@ pub fn remove_custom_font_in(dir: &Path, name: &str) -> Result<bool, &'static st
     let entry_name = entry.name.clone();
     let path = entry.path.clone();
     // Read the active font before the file is gone: once it is removed, the
-    // saved font name no longer resolves and would read back as Black Ops One.
+    // saved font name no longer resolves and would read back as Outfit.
     let mut s = app_settings_in(dir);
     let active = s.font == entry_name;
     fs::remove_file(&path).map_err(|_| "could not remove the file.")?;
@@ -1991,12 +1991,12 @@ pub fn cached_roblox_font_in(cache: &Path, face: &str) -> Option<Vec<u8>> {
     fs::read(cache.join(face)).ok()
 }
 
-/// Source bytes for a font preview: bundled Black Ops One or Minimal, Roblox's original
+/// Source bytes for a font preview: bundled Outfit or Minimal, Roblox's original
 /// Builder Sans, a cached built-in face from Miden's roblox-fonts folder, or
 /// a saved custom font from Miden's fonts folder.
 pub fn font_preview_bytes(name: &str, install: Option<&crate::model::Install>, backup: Option<&Path>) -> Option<Vec<u8>> {
     match font_source(name)? {
-        FontSource::BlackOps => Some(assets::FONT_BLACK_OPS.to_vec()),
+        FontSource::Outfit => Some(assets::FONT_OUTFIT.to_vec()),
         FontSource::Minimal => Some(assets::FONT_MINIMAL.to_vec()),
         FontSource::Original => {
             let raw = if let Some(dir) = backup {
@@ -2427,11 +2427,16 @@ pub fn migrate_cursor_names() -> usize {
     migrate_cursor_names_in(&data_dir())
 }
 
-/// Remove cloud-saved copies of cursors and fonts that are built in now:
-/// anonymous 45 (`anonymous-45`) and Black Ops One (and any other built-in
-/// font name). The active cursor and cursor favorites move to the bundled
-/// anonymous 45. Imported files without a cloud marker stay untouched. Safe
-/// to call at every start; returns how many items or settings changed.
+/// Old bundled default font name, replaced by Outfit. Any saved cloud copy,
+/// active pick or favorite that still uses it moves to Outfit.
+const RETIRED_DEFAULT_FONT: &str = "Black Ops One";
+
+/// Remove cloud-saved copies of cursors and fonts that are built in now or
+/// retired: anonymous 45 (`anonymous-45`), Outfit, Black Ops One and any other
+/// built-in font name. The active cursor and cursor favorites move to the
+/// bundled anonymous 45; the active font and favorites move to Outfit.
+/// Imported files without a cloud marker stay untouched. Safe to call at every
+/// start; returns how many items or settings changed.
 pub fn migrate_builtin_cloud_items_in(dir: &Path) -> usize {
     let mut changed = 0usize;
     let default_id = format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT);
@@ -2447,7 +2452,8 @@ pub fn migrate_builtin_cloud_items_in(dir: &Path) -> usize {
     let mut removed_fonts: Vec<String> = Vec::new();
     for font in custom_fonts_all_in(dir) {
         let cloud = font_cloud_marker_in(dir, &font.slug);
-        if !cloud.is_file() || font_choice(&font.name).is_none() {
+        let retired = font.name.eq_ignore_ascii_case(RETIRED_DEFAULT_FONT);
+        if !cloud.is_file() || (font_choice(&font.name).is_none() && !retired) {
             continue;
         }
         if fs::remove_file(&font.path).is_err() {
@@ -2476,12 +2482,29 @@ pub fn migrate_builtin_cloud_items_in(dir: &Path) -> usize {
         s.favorite_cursors = favorites;
     }
     let old_font = s.font.clone();
-    if let Some(font) = FONTS.iter().map(|choice| choice.name).find(|name| removed_fonts.iter().any(|removed| removed.eq_ignore_ascii_case(name))) {
-        if s.font.eq_ignore_ascii_case(font) {
-            s.font = font.to_string();
+    let old_font_favorites = s.favorite_fonts.clone();
+    let map_font = |name: &str| -> String {
+        if name.eq_ignore_ascii_case(RETIRED_DEFAULT_FONT) {
+            return FONT_DEFAULT.to_string();
+        }
+        if removed_fonts.iter().any(|removed| removed.eq_ignore_ascii_case(name)) {
+            if let Some(choice) = FONTS.iter().find(|choice| choice.name.eq_ignore_ascii_case(name)) {
+                return choice.name.to_string();
+            }
+        }
+        name.to_string()
+    };
+    s.font = map_font(&old_font);
+    let mut favorites: Vec<String> = Vec::new();
+    for fav in &old_font_favorites {
+        let mapped = map_font(fav);
+        if !favorites.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&mapped)) {
+            favorites.push(mapped);
         }
     }
-    let settings_changed = s.cursor != old_cursor || s.favorite_cursors != old_favorites || s.font != old_font;
+    s.favorite_fonts = favorites;
+    let settings_changed =
+        s.cursor != old_cursor || s.favorite_cursors != old_favorites || s.font != old_font || s.favorite_fonts != old_font_favorites;
     if settings_changed {
         if write_app_settings_in(dir, &s).is_ok() {
             changed += 1;
@@ -3325,7 +3348,7 @@ fn reset_all_in(dir: &Path) -> Result<(), &'static str> {
 }
 
 /// Back to the defaults: default ClientSettings, bundled default cursor,
-/// default cursor size, FPS 1004, the Black Ops One font, overlay on, Text
+/// default cursor size, FPS 1004, the Outfit font, overlay on, Text
 /// Size Small (the lowest slider step), and the saved cursor library and
 /// custom fonts removed.
 pub fn reset_all() -> Result<(), &'static str> {
@@ -3644,11 +3667,11 @@ mod tests {
     }
 
     #[test]
-    fn font_setting_defaults_to_black_ops_one_and_shares_miden_json() {
+    fn font_setting_defaults_to_outfit_and_shares_miden_json() {
         let dir = temp_dir("font");
         fs::create_dir_all(&dir).unwrap();
-        assert_eq!(app_settings_in(&dir).font, "Black Ops One");
-        assert_eq!(font_source_in(&dir, "Black Ops One"), Some(FontSource::BlackOps));
+        assert_eq!(app_settings_in(&dir).font, "Outfit");
+        assert_eq!(font_source_in(&dir, "Outfit"), Some(FontSource::Outfit));
         assert_eq!(font_source_in(&dir, "Minimal"), Some(FontSource::Minimal));
         assert_eq!(app_settings_in(&dir).fps, 1004);
         set_app_font_in(&dir, "montserrat").unwrap();
@@ -3663,8 +3686,8 @@ mod tests {
         set_app_font_in(&dir, "Minimal").unwrap();
         assert_eq!(app_settings_in(&dir).font, "Minimal");
         assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"fps\": 144,\n  \"font\": \"Minimal\"\n}");
-        // Back to Black Ops One with a custom FPS: only fps stays in the file.
-        set_app_font_in(&dir, "Black Ops One").unwrap();
+        // Back to Outfit with a custom FPS: only fps stays in the file.
+        set_app_font_in(&dir, "Outfit").unwrap();
         assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"fps\": 144\n}");
         set_app_fps_in(&dir, 1004).unwrap();
         assert!(!dir.join("miden.json").exists());
@@ -3703,15 +3726,15 @@ mod tests {
         set_app_font_in(&dir, "My Display").unwrap();
         assert_eq!(app_settings_in(&dir).font, "My Display");
         assert!(font_names_in(&dir).contains(&"My Display".to_string()));
-        // Names that collide with a built-in get a suffix. Black Ops One is
-        // already the default visual size, so it stays byte-identical and
-        // differs from the fitted Minimal copy above.
-        let second = add_custom_font_in(&dir, assets::FONT_BLACK_OPS, "Roboto").unwrap();
+        // Names that collide with a built-in get a suffix. Outfit is already
+        // the default visual size, so it stays byte-identical and differs
+        // from the fitted Minimal copy above.
+        let second = add_custom_font_in(&dir, assets::FONT_OUTFIT, "Roboto").unwrap();
         assert_eq!(second, "Roboto 2");
 
-        // Removing the active custom font falls back to Black Ops One.
+        // Removing the active custom font falls back to Outfit.
         assert_eq!(remove_custom_font_in(&dir, "My Display"), Ok(true));
-        assert_eq!(app_settings_in(&dir).font, "Black Ops One");
+        assert_eq!(app_settings_in(&dir).font, "Outfit");
         assert!(!font_names_in(&dir).contains(&"My Display".to_string()));
         assert_eq!(remove_custom_font_in(&dir, "My Display"), Err("unknown font."));
         assert_eq!(remove_custom_font_in(&dir, "Roboto 2"), Ok(false));
@@ -3846,7 +3869,7 @@ mod tests {
         apply_bundle_in(&dir, &parse_bundle(default_bundle).unwrap()).unwrap();
         let s = app_settings_in(&dir);
         assert_eq!(s.fps, 1004);
-        assert_eq!(s.font, "Black Ops One");
+        assert_eq!(s.font, "Outfit");
         assert_eq!(s.cursor, format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT));
         assert_eq!(s.cursor_size, 14);
         assert_eq!(cursor_source_in(&dir), default_cursor_source());
@@ -3937,8 +3960,8 @@ mod tests {
         let _hidden = hidden_guard();
         let dir = temp_dir("collide");
         fs::create_dir_all(&dir).unwrap();
-        // A second valid font with different bytes: Black Ops One.
-        let other_font: &[u8] = assets::FONT_BLACK_OPS;
+        // A second valid font with different bytes: Outfit.
+        let other_font: &[u8] = assets::FONT_OUTFIT;
         // Local state: a "Bebas Neue" made from Minimal, and a saved
         // "prism-hex" cursor that is gallery image 3.
         assert_eq!(add_custom_font_in(&dir, assets::FONT_MINIMAL, "Bebas Neue").unwrap(), "Bebas Neue");
@@ -4086,38 +4109,55 @@ mod tests {
     fn builtin_cloud_copies_are_removed_and_settings_point_to_bundled() {
         let dir = temp_dir("builtin_cloud");
         fs::create_dir_all(&dir).unwrap();
-        // Cloud copies saved when anonymous 45 and Black Ops One were cloud items.
+        // Cloud copies saved when anonymous 45, Outfit and Black Ops One were cloud items.
         let old_png = cursor_library_dir_in(&dir).join("anonymous-45.png");
         fs::create_dir_all(cursor_library_dir_in(&dir)).unwrap();
         fs::write(&old_png, gallery_png(4)).unwrap();
         fs::write(cursor_cloud_marker_in(&dir, "anonymous-45"), b"cloud").unwrap();
-        let _ = add_cloud_custom_font_in(&dir, assets::FONT_MINIMAL, "black-ops-one").unwrap();
+        // Fit first so the tail stays on the file (an unfitted CFF font is rebuilt).
+        let mut old_default_bytes = fit_font_to_default(assets::FONT_MINIMAL).unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
+        old_default_bytes.extend_from_slice(b"-old-black-ops");
+        let _ = add_cloud_custom_font_in(&dir, &old_default_bytes, "black-ops-one").unwrap();
         let dir_fonts = fonts_dir_in(&dir);
         let cloud_font = custom_fonts_all_in(&dir)[0].clone();
         fs::write(font_name_marker_in(&dir, &cloud_font.slug), "Black Ops One").unwrap();
+        assert_eq!(add_cloud_custom_font_in(&dir, assets::FONT_OUTFIT, "Outfit").unwrap(), "Outfit");
         // A normal cloud font and a hand-imported anonymous 45 stay.
-        let kept_font = add_cloud_custom_font_in(&dir, assets::FONT_BLACK_OPS, "Kumbh Sans").unwrap();
+        let kept_font = add_cloud_custom_font_in(&dir, assets::FONT_MINIMAL, "Kumbh Sans").unwrap();
         let mut s = AppSettings::default();
         s.cursor = "l:anonymous-45".to_string();
         s.favorite_cursors = vec!["v:17".to_string(), "l:anonymous-45".to_string(), "v:18".to_string()];
         s.font = "Black Ops One".to_string();
-        s.favorite_fonts = vec!["Black Ops One".to_string()];
+        s.favorite_fonts = vec!["Black Ops One".to_string(), "Outfit".to_string(), "Kumbh Sans".to_string()];
         write_app_settings_in(&dir, &s).unwrap();
 
-        assert!(migrate_builtin_cloud_items_in(&dir) >= 2);
+        assert!(migrate_builtin_cloud_items_in(&dir) >= 3);
         assert!(!old_png.exists());
         assert!(!cursor_cloud_marker_in(&dir, "anonymous-45").exists());
         assert!(!dir_fonts.join(format!("{}.ttf", cloud_font.slug)).exists());
         assert!(!dir_fonts.join(format!("{}.otf", cloud_font.slug)).exists());
         assert!(!dir_fonts.join(format!("{}.cloud", cloud_font.slug)).exists());
+        assert!(!dir_fonts.join("outfit-2.ttf").exists(), "the old cloud Outfit copy is gone");
+        assert!(!dir_fonts.join("outfit-2.cloud").exists());
         let names: Vec<String> = custom_fonts_in(&dir).into_iter().map(|f| f.name).collect();
         assert_eq!(names, vec![kept_font.clone()], "only the non-built-in cloud font stays");
         let s = app_settings_in(&dir);
         assert_eq!(s.cursor, format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT));
         assert_eq!(s.favorite_cursors, vec!["v:17".to_string(), "v:18".to_string()]);
-        assert_eq!(font_source_in(&dir, &s.font), Some(FontSource::BlackOps));
-        assert_eq!(s.favorite_fonts, vec!["Black Ops One".to_string()]);
+        assert_eq!(s.font, "Outfit");
+        assert_eq!(font_source_in(&dir, &s.font), Some(FontSource::Outfit));
+        assert_eq!(s.favorite_fonts, vec!["Outfit".to_string(), "Kumbh Sans".to_string()]);
         assert_eq!(migrate_builtin_cloud_items_in(&dir), 0, "a second pass changes nothing");
+
+        // An old bundled profile with Black Ops One active moves to Outfit too.
+        // Write the raw file: the unknown font name is dropped by the settings reader.
+        fs::write(dir.join("miden.json"), "{\n  \"font\": \"Black Ops One\",\n  \"favoriteFonts\": [\"Black Ops One\"]\n}").unwrap();
+        assert!(migrate_builtin_cloud_items_in(&dir) >= 1);
+        let text = fs::read_to_string(dir.join("miden.json")).unwrap();
+        assert!(!text.contains("Black Ops One") && !text.contains("\"font\""), "{text}");
+        let s = app_settings_in(&dir);
+        assert_eq!(s.font, "Outfit");
+        assert_eq!(s.favorite_fonts, vec!["Outfit".to_string()]);
 
         // A hand-imported cursor named anonymous 45 has no cloud marker and stays.
         let custom_png = cursor_library_dir_in(&dir).join("anonymous-45.png");
@@ -4207,16 +4247,17 @@ mod tests {
 
     #[test]
     fn fonts_are_fitted_to_the_default_visual_size() {
-        // Black Ops One is the reference: it must stay byte-identical.
-        assert!(fit_font_to_default(assets::FONT_BLACK_OPS).is_none());
-        // A 0.70 cap-height font is taller than Black Ops One (0.648): its em
-        // is enlarged so Roblox draws it at the same visual size.
-        let raw = synth_font(1000, 700);
+        // Outfit is the reference: it must stay byte-identical. Its OS/2 cap
+        // height is 694 / 1000.
+        assert!(fit_font_to_default(assets::FONT_OUTFIT).is_none());
+        // A 0.84 cap-height font is taller than Outfit (0.694): its em is
+        // enlarged so Roblox draws it at the same visual size.
+        let raw = synth_font(1000, 840);
         let fitted = fit_font_to_default(&raw).expect("a taller font is fitted");
-        assert_eq!(font_upm(&fitted), 1080);
+        assert_eq!(font_upm(&fitted), 1210);
         let (_, os2, _) = font_table(&fitted, b"OS/2").unwrap();
         let ratio = be16(&fitted, os2 + 88).unwrap() as f32 / font_upm(&fitted) as f32;
-        assert!((ratio - 0.648).abs() < 0.002, "cap ratio matches Black Ops One: {ratio}");
+        assert!((ratio - 0.694).abs() < 0.002, "cap ratio matches Outfit: {ratio}");
         assert_eq!(font_checksum(&fitted), 0xB1B0_AFBA, "font checksum stays valid");
         assert!(fit_font_to_default(&fitted).is_none(), "a fitted font is stable");
         assert!(fit_font_to_default(b"not a font").is_none());
@@ -4225,9 +4266,9 @@ mod tests {
         // its CFF FontMatrix moved with head.unitsPerEm and valid sfnt tables.
         let mut cff_tall = assets::FONT_MINIMAL.to_vec();
         let (_, os2, _) = font_table(&cff_tall, b"OS/2").unwrap();
-        cff_tall[os2 + 88..os2 + 90].copy_from_slice(&700u16.to_be_bytes());
+        cff_tall[os2 + 88..os2 + 90].copy_from_slice(&840u16.to_be_bytes());
         let fitted_cff = fit_font_to_default(&cff_tall).expect("a taller CFF font is fitted");
-        assert_eq!(font_upm(&fitted_cff), 1080);
+        assert_eq!(font_upm(&fitted_cff), 1210);
         assert!(is_font(&fitted_cff), "the rebuilt sfnt keeps every required table");
         assert_eq!(font_checksum(&fitted_cff), 0xB1B0_AFBA, "the rebuilt font checksum is valid");
         let (_, cff_off, cff_len) = font_table(&fitted_cff, b"CFF ").unwrap();
@@ -4239,11 +4280,11 @@ mod tests {
         let entries = cff_parse_dict(&cff[tops[0].0..tops[0].1]).unwrap();
         let fm = entries.iter().find(|e| e.op == 0x0c07).expect("CFF FontMatrix is written");
         assert_eq!(fm.nums.len(), 6);
-        assert!((fm.nums[0] - 1.0 / 1080.0).abs() < 1e-6, "FontMatrix x scale is 1/unitsPerEm");
-        assert!((fm.nums[3] - 1.0 / 1080.0).abs() < 1e-6, "FontMatrix y scale is 1/unitsPerEm");
+        assert!((fm.nums[0] - 1.0 / 1210.0).abs() < 1e-6, "FontMatrix x scale is 1/unitsPerEm");
+        assert!((fm.nums[3] - 1.0 / 1210.0).abs() < 1e-6, "FontMatrix y scale is 1/unitsPerEm");
         assert_eq!((fm.nums[1], fm.nums[2], fm.nums[4], fm.nums[5]), (0.0, 0.0, 0.0, 0.0));
         let cff_ratio = font_cap_ratio(&fitted_cff).unwrap();
-        assert!((cff_ratio - 0.648).abs() < 0.002, "CFF cap ratio matches Black Ops One: {cff_ratio}");
+        assert!((cff_ratio - 0.694).abs() < 0.002, "CFF cap ratio matches Outfit: {cff_ratio}");
         assert!(fit_font_to_default(&fitted_cff).is_none(), "a fitted CFF font is stable");
 
         // Added fonts are stored fitted, deduplicate by fitted bytes, and old
@@ -4252,12 +4293,12 @@ mod tests {
         fs::create_dir_all(fonts_dir_in(&dir)).unwrap();
         let name = add_custom_font_in(&dir, &raw, "Tall.ttf").unwrap();
         let stored = fs::read(fonts_dir_in(&dir).join("tall.otf")).unwrap();
-        assert_eq!(font_upm(&stored), 1080);
+        assert_eq!(font_upm(&stored), 1210);
         assert_eq!(add_custom_font_in(&dir, &raw, "Tall.ttf").unwrap(), name);
         assert_eq!(custom_fonts_in(&dir).len(), 1);
         fs::write(fonts_dir_in(&dir).join("legacy.ttf"), &raw).unwrap();
         assert_eq!(refit_custom_fonts_in(&dir), 1);
-        assert_eq!(font_upm(&fs::read(fonts_dir_in(&dir).join("legacy.ttf")).unwrap()), 1080);
+        assert_eq!(font_upm(&fs::read(fonts_dir_in(&dir).join("legacy.ttf")).unwrap()), 1210);
         assert_eq!(refit_custom_fonts_in(&dir), 0, "a second pass changes nothing");
         let _ = fs::remove_dir_all(&dir);
     }

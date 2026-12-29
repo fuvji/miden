@@ -19,7 +19,6 @@
     {"name": "Bebas Neue", "file": "https://raw.githubusercontent.com/google/fonts/main/ofl/bebasneue/BebasNeue-Regular.ttf"},
     {"name": "Nunito Sans", "file": "https://raw.githubusercontent.com/google/fonts/main/ofl/nunitosans/NunitoSans%5BYTLC%2Copsz%2Cwdth%2Cwght%5D.ttf"},
     {"name": "Archivo", "file": "https://raw.githubusercontent.com/google/fonts/main/ofl/archivo/Archivo%5Bwdth%2Cwght%5D.ttf"},
-    {"name": "Outfit", "file": "https://raw.githubusercontent.com/google/fonts/main/ofl/outfit/Outfit%5Bwght%5D.ttf"},
     {"name": "Archivo Black", "file": "https://raw.githubusercontent.com/google/fonts/main/ofl/archivoblack/ArchivoBlack-Regular.ttf"},
     {"name": "Barlow", "file": "https://raw.githubusercontent.com/google/fonts/main/ofl/barlow/Barlow-Regular.ttf"},
     {"name": "DM Sans", "file": "https://raw.githubusercontent.com/google/fonts/main/ofl/dmsans/DMSans%5Bopsz%2Cwght%5D.ttf"},

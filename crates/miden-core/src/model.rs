@@ -106,7 +106,9 @@ impl Install {
     }
 
     /// Every folder Miden modifies and therefore locks. The `ssl` folder is
-    /// erased instead of locked, so it is not in this list.
+    /// erased instead of locked, so it is not in this list. The version root
+    /// is locked too, so nothing (WebView2, installers, caches) can be recreated
+    /// next to RobloxPlayerBeta.exe.
     pub fn locked_dirs(&self) -> Vec<PathBuf> {
         vec![
             self.extra_content(),
@@ -115,6 +117,7 @@ impl Install {
             self.content(),
             self.cursors(),
             self.settings.clone(),
+            self.res.clone(),
         ]
     }
 }

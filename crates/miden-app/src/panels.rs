@@ -3142,7 +3142,7 @@ fn fonts_add(panel: &mut Panel) {
 }
 
 /// Remove one saved custom font from its row (the small "×"). If it was the
-/// active font, Roblox goes back to Black Ops One; the change is rolled back when
+/// active font, Roblox goes back to Outfit; the change is rolled back when
 /// Roblox does not take it.
 fn fonts_remove_at(panel: &mut Panel, row: usize) {
     let Some(FontRow::Custom(name)) = panel.font_rows.get(row).cloned() else { return };
@@ -3169,7 +3169,7 @@ fn fonts_remove_at(panel: &mut Panel, row: usize) {
                     payload::hide_font_this_session(&name);
                     rebuild_font_rows(panel);
                     panel.last_toast = Some(Toast::temp(&format!("Removed {name} for now · returns on restart."), Tone::Good));
-                    say(panel, &format!("Removed {name} for now · Black Ops One applied · it returns when Miden restarts."), Tone::Good);
+                    say(panel, &format!("Removed {name} for now · Outfit applied · it returns when Miden restarts."), Tone::Good);
                 }
                 Err(e) => {
                     let _ = payload::set_app_font(&previous);
@@ -3201,7 +3201,7 @@ fn fonts_remove_at(panel: &mut Panel, row: usize) {
                     Ok(_) => {
                         rebuild_font_rows(panel);
                         panel.last_toast = Some(Toast::temp(&format!("Removed {name}."), Tone::Good));
-                        say(panel, &format!("Removed {name} · Black Ops One applied and locked."), Tone::Good);
+                        say(panel, &format!("Removed {name} · Outfit applied and locked."), Tone::Good);
                     }
                     Err(e) => {
                         // Put the font back so the library and Roblox stay in step.
@@ -3227,7 +3227,7 @@ fn fonts_remove_at(panel: &mut Panel, row: usize) {
 }
 
 /// Remove the active custom font from the library (and from Roblox) and go
-/// back to Black Ops One. Roblox fonts and built-in fonts cannot be removed.
+/// back to Outfit. Roblox fonts and built-in fonts cannot be removed.
 fn fonts_remove(panel: &mut Panel) {
     if let Some(FontSource::Custom(name)) = payload::font_source(&payload::app_font()) {
         if let Some(row) = panel.font_rows.iter().position(|r| matches!(r, FontRow::Custom(n) if *n == name)) {
@@ -3254,7 +3254,7 @@ fn fonts_remove(panel: &mut Panel) {
     say(panel, "Only a saved custom font can be removed · pick one first.", Tone::Neutral);
 }
 
-/// Reset the font to Black Ops One and the text size to its default (Small).
+/// Reset the font to Outfit and the text size to its default (Small).
 fn fonts_reset(panel: &mut Panel) {
     let prev_font = payload::app_font();
     let prev_ts = payload::app_text_size();
@@ -3520,7 +3520,7 @@ fn bundle_summary(bundle: &Bundle) -> String {
     }
     match &bundle.font {
         FontPart::Named(name) => bits.push(format!("font {name}")),
-        FontPart::Default => bits.push("Black Ops One font".to_string()),
+        FontPart::Default => bits.push("Outfit font".to_string()),
         FontPart::Keep => {}
     }
     if let Some(v) = bundle.fps {
@@ -3611,7 +3611,7 @@ fn app_reset(panel: &mut Panel) {
                 }
                 Ok(_) => {
                     panel.last_toast = Some(Toast::temp("All settings reset to defaults.", Tone::Good));
-                    say(panel, "Reset · default ClientSettings, anonymous 45 cursor, Black Ops One font, FPS 1004, Small text size.", Tone::Good);
+                    say(panel, "Reset · default ClientSettings, anonymous 45 cursor, Outfit font, FPS 1004, Small text size.", Tone::Good);
                 }
                 Err(e) => {
                     panel.last_toast = None;

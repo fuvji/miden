@@ -532,6 +532,14 @@ fn clean_root_junk(install: &Install, report: &mut Report) {
     for name in rules::ROOT_JUNK_FILES {
         batch.purge(&install.root.join(name));
     }
+    // Roblox Studio's installer sits in Versions next to the version folder.
+    if install.platform == Platform::Windows {
+        if let Some(versions) = install.root.parent() {
+            for name in rules::VERSIONS_JUNK_FILES {
+                batch.purge(&versions.join(name));
+            }
+        }
+    }
     batch.report(report, "Removed runtime and installer junk");
 }
 
@@ -1001,12 +1009,12 @@ fn install_builder_icons(install: &Install, report: &mut Report) {
     }
 }
 
-/// The font the saved profile selects (a missing custom font falls back to Black Ops One).
+/// The font the saved profile selects (a missing custom font falls back to Outfit).
 fn active_font() -> payload::FontSource {
-    payload::font_source(&payload::app_font()).unwrap_or(payload::FontSource::BlackOps)
+    payload::font_source(&payload::app_font()).unwrap_or(payload::FontSource::Outfit)
 }
 
-/// Built-in and Roblox font faces are fitted to Black Ops One's cap height too, so
+/// Built-in and Roblox font faces are fitted to Outfit's cap height too, so
 /// switching any font never changes the text size.
 fn fitted_font(bytes: Vec<u8>) -> Vec<u8> {
     payload::fit_font_to_default(&bytes).unwrap_or(bytes)
@@ -1014,7 +1022,7 @@ fn fitted_font(bytes: Vec<u8>) -> Vec<u8> {
 
 fn font_bytes_for(install: &Install, source: &payload::FontSource, slot: usize, backup_dir: Option<&Path>, font_cache: &Path) -> Option<Vec<u8>> {
     match source {
-        payload::FontSource::BlackOps => Some(assets::FONT_BLACK_OPS.to_vec()),
+        payload::FontSource::Outfit => Some(assets::FONT_OUTFIT.to_vec()),
         payload::FontSource::Minimal => Some(assets::FONT_MINIMAL.to_vec()),
         payload::FontSource::Original => {
             let dir = backup_dir?;
@@ -1405,10 +1413,20 @@ fn save_backup_once(path: &Path, data: &[u8]) {
     let _ = fs::write(path, data);
 }
 
-/// True for one of Miden's own 64x64 DXT5 ForceField bubble maps. Used to
+/// True for one of Miden's own DXT5 ForceField bubble maps (the current
+/// 128x128 block 512 px maps or the older 64x64 block 256 px maps). Used to
 /// refuse to back up or restore a generated map in place of Roblox's original.
 fn is_generated_forcefield(data: &[u8]) -> bool {
-    data.len() == 128 + 64 * 64 * 16 && data.starts_with(b"DDS ") && data.get(84..88) == Some(b"DXT5")
+    if !data.starts_with(b"DDS ") || data.get(84..88) != Some(b"DXT5") {
+        return false;
+    }
+    let h = u32::from_le_bytes([data[12], data[13], data[14], data[15]]);
+    let w = u32::from_le_bytes([data[16], data[17], data[18], data[19]]);
+    if w != h || !matches!(w, 256 | 512) {
+        return false;
+    }
+    let blocks = (w.div_ceil(4) as usize) * (h.div_ceil(4) as usize);
+    data.len() == 128 + blocks * 16
 }
 
 /// Draw the Miden emote wheel over Roblox's wheel textures and write the two
@@ -1613,15 +1631,20 @@ fn clean_logs(platform: Platform, report: &mut Report) {
     }
 }
 
-/// Erase everything a Roblox session leaves in the user profile: logs, crash
-/// dumps, downloaded package caches, installer temp, patch backups, capture
-/// temp, asset storage and the embedded browser cache. Run only while no
-/// Roblox or installer process is alive. Roblox rebuilds what it needs.
+/// Erase everything a Roblox session leaves in the user profile and in
+/// `%TEMP%\Roblox`: logs, crash dumps, downloaded package caches, installer
+/// temp, patch backups, capture temp, asset storage, WebView2 data and temp
+/// sounds. Run only while no Roblox or installer process is alive. Roblox
+/// rebuilds what it needs.
 pub fn clean_post_play(report: &mut Report) {
     #[cfg(windows)]
     {
-        let Some(base) = std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox")) else { return };
-        clean_post_play_in(&base, report);
+        if let Some(base) = std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox")) {
+            clean_post_play_in(&base, report);
+        }
+        if let Some(temp) = std::env::var_os("TEMP").map(PathBuf::from) {
+            clean_temp_junk_in(&temp, report);
+        }
     }
     #[cfg(not(windows))]
     {
@@ -1645,6 +1668,16 @@ fn clean_post_play_in(base: &Path, report: &mut Report) {
         }
     }
     batch.report(report, "Erased Roblox logs, traces and caches");
+}
+
+/// Erase Roblox per-session temp folders (sounds, textures, WebView2 data).
+#[cfg(windows)]
+fn clean_temp_junk_in(temp: &Path, report: &mut Report) {
+    let mut batch = Batch::default();
+    for name in rules::TEMP_JUNK_DIRS {
+        batch.purge(&temp.join(name));
+    }
+    batch.report(report, "Erased Roblox temp caches");
 }
 
 // ---------- Locking ----------
@@ -1860,6 +1893,13 @@ pub fn verify(install: &Install) -> Status {
     }
     for name in rules::ROOT_JUNK_FILES {
         add(&install.root.join(name), &mut bytes, &mut items);
+    }
+    if install.platform == Platform::Windows {
+        if let Some(versions) = install.root.parent() {
+            for name in rules::VERSIONS_JUNK_FILES {
+                add(&versions.join(name), &mut bytes, &mut items);
+            }
+        }
     }
     for name in rules::CONTENT_JUNK_DIRS {
         add(&content.join(name), &mut bytes, &mut items);
@@ -2257,9 +2297,12 @@ mod tests {
             "content/configs/UniversalAppPatchConfig",
             "ClientSettings",
             "WebView2RuntimeInstaller",
+            "RobloxPlayerBeta.exe.WebView2/EBWebView",
         ] {
             fs::create_dir_all(version.join(dir)).unwrap();
         }
+        fs::write(version.join("RobloxPlayerBeta.exe.WebView2/EBWebView/Cache.bin"), vec![3u8; 1024]).unwrap();
+        fs::write(base.join("RobloxStudioInstaller.exe"), vec![4u8; 1024]).unwrap();
         fs::write(version.join("RobloxPlayerBeta.exe"), b"player").unwrap();
         fs::write(version.join("RobloxCrashHandler.exe"), vec![0u8; 1024]).unwrap();
         fs::write(version.join("ssl/cacert.pem"), b"cert").unwrap();
@@ -2580,6 +2623,25 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn post_play_cleanup_erases_temp_roblox_caches_only() {
+        let base = std::env::temp_dir().join(format!("miden-tempjunk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("Roblox/sounds")).unwrap();
+        fs::write(base.join("Roblox/sounds/jump.mp3"), vec![1u8; 128]).unwrap();
+        fs::write(base.join("keep.txt"), b"keep").unwrap();
+        let mut report = Report::default();
+        clean_temp_junk_in(&base, &mut report);
+        assert!(!base.join("Roblox").exists(), "the Roblox temp cache is erased");
+        assert!(base.join("keep.txt").is_file(), "other temp files stay");
+        assert!(report.changed && report.removed_items == 1);
+        let mut clean = Report::default();
+        clean_temp_junk_in(&base, &mut clean);
+        assert!(!clean.changed, "a clean temp folder changes nothing");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn post_play_cleanup_erases_frm_cfg_and_memprof_dumps() {
         let base = std::env::temp_dir().join(format!("miden-postplay-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
@@ -2611,7 +2673,9 @@ mod tests {
         let report = optimize(&install, &opts);
         assert!(report.changed);
         assert!(report.removed_items > 0);
-        assert_eq!(report.locked, 6, "all six folders should be locked: {:?}", report.notes);
+        assert_eq!(report.locked, 7, "all seven folders should be locked: {:?}", report.notes);
+        assert!(!install.root.join("RobloxPlayerBeta.exe.WebView2").exists(), "WebView2 cache is erased");
+        assert!(!base.join("RobloxStudioInstaller.exe").exists(), "the Studio installer next to the version folder is erased");
 
         // Removed.
         assert!(!install.ssl().exists(), "the whole ssl folder must be erased");
@@ -2756,14 +2820,14 @@ mod tests {
         // ClientSettings payload installed byte for byte.
         assert_eq!(fs::read_to_string(install.settings.join("ClientAppSettings.json")).unwrap(), assets::CLIENT_APP_SETTINGS);
 
-        // Default font: bundled Black Ops One fills the single Builder Sans
+        // Default font: bundled Outfit fills the single Builder Sans
         // slot; Roblox's original is backed up. BuilderIcons.json is compacted.
         for slot in payload::FONT_SLOTS {
-            assert_eq!(fs::read(install.content().join("fonts").join(slot)).unwrap(), assets::FONT_BLACK_OPS);
+            assert_eq!(fs::read(install.content().join("fonts").join(slot)).unwrap(), assets::FONT_OUTFIT);
             assert_eq!(fs::read(backup.join("Fonts").join(slot)).unwrap(), b"orig-font");
         }
         assert_eq!(fs::read_to_string(builder_icons_path(&install)).unwrap(), assets::BUILDER_ICONS);
-        assert!(fonts_match_with(&install, &payload::FontSource::BlackOps, Some(&backup), &cache));
+        assert!(fonts_match_with(&install, &payload::FontSource::Outfit, Some(&backup), &cache));
         assert!(builder_icons_match(&install));
         assert!(face_match(&install));
 
@@ -2775,13 +2839,13 @@ mod tests {
         let status = verify(&install);
         assert_eq!(status.bloat_items, 0, "unexpected bloat left: {status:?}");
         assert_eq!(status.shader, "D3D11");
-        assert_eq!(status.locked, 6);
+        assert_eq!(status.locked, 7);
         assert!(status.optimized);
 
         // Second run changes nothing.
         let second = optimize(&install, &opts);
         assert!(!second.changed, "second pass should be a no-op: {:?}", second.steps);
-        assert_eq!(second.locked, 6);
+        assert_eq!(second.locked, 7);
 
         // Unlock for cleanup so temp files can be removed.
         release_locks(&install);
@@ -2820,6 +2884,19 @@ mod tests {
 
         // The next pass removes it and locks again.
         optimize(&install, &opts);
+        assert!(verify(&install).optimized);
+
+        // A restored WebView2 cache and Studio installer count as bloat too.
+        release_locks(&install);
+        fs::create_dir_all(install.root.join("RobloxPlayerBeta.exe.WebView2/EBWebView")).unwrap();
+        fs::write(install.root.join("RobloxPlayerBeta.exe.WebView2/EBWebView/Cache.bin"), vec![9u8; 64]).unwrap();
+        fs::write(base.join("RobloxStudioInstaller.exe"), vec![9u8; 64]).unwrap();
+        let runtime_dirty = verify(&install);
+        assert!(!runtime_dirty.optimized);
+        assert!(runtime_dirty.bloat_items >= 2, "{runtime_dirty:?}");
+        optimize(&install, &opts);
+        assert!(!install.root.join("RobloxPlayerBeta.exe.WebView2").exists(), "WebView2 junk is erased again");
+        assert!(!base.join("RobloxStudioInstaller.exe").exists(), "Studio installer is erased again");
         assert!(verify(&install).optimized);
 
         // A restored UI texture and a restored avatar file named in
@@ -2861,7 +2938,7 @@ mod tests {
         let report = apply_payload(&install, Some(&backup));
         assert!(install.ssl().join("cacert.pem").is_file(), "apply_payload must not strip the install");
         assert_eq!(fs::read(install.settings.join("ClientAppSettings.json")).unwrap(), assets::CLIENT_APP_SETTINGS.as_bytes());
-        assert_eq!(report.locked, 6);
+        assert_eq!(report.locked, 7);
         release_locks(&install);
         let _ = fs::remove_dir_all(&base);
     }
@@ -2984,6 +3061,22 @@ mod tests {
     }
 
     #[test]
+    fn generated_forcefield_detection_accepts_old_and_new_maps() {
+        for size in [256u32, 512u32] {
+            let blocks = (size / 4) as usize;
+            let mut dds = vec![0u8; 128 + blocks * blocks * 16];
+            dds[..4].copy_from_slice(b"DDS ");
+            dds[12..16].copy_from_slice(&size.to_le_bytes());
+            dds[16..20].copy_from_slice(&size.to_le_bytes());
+            dds[84..88].copy_from_slice(b"DXT5");
+            assert!(is_generated_forcefield(&dds), "{size} px generated map");
+            dds[0] = 0;
+            assert!(!is_generated_forcefield(&dds), "non-DDS bytes are not generated maps");
+        }
+        assert!(!is_generated_forcefield(b"original"));
+    }
+
+    #[test]
     fn removes_older_version_folders_only() {
         let (base, install) = sandbox("oldversions");
         let cache = base.join("font-cache");
@@ -3031,8 +3124,11 @@ mod tests {
         for extra in ["BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf", "BuilderSans-Medium.otf"] {
             fs::write(backup.join("Fonts").join(extra), b"erased-extra").unwrap();
         }
+        // An old 256 px Miden-generated map must never be restored as Roblox's.
         let mut stale_map = vec![0u8; 128 + 64 * 64 * 16];
         stale_map[..4].copy_from_slice(b"DDS ");
+        stale_map[12..16].copy_from_slice(&256u32.to_le_bytes());
+        stale_map[16..20].copy_from_slice(&256u32.to_le_bytes());
         stale_map[84..88].copy_from_slice(b"DXT5");
         let particle_backup = backup.join("Particles");
         fs::create_dir_all(&particle_backup).unwrap();

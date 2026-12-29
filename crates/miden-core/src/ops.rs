@@ -319,7 +319,11 @@ pub fn keep_locked(backup: Option<&Path>) -> bool {
         status.optimized && status.locked >= status.lock_total
     });
     if all_ok && crate::tweaks::matches_all() && crate::fps::matches() && crate::textsize::matches() {
-        return false;
+        // Nothing to re-optimize, but still erase Roblox temp caches and
+        // post-play leftovers while the game is closed.
+        let mut report = Report::default();
+        harden::clean_post_play(&mut report);
+        return report.changed;
     }
     optimize_latest(backup).is_ok()
 }

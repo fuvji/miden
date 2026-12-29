@@ -53,7 +53,7 @@ Usage:
   miden restore         Unlock the folders so Roblox can update again
   miden versions        List every detected Roblox install
   miden fps [value]     Show or set the Roblox FPS cap (1-1004, 1004 = uncapped)
-  miden font [name]     List the Roblox UI fonts, or set one (default: Black Ops One)
+  miden font [name]     List the Roblox UI fonts, or set one (default: Outfit)
   miden cursors [id]    List the cursor variants, or set one by name or index
   miden export <file>   Write the whole Miden profile to one settings file
   miden import <file>   Load a Miden settings file and apply it
