@@ -8,7 +8,7 @@
 - **Quit button:** while Roblox runs, the Launch button turns dark red **Quit** and stays clickable. One click ends every Roblox Player process at once, also when Miden is opened while Roblox already runs, then the usual clean and lock pass runs.
 - **Version and docs:** README, changelog, website metadata and installer version move to 1.14.0; the built size follows the release build.
 
-Built size: `Miden.exe` 1,346,048 bytes (1.35 MB).
+Built size: `Miden.exe` 1,335,296 bytes (1.34 MB).
 
 All notable changes to Miden. Version numbers match `Cargo.toml`, the git tag and the GitHub release.
 
