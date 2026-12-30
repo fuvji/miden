@@ -6,7 +6,9 @@
 - **Docs:** the website auto-update answer and the README feature list state that the parked old exe goes on the next start or Keep pass.
 - **Checks:** workspace tests pass (114 tests: 7 app, 106 core, 1 integration), including `install::tests::removes_parked_copies_of_replaced_exes_only`, which checks that `Miden.exe.old-1`, `Miden.exe.old-27` and `Uninstall Miden.exe.old-3` are removed while `Miden.exe`, `notes.old-1.txt`, `Miden.exe.old-x`, `Miden.exe.old-` and a folder named `Miden.exe.old-4` stay.
 
-Built size: PENDING
+- **Live check:** installed 1.16.5 over 1.16.4 with the installed `Miden.exe --update`. The update parked the old 1.16.4 exe as `Miden.exe.old-1` (1,240,576 bytes); the next start (`Miden.exe --version`, Miden 1.16.5) deleted it, and the installed `Miden.exe` is 1,242,112 bytes (1.24 MB) with a hash that matches `miden-windows-x64.zip`. A `--keep` pass with test files `Miden.exe.old-2`, `Uninstall Miden.exe.old-3` and `notes.old-1.txt` deleted the two parked copies and kept `notes.old-1.txt`. Apps & Features reads 1.16.5.
+
+Built size: `Miden.exe` 1,242,112 bytes (1.24 MB)
 
 ## 1.16.4 — 2026-12-29
 
