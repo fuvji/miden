@@ -7,6 +7,7 @@
 - **Checks:** workspace tests pass (114 tests: 7 app, 106 core, 1 integration), including `install::tests::removes_parked_copies_of_replaced_exes_only`, which checks that `Miden.exe.old-1`, `Miden.exe.old-27` and `Uninstall Miden.exe.old-3` are removed while `Miden.exe`, `notes.old-1.txt`, `Miden.exe.old-x`, `Miden.exe.old-` and a folder named `Miden.exe.old-4` stay.
 
 - **Live check:** installed 1.16.5 over 1.16.4 with the installed `Miden.exe --update`. The update parked the old 1.16.4 exe as `Miden.exe.old-1` (1,240,576 bytes); the next start (`Miden.exe --version`, Miden 1.16.5) deleted it, and the installed `Miden.exe` is 1,242,112 bytes (1.24 MB) with a hash that matches `miden-windows-x64.zip`. A `--keep` pass with test files `Miden.exe.old-2`, `Uninstall Miden.exe.old-3` and `notes.old-1.txt` deleted the two parked copies and kept `notes.old-1.txt`. Apps & Features reads 1.16.5.
+- **Release verified:** public `release` run #45 built Windows and Linux. `release-macos` run #5 timed out in the queue on `miden-macos-x64`; its publish job attached the arm64 tarball and started retry run #6, which timed out in the queue too. Retry run #7 built both macOS tarballs, and its publish job rebuilt `SHA256SUMS.txt` (5 lines, 439 bytes) and verified all 8 assets; both `.sha256` files match their tarballs. The mirror's `release` run #14 built Windows and Linux (4 assets, checksums OK), and its `release-macos` run #7 stayed `skipped` in 8 seconds with no runner and no retry.
 
 Built size: `Miden.exe` 1,242,112 bytes (1.24 MB)
 
