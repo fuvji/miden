@@ -280,6 +280,9 @@ fn link_plan(install_ready: bool, optimized: bool, updating: bool) -> LinkPlan {
 
 #[cfg(windows)]
 fn main() {
+    // A self-update cannot delete its own running old exe, so it parks it as
+    // Miden.exe.old-<n>. Every start and Keep pass removes that copy here.
+    let _ = miden_core::install::remove_parked_copies();
     let _ = miden_core::payload::migrate_cursor_names();
     let _ = miden_core::payload::migrate_builtin_cloud_items();
     let args: Vec<String> = std::env::args().skip(1).collect();

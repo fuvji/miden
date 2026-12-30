@@ -356,8 +356,9 @@ pub fn clear_readonly_tree(path: &Path) {
     walk_tree(path, &clear_readonly);
 }
 
-/// Delete a file at the next reboot. Used for a parked copy of a replaced exe
-/// that is still locked by its running process.
+/// Delete a file at the next reboot. Fallback for a parked copy of a replaced
+/// exe that is still locked by its running process; the next start or Keep
+/// pass removes it earlier.
 pub fn delete_on_reboot(path: &Path) -> bool {
     let w = wide_path(path);
     unsafe { MoveFileExW(w.as_ptr(), std::ptr::null(), 0x4 /* MOVEFILE_DELAY_UNTIL_REBOOT */) != 0 }

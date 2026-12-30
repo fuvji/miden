@@ -8,6 +8,8 @@ use std::process::ExitCode;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    let _ = miden_core::install::remove_parked_copies();
     let _ = miden_core::payload::migrate_cursor_names();
     let _ = miden_core::payload::migrate_builtin_cloud_items();
     let args: Vec<String> = std::env::args().skip(1).collect();

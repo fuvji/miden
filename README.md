@@ -41,7 +41,7 @@
 - **Performance stats.** FPS, frame time, 1% low, CPU, GPU and RAM in one slim fullscreen strip. RAM shows in GB from 0.9G up, so 998 MB reads 0.9G. No network probes and no extra thread.
 - **Your look.** 19 built-in and 361 cloud cursors. 13 built-in and 2,026 cloud fonts (every open-license Google Fonts family; Outfit default). Roblox Default pinned first, favorites first, smart search, custom imports and a text size slider. Every cursor auto-fits to one size with its aim point (pointer tip or shape centre) on Roblox's exact hotspot; every font auto-fits to one visual size. Cursor tiles and the preview fit the visible shape, not its padding. Emote wheels are logo-free translucent glass; spawn ForceField art is a 512 px BC3/DXT5 cool aurora bubble with soul motes, a dark inner limb and a 36% alpha cap.
 - **Clean profile.** Every change auto-saves, applies and re-locks. Export/import one JSON file or reset all. Roblox's config folder stays writable with clean-start settings.
-- **Silent update and links.** Self-updates in the background, stays the `roblox-player:` handler, runs one window, and turns Launch into a dark red Quit button while Roblox runs.
+- **Silent update and links.** Self-updates in the background and removes the parked old exe on the next start or Keep pass, stays the `roblox-player:` handler, runs one window, and turns Launch into a dark red Quit button while Roblox runs.
 - **Uninstall removes Roblox too.**
 
 ## Benchmarks

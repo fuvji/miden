@@ -299,9 +299,10 @@ fn copy_exe(src: &Path, dst: &Path, label: &str, report: &mut Report) -> Result<
             report.step(format!("Installed {label} to your account folder (LocalAppData)"));
             Ok(())
         }
-        // The old build is still running (for example the overlay host during
-        // a Roblox session). Windows lets us rename a running exe, so put the
-        // new file in its place and delete the parked copy at reboot.
+        // The old build is still running (for example the Keep pass that is
+        // installing this update). Windows lets us rename a running exe, so
+        // put the new file in its place. The parked copy is removed on the
+        // next start or Keep pass, with delete-on-reboot as a fallback.
         Err(e) if is_in_use(&e) && dst.is_file() => replace_running(src, dst, label, report).map_err(|err| format!("cannot copy {label}: {err}")),
         Err(e) => Err(format!("cannot copy {label}: {e}")),
     }
@@ -333,7 +334,7 @@ fn replace_running(src: &Path, dst: &Path, label: &str, report: &mut Report) -> 
     if !win::delete_on_reboot(&parked) {
         report.note(format!("{} stays until it can be removed", parked.display()));
     }
-    report.step(format!("Updated {label} in place (the old running copy is deleted at reboot)"));
+    report.step(format!("Updated {label} in place (the old running copy is removed on the next start or Keep pass)"));
     Ok(())
 }
 
@@ -345,7 +346,7 @@ fn cleanup_stale(dir: &Path, report: &mut Report) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             let lower = name.to_ascii_lowercase();
-            let stale = lower == "uninstall-miden.exe" || lower == "miden-cli.exe" || lower == "midenlaunch.exe" || lower == "license" || lower.contains(".old-");
+            let stale = lower == "uninstall-miden.exe" || lower == "miden-cli.exe" || lower == "midenlaunch.exe" || lower == "license" || is_parked_copy(&name);
             if stale && fs::remove_file(entry.path()).is_ok() {
                 removed += 1;
             }
@@ -354,6 +355,39 @@ fn cleanup_stale(dir: &Path, report: &mut Report) {
     if removed > 0 {
         report.step(format!("Removed {removed} leftover files from an older Miden version"));
     }
+}
+
+/// True when `name` is a parked copy of a replaced Miden executable, such as
+/// `Miden.exe.old-1` or `Uninstall Miden.exe.old-2`.
+fn is_parked_copy(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let Some((base, number)) = lower.rsplit_once(".old-") else {
+        return false;
+    };
+    (base == "miden.exe" || base == "uninstall miden.exe") && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Remove parked copies of a replaced Miden executable from the install
+/// folder. A silent self-update runs from the old binary, so Windows keeps
+/// `Miden.exe.old-<n>` locked until that process exits. The next start or
+/// Keep pass runs from the new exe and calls this, so the old file leaves the
+/// folder instead of waiting for a reboot. A copy that is still locked is
+/// skipped and removed on a later pass. Returns how many files were removed.
+pub fn remove_parked_copies() -> u32 {
+    remove_parked_copies_in(&install_dir())
+}
+
+fn remove_parked_copies_in(dir: &Path) -> u32 {
+    let mut removed = 0u32;
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if is_parked_copy(&name) && fs::remove_file(entry.path()).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
 }
 
 /// ProgID for a Roblox URL scheme in Windows Default Apps.
@@ -1043,7 +1077,9 @@ fn update_due(now: u64, last_ok: Option<u64>, last_attempt: Option<u64>, pending
 /// installed copy this also repairs an Apps & Features version left by an
 /// older updater (before 1.16.1): if `DisplayVersion` names another version,
 /// the first Keep pass or window start sets it to this build's version, before
-/// the six-hour check gate and without a network call.
+/// the six-hour check gate and without a network call. It also removes a
+/// parked copy of a replaced exe (`Miden.exe.old-*`) from the install folder
+/// on the first start or Keep pass after an update, before the gate.
 pub fn auto_update_once(force: bool) -> Result<Option<String>, String> {
     auto_update(force, false)
 }
@@ -1069,6 +1105,9 @@ fn auto_update(force: bool, launch: bool) -> Result<Option<String>, String> {
         }
         return Ok(None);
     }
+    // An earlier self-update parked the old exe because it was still running.
+    // This process runs from the new copy, so remove the parked one now.
+    remove_parked_copies();
     let current_version = std::env::var("MIDEN_UPDATE_CURRENT").unwrap_or_else(|_| VERSION.to_string());
     // A silent update runs from the old binary. If an older build installed the
     // copy that is running now, its version sits in Apps & Features; repair it
@@ -1189,6 +1228,33 @@ mod tests {
             };
             (cut(&target), cut(&args), cut(&workdir))
         }
+    }
+
+    #[test]
+    fn removes_parked_copies_of_replaced_exes_only() {
+        let dir = std::env::temp_dir().join(format!("miden-parked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["Miden.exe", "Miden.exe.old-1", "Miden.exe.old-27", "Uninstall Miden.exe.old-3"] {
+            fs::write(dir.join(name), b"stub").unwrap();
+        }
+        for keep in ["notes.old-1.txt", "Miden.exe.old-x", "Miden.exe.old-", "Miden.exe.backup"] {
+            fs::write(dir.join(keep), b"keep").unwrap();
+        }
+        fs::create_dir_all(dir.join("Miden.exe.old-4")).unwrap();
+
+        assert_eq!(remove_parked_copies_in(&dir), 3);
+        for gone in ["Miden.exe.old-1", "Miden.exe.old-27", "Uninstall Miden.exe.old-3"] {
+            assert!(!dir.join(gone).exists(), "{gone} must be removed");
+        }
+        for keep in ["Miden.exe", "notes.old-1.txt", "Miden.exe.old-x", "Miden.exe.old-", "Miden.exe.backup"] {
+            assert!(dir.join(keep).is_file(), "{keep} must stay");
+        }
+        assert!(dir.join("Miden.exe.old-4").is_dir(), "directories are left alone");
+        // A second pass is a clean no-op, and a missing folder is fine.
+        assert_eq!(remove_parked_copies_in(&dir), 0);
+        assert_eq!(remove_parked_copies_in(&dir.join("missing")), 0);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

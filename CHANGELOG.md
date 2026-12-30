@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.5 — 2026-12-30
+
+- **Parked old exe removed on the next start or Keep pass:** a silent self-update runs from the old binary, so Windows keeps the renamed `Miden.exe.old-<n>` copy locked until that process exits. The copy stayed in the install folder until reboot. Now every Miden start (`--keep`, window, `--launch`, `--optimize`, `--update`, `--uri`) and every Keep pass deletes parked `Miden.exe.old-*` and `Uninstall Miden.exe.old-*` copies before any other work, including before the six-hour update gate. Only real parked exe copies match: files such as `notes.old-1.txt` or `Miden.exe.old-x` stay. Delete-on-reboot stays as a fallback when the file is still locked.
+- **Docs:** the website auto-update answer and the README feature list state that the parked old exe goes on the next start or Keep pass.
+- **Checks:** workspace tests pass (114 tests: 7 app, 106 core, 1 integration), including `install::tests::removes_parked_copies_of_replaced_exes_only`, which checks that `Miden.exe.old-1`, `Miden.exe.old-27` and `Uninstall Miden.exe.old-3` are removed while `Miden.exe`, `notes.old-1.txt`, `Miden.exe.old-x`, `Miden.exe.old-` and a folder named `Miden.exe.old-4` stay.
+
+Built size: PENDING
+
 ## 1.16.4 — 2026-12-29
 
 - **Backup mirrors skip the macOS builds and retries:** `release-macos.yml` now checks the repository variable `MIDEN_SKIP_MACOS`. When a mirror sets it to `true`, the build and publish jobs are skipped and the run ends without starting a macOS runner, an Ubuntu runner or an automatic retry. The public repo has no variable and keeps the macOS builds and retries as before. The check is a per-repository variable, not a repository name, so renaming either repository never changes it. The private source mirror sets the variable.
