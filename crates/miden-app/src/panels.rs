@@ -561,7 +561,7 @@ struct Panel {
     c_size: u16,
     c_dragging: bool,
     c_scroll: usize,
-    cells: Vec<(CursorCell, Vec<u8>)>,
+    cells: Vec<(CursorCell, Bytes)>,
     /// Visible content box of each tile PNG, parallel to `cells`.
     cell_fits: Vec<Option<[f32; 4]>>,
     /// Paint cache: favorites, saved item counts and names, the active cursor
@@ -583,7 +583,7 @@ struct Panel {
     cloud_cursors: Vec<CloudItem>,
     cloud_cursors_state: CloudState,
     cloud_cursors_shown: usize,
-    cloud_previews: HashMap<usize, Vec<u8>>,
+    cloud_previews: HashMap<usize, Bytes>,
     cursor_loading: bool,
     cursor_failed: HashSet<usize>,
     cursor_pending: Option<usize>,
@@ -599,7 +599,7 @@ struct Panel {
     cloud_fonts: Vec<CloudItem>,
     cloud_fonts_state: CloudState,
     cloud_fonts_shown: usize,
-    cloud_font_bytes: HashMap<usize, Vec<u8>>,
+    cloud_font_bytes: HashMap<usize, Bytes>,
     font_loading: bool,
     font_failed: HashSet<usize>,
     font_pending: Option<usize>,
@@ -1931,19 +1931,19 @@ fn refresh_cursor_view(panel: &mut Panel) {
     let sort_key = |cell: &CursorCell, rank: i32| -> (u8, i32, i32) {
         pick_sort_key(fav_pos(cell), cursor_cell_active(&active, cell), rank)
     };
-    let mut ranked: Vec<((u8, i32, i32), CursorCell, Vec<u8>)> = Vec::new();
+    let mut ranked: Vec<((u8, i32, i32), CursorCell, Bytes)> = Vec::new();
     for (i, (name, png)) in payload::CURSOR_VARIANTS.iter().enumerate() {
         if let Some(rank) = search_rank(&query, name) {
             let cell = CursorCell::Variant(i);
             let key = sort_key(&cell, rank);
-            ranked.push((key, cell, png.to_vec()));
+            ranked.push((key, cell, Arc::new(png.to_vec())));
         }
     }
     for entry in library {
         let Some(rank) = search_rank(&query, &entry.name) else {
             continue;
         };
-        let png = payload::library_cursor_bytes(&entry.slug).unwrap_or_default();
+        let png = Arc::new(payload::library_cursor_bytes(&entry.slug).unwrap_or_default());
         let cell = CursorCell::Library(entry.slug);
         let key = sort_key(&cell, rank);
         ranked.push((key, cell, png));
@@ -2556,15 +2556,17 @@ fn cursor_reset(panel: &mut Panel) {
 
 /// Cloud catalog lists stay in memory for the session, so reopening a panel
 /// does not fetch the list again.
+/// Shared downloaded bytes: panel maps and session caches hold one copy.
+type Bytes = Arc<Vec<u8>>;
 static CURSOR_CLOUD_CACHE: Mutex<Option<Vec<CloudItem>>> = Mutex::new(None);
 static FONT_CLOUD_CACHE: Mutex<Option<Vec<CloudItem>>> = Mutex::new(None);
 /// Cursor previews are tiny PNGs (at most one per catalog cursor) and stay for
 /// the session so reopening Cursors is instant.
-static CURSOR_PREVIEW_CACHE: Mutex<Option<(usize, HashMap<usize, Vec<u8>>)>> = Mutex::new(None);
+static CURSOR_PREVIEW_CACHE: Mutex<Option<(usize, HashMap<usize, Bytes>)>> = Mutex::new(None);
 /// Only the first font page stays cached for instant reopening. Later font
 /// files live in the open Fonts panel and are released when it closes, so
 /// scrolling or searching many fonts cannot grow session memory without limit.
-static FONT_FILE_CACHE: Mutex<Option<(usize, HashMap<usize, Vec<u8>>)>> = Mutex::new(None);
+static FONT_FILE_CACHE: Mutex<Option<(usize, HashMap<usize, Bytes>)>> = Mutex::new(None);
 
 /// Run a download job on a worker thread and post the result to the panel.
 fn spawn_cloud<F: FnOnce() -> CloudEvent + Send + 'static>(panel: &Panel, job: F) {
@@ -2855,14 +2857,13 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
             panel.cursor_loading = false;
             let ok = items.len();
             if end > panel.cloud_cursors_shown {
-                if let Ok(mut cache) = CURSOR_PREVIEW_CACHE.lock() {
-                    let entry = cache.get_or_insert_with(|| (0, HashMap::new()));
-                    for (idx, png) in &items {
-                        entry.1.insert(*idx, png.clone());
-                    }
-                    entry.0 = entry.0.max(end);
-                }
                 for (idx, png) in items {
+                    let png = Arc::new(png);
+                    if let Ok(mut cache) = CURSOR_PREVIEW_CACHE.lock() {
+                        let entry = cache.get_or_insert_with(|| (0, HashMap::new()));
+                        entry.1.insert(idx, png.clone());
+                        entry.0 = entry.0.max(end);
+                    }
                     panel.cloud_previews.insert(idx, png);
                 }
                 panel.cloud_cursors_shown = end;
@@ -2905,13 +2906,12 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
             let ok = items.len();
             let fail_count = failed.len();
             if !items.is_empty() {
-                if let Ok(mut cache) = CURSOR_PREVIEW_CACHE.lock() {
-                    let entry = cache.get_or_insert_with(|| (0, HashMap::new()));
-                    for (idx, png) in &items {
-                        entry.1.insert(*idx, png.clone());
-                    }
-                }
                 for (idx, png) in items {
+                    let png = Arc::new(png);
+                    if let Ok(mut cache) = CURSOR_PREVIEW_CACHE.lock() {
+                        let entry = cache.get_or_insert_with(|| (0, HashMap::new()));
+                        entry.1.insert(idx, png.clone());
+                    }
                     panel.cloud_previews.insert(idx, png);
                 }
             }
@@ -3003,6 +3003,7 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
                 let start = panel.cloud_fonts_shown;
                 let mut first_page = Vec::new();
                 for (idx, bytes) in items {
+                    let bytes = Arc::new(bytes);
                     if idx < FONT_CLOUD_PAGE {
                         first_page.push((idx, bytes.clone()));
                     }
@@ -3059,6 +3060,7 @@ fn handle_cloud_event(panel: &mut Panel, ev: CloudEvent) {
             if !items.is_empty() {
                 let mut first_page = Vec::new();
                 for (idx, bytes) in items {
+                    let bytes = Arc::new(bytes);
                     if idx < FONT_CLOUD_PAGE {
                         first_page.push((idx, bytes.clone()));
                     }
@@ -3276,7 +3278,10 @@ fn fill_font_previews(panel: &mut Panel) {
                     continue;
                 };
                 preview_font(format!("y:{}", item.name), || {
-                    Some(payload::fit_font_to_default(bytes).unwrap_or_else(|| bytes.clone()))
+                    Some(
+                        payload::fit_font_to_default(bytes)
+                            .unwrap_or_else(|| bytes.as_ref().clone()),
+                    )
                 })
             }
             None => None,
