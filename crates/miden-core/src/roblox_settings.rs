@@ -58,7 +58,6 @@ fn is_old_miden_sensitivity(name: &str, value: &str) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CleanValue {
     Bool(bool),
-    Int(i64),
     Float(&'static str),
     Token(&'static str),
 
@@ -77,12 +76,11 @@ const CLEAN_XML: &[(&str, CleanValue)] = &[
     ("ComputerCameraMovementChanged", CleanValue::Bool(true)),
     ("ComputerCameraMovementMode", CleanValue::Token("1")),
     ("GraphicsOptimizationMode", CleanValue::Token("0")),
-    // Highest graphics quality so the game renders full detail and sharp
-    // pixels at the monitor's real resolution.
-    ("GraphicsQualityLevel", CleanValue::Int(10)),
+    // Graphics quality is never forced. Roblox detects the best level for the
+    // PC, and a level the user set stays.
     ("HapticStrength", CleanValue::Float("0")),
     ("HasEverUsedVR", CleanValue::Bool(false)),
-    ("MaxQualityEnabled", CleanValue::Bool(true)),
+
     ("MicroProfilerWebServerEnabled", CleanValue::Bool(false)),
     ("OnScreenProfilerEnabled", CleanValue::Bool(false)),
     ("PerformanceStatsVisible", CleanValue::Bool(false)),
@@ -92,7 +90,7 @@ const CLEAN_XML: &[(&str, CleanValue)] = &[
     ("PreferredTransparency", CleanValue::Float("0")),
     ("ReadAloud", CleanValue::Bool(false)),
     ("ReducedMotion", CleanValue::Bool(true)),
-    ("SavedQualityLevel", CleanValue::Token("10")),
+
     ("UiNavigationKeyBindEnabled", CleanValue::Bool(false)),
     ("VignetteEnabled", CleanValue::Bool(false)),
     ("VREnabled", CleanValue::Bool(false)),
@@ -103,7 +101,6 @@ const PROPS_CLOSE: &str = "</Properties>";
 fn render_property_body(name: &str, value: CleanValue) -> String {
     match value {
         CleanValue::Bool(b) => format!("<bool name=\"{name}\">{b}</bool>"),
-        CleanValue::Int(v) => format!("<int name=\"{name}\">{v}</int>"),
         CleanValue::Float(v) => format!("<float name=\"{name}\">{v}</float>"),
         CleanValue::Token(v) => format!("<token name=\"{name}\">{v}</token>"),
     }
@@ -626,6 +623,7 @@ mod tests {
         for &(name, _) in CLEAN_XML {
             assert!(xml.contains(&format!("name=\"{name}\"")), "missing {name}");
         }
+        assert!(!xml.contains("GraphicsQualityLevel") && !xml.contains("SavedQualityLevel") && !xml.contains("MaxQualityEnabled"), "quality is never forced");
         assert_eq!(xml.matches("<Properties>").count(), 1);
         assert_eq!(xml_with_clean_defaults(&xml, true).unwrap(), xml);
     }

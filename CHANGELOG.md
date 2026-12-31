@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.2 (No Forced Quality, December 2026)
+
+- **Graphics quality is never forced:** removed `GraphicsQualityLevel`, `SavedQualityLevel` and `MaxQualityEnabled` from the clean-start file. Roblox detects the best level for the user's PC and keeps a level the user set.
+- **Kept from 1.17.1:** old low-resolution flags are removed, the 0.1 sensitivity keys are removed, the DPI flags stay.
+- **Release fix:** v1.17.1 had no release assets because its Linux test job failed on Windows-only test helpers; that is fixed. This tag re-runs the release.
+
 ## 1.17.1 (Sharp & Clean, December 2026)
 
 - **Sensitivity no longer touched:** the clean-start pass wrote `MouseSensitivity`, `MouseSensitivityFirstPerson`, `MouseSensitivityThirdPerson` and `GamepadCameraSensitivity` = 0.1 into `GlobalBasicSettings_13.xml`. Those keys are gone from `CLEAN_XML`. A value that an older Miden forced to 0.1 is saved (`Software\Miden\State\sensitivity` on Windows, `miden-state/sensitivity` on POSIX) and then removed; a value the user chose (anything other than 0.1) stays. A new helper `restore_sensitivity` can put saved values back.
