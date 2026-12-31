@@ -288,6 +288,12 @@ fn zlib_decode(data: &[u8], limit: usize) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Decode a zlib stream (RFC 1950) with a size limit. Returns None when the
+/// header, the checksum or the compressed data is not clean.
+pub fn zlib_decompress(data: &[u8], limit: usize) -> Option<Vec<u8>> {
+    zlib_decode(data, limit)
+}
+
 // ---------- PNG decode ----------
 
 fn ctype_of(header: Option<(u32, u32, u8, u8)>) -> Option<u8> {

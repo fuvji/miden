@@ -139,7 +139,7 @@ fn public_wrappers_follow_the_saved_cursor_and_font() {
 
     // Public font wrappers: add, activate, remove; the active custom font
     // falls back to Minimal when it is deleted.
-    let face = payload::add_custom_font(assets::FONT_MINIMAL, "Test Face.ttf").unwrap();
+    let face = payload::add_custom_font(assets::font_minimal(), "Test Face.ttf").unwrap();
     assert_eq!(face, "Test Face");
     assert_eq!(
         payload::font_source("Test Face"),

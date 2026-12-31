@@ -6,11 +6,33 @@
 pub const CLIENT_APP_SETTINGS: &str =
     include_str!("../../../ClientSettings/ClientAppSettings.json");
 
+// The two fonts are stored as zlib streams and unpacked once on first use.
+// The bytes are identical to the original font files; this only keeps the
+// binary smaller (Outfit 75 KB -> 39 KB, Minimal 10.7 KB -> 9 KB).
+static FONT_OUTFIT_DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+static FONT_MINIMAL_DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+
 /// Default Roblox UI font: Outfit Regular (Outfit Fonts, SIL Open Font License).
-pub const FONT_OUTFIT: &[u8] = include_bytes!("../../../Fonts/Outfit.ttf");
+pub fn font_outfit() -> &'static [u8] {
+    FONT_OUTFIT_DATA.get_or_init(|| {
+        crate::png::zlib_decompress(
+            include_bytes!("../../../Fonts/Outfit.ttf.z"),
+            4 * 1024 * 1024,
+        )
+        .unwrap_or_default()
+    })
+}
 
 /// Bundled Minimal font by Rita Escobar (dafont.com/minimal.font).
-pub const FONT_MINIMAL: &[u8] = include_bytes!("../../../Fonts/minimal.otf");
+pub fn font_minimal() -> &'static [u8] {
+    FONT_MINIMAL_DATA.get_or_init(|| {
+        crate::png::zlib_decompress(
+            include_bytes!("../../../Fonts/minimal.otf.z"),
+            4 * 1024 * 1024,
+        )
+        .unwrap_or_default()
+    })
+}
 
 /// Replacement `content/textures/face.png`: the Green Galaxy Gaze face
 /// (dark-green eyes with bright green stars and a smile, transparent decal).
@@ -219,7 +241,7 @@ mod tests {
     #[test]
     fn bundled_assets_are_valid() {
         assert!(
-            FONT_MINIMAL.starts_with(b"OTTO"),
+            font_minimal().starts_with(b"OTTO"),
             "minimal.otf must be an OpenType font"
         );
         assert!(BUILDER_ICONS.starts_with('{') && !BUILDER_ICONS.contains('\n'));
@@ -258,7 +280,7 @@ mod tests {
         assert_eq!(DEFAULT_CURSOR_VARIANT, 18);
         assert_eq!(CURSOR_VARIANTS[DEFAULT_CURSOR_VARIANT].0, "anonymous 45");
         assert!(
-            FONT_OUTFIT.starts_with(&[0x00, 0x01, 0x00, 0x00]),
+            font_outfit().starts_with(&[0x00, 0x01, 0x00, 0x00]),
             "Outfit must be a TrueType font"
         );
         assert_eq!(

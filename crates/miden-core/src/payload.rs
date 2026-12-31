@@ -1593,7 +1593,7 @@ fn font_cap_ratio(data: &[u8]) -> Option<f32> {
 /// Target cap-height share: Miden's default Outfit font.
 fn default_font_cap_ratio() -> f32 {
     static RATIO: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *RATIO.get_or_init(|| font_cap_ratio(assets::FONT_OUTFIT).unwrap_or(0.6))
+    *RATIO.get_or_init(|| font_cap_ratio(assets::font_outfit()).unwrap_or(0.6))
 }
 
 fn font_checksum(data: &[u8]) -> u32 {
@@ -2326,8 +2326,8 @@ pub fn font_preview_bytes(
     backup: Option<&Path>,
 ) -> Option<Vec<u8>> {
     match font_source(name)? {
-        FontSource::Outfit => Some(assets::FONT_OUTFIT.to_vec()),
-        FontSource::Minimal => Some(assets::FONT_MINIMAL.to_vec()),
+        FontSource::Outfit => Some(assets::font_outfit().to_vec()),
+        FontSource::Minimal => Some(assets::font_minimal().to_vec()),
         FontSource::Original => {
             let raw = if let Some(dir) = backup {
                 fs::read(dir.join("Fonts").join(FONT_SLOTS[0])).ok()
@@ -4350,9 +4350,9 @@ mod tests {
         // Not a font: an image, text, and a truncated OTF.
         assert!(!is_font(TINY_PNG));
         assert!(!is_font(b"just some text that is not a font"));
-        assert!(is_font(assets::FONT_MINIMAL));
+        assert!(is_font(assets::font_minimal()));
         assert!(
-            !is_font(&assets::FONT_MINIMAL[..200]),
+            !is_font(&assets::font_minimal()[..200]),
             "a truncated font is rejected"
         );
         assert_eq!(
@@ -4360,9 +4360,9 @@ mod tests {
             Err("not a valid TTF or OTF font file.")
         );
 
-        let fitted_minimal = fit_font_to_default(assets::FONT_MINIMAL)
-            .unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
-        let name = add_custom_font_in(&dir, assets::FONT_MINIMAL, "My Display.ttf").unwrap();
+        let fitted_minimal = fit_font_to_default(assets::font_minimal())
+            .unwrap_or_else(|| assets::font_minimal().to_vec());
+        let name = add_custom_font_in(&dir, assets::font_minimal(), "My Display.ttf").unwrap();
         assert_eq!(name, "My Display");
         let files: Vec<String> = fs::read_dir(fonts_dir_in(&dir))
             .unwrap()
@@ -4379,7 +4379,7 @@ mod tests {
         assert_eq!(fs::read(&list[0].path).unwrap(), fitted_minimal);
         // The same bytes again reuse the saved font instead of duplicating it.
         assert_eq!(
-            add_custom_font_in(&dir, assets::FONT_MINIMAL, "other name").unwrap(),
+            add_custom_font_in(&dir, assets::font_minimal(), "other name").unwrap(),
             "My Display"
         );
         assert_eq!(custom_fonts_in(&dir).len(), 1);
@@ -4395,7 +4395,7 @@ mod tests {
         // Names that collide with a built-in get a suffix. Outfit is already
         // the default visual size, so it stays byte-identical and differs
         // from the fitted Minimal copy above.
-        let second = add_custom_font_in(&dir, assets::FONT_OUTFIT, "Roboto").unwrap();
+        let second = add_custom_font_in(&dir, assets::font_outfit(), "Roboto").unwrap();
         assert_eq!(second, "Roboto 2");
 
         // Removing the active custom font falls back to Outfit.
@@ -4414,7 +4414,7 @@ mod tests {
     fn cloud_fonts_keep_exact_catalog_names() {
         let dir = temp_dir("cloudnames");
         fs::create_dir_all(&dir).unwrap();
-        let mut cloud = assets::FONT_MINIMAL.to_vec();
+        let mut cloud = assets::font_minimal().to_vec();
         cloud.extend_from_slice(b"cloud-tail");
         let name = add_cloud_custom_font_in(&dir, &cloud, "ABeeZee").unwrap();
         assert_eq!(name, "ABeeZee");
@@ -4449,10 +4449,10 @@ mod tests {
         );
         // A hand-added font keeps its custom origin and name even when the
         // cloud list offers the same bytes.
-        let manual = add_custom_font_in(&dir, assets::FONT_MINIMAL, "My Display").unwrap();
+        let manual = add_custom_font_in(&dir, assets::font_minimal(), "My Display").unwrap();
         assert_eq!(manual, "My Display");
         assert_eq!(
-            add_cloud_custom_font_in(&dir, assets::FONT_MINIMAL, "ABeeZee").unwrap(),
+            add_cloud_custom_font_in(&dir, assets::font_minimal(), "ABeeZee").unwrap(),
             "My Display"
         );
         assert!(
@@ -4511,7 +4511,7 @@ mod tests {
         save_flags_in(&dir, &flags).unwrap();
         set_app_fps_in(&dir, 240).unwrap();
         set_app_overlay_in(&dir, false).unwrap();
-        let font = add_custom_font_in(&dir, assets::FONT_MINIMAL, "My Display").unwrap();
+        let font = add_custom_font_in(&dir, assets::font_minimal(), "My Display").unwrap();
         assert_eq!(font, "My Display");
         set_app_font_in(&dir, "My Display").unwrap();
         let slug_a = add_library_cursor_in(&dir, "Prism Hex", gallery_png(3)).unwrap();
@@ -4632,7 +4632,7 @@ mod tests {
         );
 
         // Bad bundles are rejected whole, with nothing written.
-        let font_b64 = b64_encode(assets::FONT_MINIMAL);
+        let font_b64 = b64_encode(assets::font_minimal());
         let good_png = b64_encode(gallery_png(2));
         let bad_font = format!(
             "{{\"fonts\": [{{\"name\": \"x\", \"data\": \"{}\"}}]}}",
@@ -4707,11 +4707,11 @@ mod tests {
         let dir = temp_dir("collide");
         fs::create_dir_all(&dir).unwrap();
         // A second valid font with different bytes: Outfit.
-        let other_font: &[u8] = assets::FONT_OUTFIT;
+        let other_font: &[u8] = assets::font_outfit();
         // Local state: a "Bebas Neue" made from Minimal, and a saved
         // "prism-hex" cursor that is gallery image 3.
         assert_eq!(
-            add_custom_font_in(&dir, assets::FONT_MINIMAL, "Bebas Neue").unwrap(),
+            add_custom_font_in(&dir, assets::font_minimal(), "Bebas Neue").unwrap(),
             "Bebas Neue"
         );
         assert_eq!(
@@ -4769,7 +4769,7 @@ mod tests {
         assert_eq!(slug, "alice");
         assert_eq!(cursor_name(&slug), "Alice");
         assert!(library_cursor_is_cloud_in(&dir, &slug));
-        let font_name = add_cloud_custom_font_in(&dir, assets::FONT_MINIMAL, "Bebas Neue").unwrap();
+        let font_name = add_cloud_custom_font_in(&dir, assets::font_minimal(), "Bebas Neue").unwrap();
         assert!(custom_font_is_cloud_in(&dir, &font_name));
         // A hand-added cursor keeps its custom origin and has no cloud marker.
         let custom_slug = add_library_cursor_in(&dir, "my cursor", gallery_png(6)).unwrap();
@@ -4917,19 +4917,19 @@ mod tests {
         fs::write(&old_png, gallery_png(4)).unwrap();
         fs::write(cursor_cloud_marker_in(&dir, "anonymous-45"), b"cloud").unwrap();
         // Fit first so the tail stays on the file (an unfitted CFF font is rebuilt).
-        let mut old_default_bytes = fit_font_to_default(assets::FONT_MINIMAL)
-            .unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
+        let mut old_default_bytes = fit_font_to_default(assets::font_minimal())
+            .unwrap_or_else(|| assets::font_minimal().to_vec());
         old_default_bytes.extend_from_slice(b"-old-black-ops");
         let _ = add_cloud_custom_font_in(&dir, &old_default_bytes, "black-ops-one").unwrap();
         let dir_fonts = fonts_dir_in(&dir);
         let cloud_font = custom_fonts_all_in(&dir)[0].clone();
         fs::write(font_name_marker_in(&dir, &cloud_font.slug), "Black Ops One").unwrap();
         assert_eq!(
-            add_cloud_custom_font_in(&dir, assets::FONT_OUTFIT, "Outfit").unwrap(),
+            add_cloud_custom_font_in(&dir, assets::font_outfit(), "Outfit").unwrap(),
             "Outfit"
         );
         // A normal cloud font and a hand-imported anonymous 45 stay.
-        let kept_font = add_cloud_custom_font_in(&dir, assets::FONT_MINIMAL, "Kumbh Sans").unwrap();
+        let kept_font = add_cloud_custom_font_in(&dir, assets::font_minimal(), "Kumbh Sans").unwrap();
         let mut s = AppSettings::default();
         s.cursor = "l:anonymous-45".to_string();
         s.favorite_cursors = vec![
@@ -5003,8 +5003,8 @@ mod tests {
         assert_eq!(s.favorite_fonts, vec!["Outfit".to_string()]);
 
         // A hand-imported font named Black Ops One has no cloud marker and stays.
-        let mut hand_bytes = fit_font_to_default(assets::FONT_MINIMAL)
-            .unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
+        let mut hand_bytes = fit_font_to_default(assets::font_minimal())
+            .unwrap_or_else(|| assets::font_minimal().to_vec());
         hand_bytes.extend_from_slice(b"-hand-black-ops");
         assert_eq!(
             add_custom_font_in(&dir, &hand_bytes, "Black Ops One").unwrap(),
@@ -5155,7 +5155,7 @@ mod tests {
     fn fonts_are_fitted_to_the_default_visual_size() {
         // Outfit is the reference: it must stay byte-identical. Its OS/2 cap
         // height is 694 / 1000.
-        assert!(fit_font_to_default(assets::FONT_OUTFIT).is_none());
+        assert!(fit_font_to_default(assets::font_outfit()).is_none());
         // A 0.84 cap-height font is taller than Outfit (0.694): its em is
         // enlarged so Roblox draws it at the same visual size.
         let raw = synth_font(1000, 840);
@@ -5180,7 +5180,7 @@ mod tests {
 
         // A real CFF OpenType font (Minimal with a taller cap height) also gets
         // its CFF FontMatrix moved with head.unitsPerEm and valid sfnt tables.
-        let mut cff_tall = assets::FONT_MINIMAL.to_vec();
+        let mut cff_tall = assets::font_minimal().to_vec();
         let (_, os2, _) = font_table(&cff_tall, b"OS/2").unwrap();
         cff_tall[os2 + 88..os2 + 90].copy_from_slice(&840u16.to_be_bytes());
         let fitted_cff = fit_font_to_default(&cff_tall).expect("a taller CFF font is fitted");

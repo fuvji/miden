@@ -1183,8 +1183,8 @@ fn font_bytes_for(
     font_cache: &Path,
 ) -> Option<Vec<u8>> {
     match source {
-        payload::FontSource::Outfit => Some(assets::FONT_OUTFIT.to_vec()),
-        payload::FontSource::Minimal => Some(assets::FONT_MINIMAL.to_vec()),
+        payload::FontSource::Outfit => Some(assets::font_outfit().to_vec()),
+        payload::FontSource::Minimal => Some(assets::font_minimal().to_vec()),
         payload::FontSource::Original => {
             let dir = backup_dir?;
             fs::read(dir.join("Fonts").join(payload::FONT_SLOTS[slot]))
@@ -3740,7 +3740,7 @@ mod tests {
         for slot in payload::FONT_SLOTS {
             assert_eq!(
                 fs::read(install.content().join("fonts").join(slot)).unwrap(),
-                assets::FONT_OUTFIT
+                assets::font_outfit()
             );
             assert_eq!(
                 fs::read(backup.join("Fonts").join(slot)).unwrap(),
@@ -4048,13 +4048,13 @@ mod tests {
 
         // A custom font saved by Miden fills the slot; removing it from disk
         // makes the install report the custom font as not applied.
-        let slug = payload::add_custom_font(assets::FONT_MINIMAL, "My Display").unwrap();
+        let slug = payload::add_custom_font(assets::font_minimal(), "My Display").unwrap();
         let custom = payload::FontSource::Custom(slug.clone());
         let mut report = Report::default();
         install_fonts_with(&install, &custom, Some(&backup), &cache, &mut report);
         assert!(report.changed && report.notes.is_empty());
-        let fitted_minimal = payload::fit_font_to_default(assets::FONT_MINIMAL)
-            .unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
+        let fitted_minimal = payload::fit_font_to_default(assets::font_minimal())
+            .unwrap_or_else(|| assets::font_minimal().to_vec());
         for slot in payload::FONT_SLOTS {
             assert_eq!(fs::read(target.join(slot)).unwrap(), fitted_minimal);
         }
