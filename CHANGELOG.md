@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.6 (Shared Panels, December 2026)
+
+- **Lower panel memory:** cloud cursor previews and cloud font files are now shared by reference count between the open panel and the session caches, so each PNG and font file is held once. Five-panel peak: 48.2 MB -> 40.1 MB.
+- **Reopen test gate:** the window part runs only with `MIDEN_TEST_UI=1` on a desktop, and always on CI (which sets `CI`).
+- **Size:** `Miden.exe` 1,198,080 -> 1,197,568 B (-512 B).
+
 ## 1.17.5 (Packed Fonts, December 2026)
 
 - **Smaller binary:** the two embedded fonts are stored as zlib streams and unpacked once on first use. Same font bytes, same rendering: Outfit 75,132 -> 39,507 B, Minimal 10,700 -> 9,018 B.
@@ -39,7 +45,7 @@
 - **A/B vs 1.17.0** (20 `--version` runs, 20 `--status` runs, same PC): size 1,260,032 -> 1,261,568 bytes. `--version` median wall 6.6 -> 6.9 ms. `--status` median wall 592.4 -> 597.3 ms. CPU in-process sampling could not read the exiting process; same values for both builds on the samples it could read. Full numbers are in this round's report.
 - **Tests:** `cargo test --workspace` passes (7 app, 109 core, 1 integration).
 
-Built size: `Miden.exe` 1,198,080 bytes (1.20 MB)
+Built size: `Miden.exe` 1,197,568 bytes (1.20 MB)
 
 ## 1.17.0 (Capture & Fresh, December 2026)
 

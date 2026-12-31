@@ -4,25 +4,25 @@ version = 4
 
 [[package]]
 name = "miden-app"
-version = "1.17.5"
+version = "1.17.6"
 dependencies = [
  "miden-core",
 ]
 
 [[package]]
 name = "miden-cli"
-version = "1.17.5"
+version = "1.17.6"
 dependencies = [
  "miden-core",
 ]
 
 [[package]]
 name = "miden-core"
-version = "1.17.5"
+version = "1.17.6"
 
 [[package]]
 name = "miden-uninstall"
-version = "1.17.5"
+version = "1.17.6"
 dependencies = [
  "miden-core",
 ]
