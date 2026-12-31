@@ -1605,6 +1605,9 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             app.hot = Hot::None;
             app.pressed = Hot::None;
             app.mouse_down = false;
+            // A panel left open on top of the hidden window would hide the
+            // window this launch is meant to bring back.
+            panels::close_all();
             unsafe {
                 SetTimer(hwnd, STATE_TIMER, STATE_MS, ptr::null_mut());
                 ShowWindow(hwnd, SW_SHOW);

@@ -305,7 +305,9 @@ fn main() {
         return;
     }
     let is_profile = has("--fps") || has("--font") || has("--cursors") || has("--overlay") || has("--export") || has("--import") || has("--reset-all");
-    let needs_admin = args.is_empty() || has("--keep") || has("--optimize") || has("--restore") || has("--launch") || has("--uninstall") || has("--update") || is_profile;
+    // The window only shows state and starts Roblox, so it runs as the normal
+    // user. Only actions that change files ask for administrator rights.
+    let needs_admin = has("--keep") || has("--optimize") || has("--restore") || has("--launch") || has("--uninstall") || has("--update") || is_profile;
     if needs_admin && !miden_core::win::is_elevated() {
         if args.is_empty() {
             // The window: hand off and let this short-lived starter exit.
