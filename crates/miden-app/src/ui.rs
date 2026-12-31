@@ -221,7 +221,6 @@ extern "system" {
         timeout: u32,
         result: *mut usize,
     ) -> isize;
-    fn IsWindow(hWnd: Hwnd) -> i32;
     fn SetTimer(hWnd: Hwnd, nIDEvent: usize, uElapse: u32, lpTimerFunc: *mut c_void) -> usize;
     fn KillTimer(hWnd: Hwnd, uIDEvent: usize) -> i32;
     fn GetAsyncKeyState(vKey: i32) -> i16;
@@ -2263,22 +2262,10 @@ pub fn run(info: Info) {
         }
         let existing = ctx.hwnd;
         if !existing.is_null() {
-            // A posted message can be dropped while the window is still
-            // starting. Confirm the window took it with a sent message; if
-            // not, post the queued reopen again until it does.
-            let probe = unsafe {
-                SendMessageTimeoutW(existing, WM_APP_REOPEN, 0, 0, 2, 500, ptr::null_mut())
-            };
-            for _ in 0..20 {
-                if probe != 0 || unsafe { IsWindow(existing) } == 0 {
-                    break;
-                }
-                unsafe {
-                    PostMessageW(existing, WM_APP_REOPEN, 0, 0);
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-            }
+            // The reopen message goes straight to the window; the call returns
+            // when the window has taken it (or after the timeout).
             unsafe {
+                SendMessageTimeoutW(existing, WM_APP_REOPEN, 0, 0, 2, 2000, ptr::null_mut());
                 if IsWindowVisible(existing) == 0 {
                     ShowWindow(existing, 5 /* SW_SHOW */);
                 }
