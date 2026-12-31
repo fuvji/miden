@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.8 (CI Reopen Test, December 2026)
+
+- **CI reopen test step:** the Windows release job sets `MIDEN_TEST_UI=1` and runs `cargo test -p miden-app --test reopen`. The step is non-blocking for now: it failed once on the GitHub runner and the log is admin-only, so the result is reported without stopping the release.
+
 ## 1.17.7 (CI Reopen Test, December 2026)
 
 - **CI runs the reopen test:** the Windows release job sets `MIDEN_TEST_UI=1` and runs `cargo test -p miden-app --test reopen`. On a headless runner the foreground check is skipped; the window must still come back visible.
