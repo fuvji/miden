@@ -2223,6 +2223,57 @@ unsafe extern "system" fn find_window(hwnd: Hwnd, lparam: isize) -> i32 {
     0
 }
 
+/// The real Win32 side of the reopen handshake. The lock handle stays open
+/// for the life of the process, so a second launch sees it.
+struct WinHost {
+    mutex: Hwnd,
+}
+
+impl miden_core::reopen::Host for WinHost {
+    fn already_open(&mut self, name: &str) -> bool {
+        let mutex_name = wide(name);
+        self.mutex = unsafe { CreateMutexW(ptr::null_mut(), 0, mutex_name.as_ptr()) };
+        // Read the error immediately after CreateMutexW: other Win32 calls can
+        // reset the thread's last-error value.
+        if self.mutex.is_null() {
+            false
+        } else {
+            (unsafe { miden_core::win::GetLastError() }) == 183
+        }
+    }
+
+    fn find_window(&mut self) -> Option<usize> {
+        // Main window: class MidenWindow, visible or hidden (it hides while a
+        // game runs). The lock scoped us to this program folder.
+        let mut ctx = FindCtx {
+            hwnd: ptr::null_mut(),
+        };
+        unsafe { EnumWindows(find_window, &mut ctx as *mut FindCtx as isize) };
+        if ctx.hwnd.is_null() {
+            None
+        } else {
+            Some(ctx.hwnd as usize)
+        }
+    }
+
+    fn reopen(&mut self, window: usize) {
+        let existing = window as Hwnd;
+        // The reopen message goes straight to the window; the call returns
+        // when the window has taken it (or after the timeout).
+        unsafe {
+            SendMessageTimeoutW(existing, WM_APP_REOPEN, 0, 0, 2, 2000, ptr::null_mut());
+            if IsWindowVisible(existing) == 0 {
+                ShowWindow(existing, 5 /* SW_SHOW */);
+            }
+            SetForegroundWindow(existing);
+        }
+    }
+
+    fn pause(&mut self) {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
+
 /// Open the Miden window and run its message loop until the window closes.
 pub fn run(info: Info) {
     let _ = console::attach; // console is only used by flag driven modes
@@ -2233,45 +2284,13 @@ pub fn run(info: Info) {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
-    let mut label = 0u64;
-    for unit in exe.encode_utf16() {
-        label = label.wrapping_mul(1099511628211) ^ u64::from(unit);
-    }
-    let mutex_name = wide(&format!("Local\\Miden-{:016x}", label));
-    let mutex = unsafe { CreateMutexW(ptr::null_mut(), 0, mutex_name.as_ptr()) };
-    // Read the error immediately after CreateMutexW: other Win32 calls can
-    // reset the thread's last-error value.
-    let already_open = if mutex.is_null() {
-        0
-    } else {
-        unsafe { miden_core::win::GetLastError() }
-    } == 183;
+    let mut host = WinHost {
+        mutex: ptr::null_mut(),
+    };
+    use miden_core::reopen::Host as _;
+    let already_open = host.already_open(&miden_core::reopen::lock_name(&exe));
     if already_open && std::env::var_os("MIDEN_ALLOW_MULTI").is_none() {
-        // Find the running copy's main window: class MidenWindow, visible or
-        // hidden (it hides while a game runs). The lock scoped us to this
-        // program folder, so any other window of that class is our copy.
-        let mut ctx = FindCtx {
-            hwnd: ptr::null_mut(),
-        };
-        for _ in 0..80 {
-            unsafe { EnumWindows(find_window, &mut ctx as *mut FindCtx as isize) };
-            if !ctx.hwnd.is_null() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        let existing = ctx.hwnd;
-        if !existing.is_null() {
-            // The reopen message goes straight to the window; the call returns
-            // when the window has taken it (or after the timeout).
-            unsafe {
-                SendMessageTimeoutW(existing, WM_APP_REOPEN, 0, 0, 2, 2000, ptr::null_mut());
-                if IsWindowVisible(existing) == 0 {
-                    ShowWindow(existing, 5 /* SW_SHOW */);
-                }
-                SetForegroundWindow(existing);
-            }
-        }
+        miden_core::reopen::reopen_open_copy(&mut host);
         return;
     }
     #[cfg(windows)]
@@ -2447,7 +2466,7 @@ pub fn run(info: Info) {
     // every panel box is freed before the loop ends.
     panels::close_all();
     drop(app);
-    let _ = mutex;
+    let _ = (&host, host.mutex);
 }
 
 #[cfg(test)]

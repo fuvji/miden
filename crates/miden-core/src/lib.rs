@@ -19,6 +19,7 @@ pub mod overlay;
 pub mod payload;
 pub mod png;
 pub mod present;
+pub mod reopen;
 pub mod roblox_settings;
 pub mod rules;
 pub mod textsize;
