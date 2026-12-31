@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.4 (One Path, One Window, December 2026)
+
+- **Formatting:** `cargo fmt` on the whole workspace; `cargo fmt --check` is clean (commit `b70b162`).
+- **Second launch goes to the running window of its own copy:** the single-instance lock is named from the program folder, so a new build never sends its reopen to an old running window. The search finds the hidden window too (it hides during a game), and the old `FindWindowW` path (hidden windows kept) is gone.
+- **Reopen message:** one synchronous `SendMessageTimeoutW` (2 s) replaces the post retry loop; the window takes the reopen or the timeout ends.
+- **Smaller:** `Miden.exe` 1,233,920 -> 1,234,432 B after the fix (+1,536 B), then -512 B from the simpler window search: net +512 B vs 1.17.3, 25,600 B below 1.17.0.
+- **Tests:** `cargo test --workspace` passes (7 app, 109 core, 1 integration). Reopen checked by hand: hidden first window brought back, foreground, one process. All five panels open (`app`, `fps`, `fonts`, `cursors`, `settings`) and a second launch closes open panels and leaves one window.
+
 ## 1.17.3 (Sharp & Clean, December 2026)
 
 - **Green Galaxy Gaze face sharpened:** the face is the 128 px decal; the source 128 px picture is the largest copy, so it stays at native size. Transfer pixels had black blended into the edges; they now take the dark-green paint colour of their solid neighbours, and near-invisible dust (alpha < 8) is cleared. Stored as a palette PNG: 65,737 -> 2,328 bytes, `Miden.exe` 1,260,032 -> 1,231,872 bytes.
@@ -24,7 +32,7 @@
 - **A/B vs 1.17.0** (20 `--version` runs, 20 `--status` runs, same PC): size 1,260,032 -> 1,261,568 bytes. `--version` median wall 6.6 -> 6.9 ms. `--status` median wall 592.4 -> 597.3 ms. CPU in-process sampling could not read the exiting process; same values for both builds on the samples it could read. Full numbers are in this round's report.
 - **Tests:** `cargo test --workspace` passes (7 app, 109 core, 1 integration).
 
-Built size: `Miden.exe` 1,233,920 bytes (1.23 MB)
+Built size: `Miden.exe` 1,234,432 bytes (1.23 MB)
 
 ## 1.17.0 (Capture & Fresh, December 2026)
 

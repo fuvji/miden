@@ -39,7 +39,7 @@
 - **Locked.** Seven folders per build, including the version root, get a protected ACL. Miden Keep re-tunes and re-locks every new build at logon and every 5 minutes.
 - **Fast.** 29 allowlisted ClientSettings flags, Above Normal priority, power throttling off, GPU preference, Game Mode, borderless fullscreen and a 1–1004 FPS cap.
 - **Performance stats.** FPS, frame time, 1% low, CPU, GPU and RAM in one slim fullscreen strip. RAM shows in GB from 0.9G up, so 998 MB reads 0.9G. No network probes and no extra thread.
-- **Your look.** 19 built-in and 361 cloud cursors. 13 built-in and 2,026 cloud fonts (every open-license Google Fonts family; Outfit default). Roblox Default pinned first, favorites first, smart search, custom imports and a text size slider. Every cursor auto-fits to one size with its aim point (pointer tip or shape centre) on Roblox's exact hotspot; every font auto-fits to one visual size. Cursor tiles and the preview fit the visible shape, not its padding. Emote wheels are logo-free translucent glass; spawn ForceField art is a 512 px BC3/DXT5 cool aurora bubble with soul motes, a dark inner limb and a 36% alpha cap.
+- **Your look.** 2 built-in and 361 cloud cursors. 13 built-in and 2,026 cloud fonts (every open-license Google Fonts family; Outfit default). Roblox Default pinned first, favorites first, smart search, custom imports and a text size slider. Every cursor auto-fits to one size with its aim point (pointer tip or shape centre) on Roblox's exact hotspot; every font auto-fits to one visual size. Cursor tiles and the preview fit the visible shape, not its padding. Emote wheels are logo-free translucent glass; spawn ForceField art is a 512 px BC3/DXT5 cool aurora bubble with soul motes, a dark inner limb and a 36% alpha cap.
 - **Clean profile.** Every change auto-saves, applies and re-locks. Export/import one JSON file or reset all. Roblox's config folder stays writable with clean-start settings.
 - **Silent update and links.** Self-updates in the background and removes the parked old exe on the next start or Keep pass, stays the `roblox-player:` handler, runs one window, and turns Launch into a dark red Quit button while Roblox runs.
 - **Uninstall removes Roblox too.**
@@ -50,7 +50,7 @@ Measured December 2026 on Windows 11, Ryzen 7 5700G, RX 580, Roblox 0.751.0.7511
 
 | Metric | Value |
 | --- | --- |
-| `Miden.exe` size | 1,233,920 bytes (1.23 MB) |
+| `Miden.exe` size | 1,234,432 bytes (1.23 MB) |
 | Miden RAM in game | 14 MB |
 | Miden CPU in game | 0.00 s |
 | Miden | 362.0 FPS average, 2.76 ms frame time, 106.5 1% low |
