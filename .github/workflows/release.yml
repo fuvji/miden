@@ -46,6 +46,12 @@ jobs:
       - name: Test core
         run: cargo test -p miden-core --target ${{ matrix.target }}
 
+      - name: Test reopen window
+        if: matrix.os == 'windows-latest'
+        env:
+          MIDEN_TEST_UI: "1"
+        run: cargo test -p miden-app --test reopen
+
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
 

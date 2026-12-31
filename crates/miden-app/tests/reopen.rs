@@ -111,12 +111,17 @@ fn second_launch_reopens_the_hidden_window() {
         }),
         "the hidden window did not come back"
     );
-    assert!(
-        wait_until(Duration::from_secs(2), || unsafe {
-            GetForegroundWindow() == hwnd
-        }),
-        "the reopened window is not in the foreground"
-    );
+    // A headless runner has no foreground window; there the visible check
+    // above is the proof. On a desktop the window must also come to the front.
+    let foreground = unsafe { GetForegroundWindow() };
+    if !foreground.is_null() {
+        assert!(
+            wait_until(Duration::from_secs(2), || unsafe {
+                GetForegroundWindow() == hwnd
+            }),
+            "the reopened window is not in the foreground"
+        );
+    }
 
     // Close it cleanly.
     unsafe {
