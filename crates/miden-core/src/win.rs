@@ -880,6 +880,24 @@ pub fn processes_named(name: &str) -> Vec<u32> {
         .collect()
 }
 
+/// Full exe path of one process, or None when it is gone or not readable.
+pub fn process_exe_path(pid: u32) -> Option<String> {
+    unsafe {
+        let handle = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(handle);
+        if ok == 0 || len == 0 {
+            return None;
+        }
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
+    }
+}
+
 /// Full exe paths of every running process with this image name.
 pub fn process_exe_paths(name: &str) -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();

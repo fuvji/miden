@@ -259,9 +259,7 @@ extern "system" {
     fn IsWindowVisible(hWnd: Hwnd) -> i32;
     fn EnumWindows(cb: unsafe extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
     fn GetWindowThreadProcessId(hWnd: Hwnd, pid: *mut u32) -> u32;
-    fn GetCurrentProcessId() -> u32;
     fn GetClassNameW(hWnd: Hwnd, name: *mut u16, max: i32) -> i32;
-    fn GetWindowTextW(hWnd: Hwnd, text: *mut u16, max: i32) -> i32;
 }
 
 /// Pixel size from a PNG header, or (0, 0) when the bytes are not a PNG.
@@ -2208,75 +2206,62 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
 
 // ---------- Entry ----------
 
-/// Search context for `find_window`: the current process, this program's
-/// path, and the window found so far.
+/// Search context for `find_window`: candidate process ids of this program.
 struct FindCtx {
-    me: u32,
-    path: *const u16,
+    pids: Vec<u32>,
     hwnd: Hwnd,
 }
 
-/// Pick the first visible top-level window that belongs to this process (its
-/// main window only) or runs this program path.
+/// Pick the main window (class MidenWindow) of one of the running copies of
+/// this program. The lock name already scopes the copies to this program's
+/// folder; the class check skips other windows and helper windows.
 unsafe extern "system" fn find_window(hwnd: Hwnd, lparam: isize) -> i32 {
     let ctx = &mut *(lparam as *mut FindCtx);
-    if IsWindowVisible(hwnd) == 0 {
+    let mut cls = [0u16; 64];
+    let cn = GetClassNameW(hwnd, cls.as_mut_ptr(), cls.len() as i32);
+    let want_cls = wide("MidenWindow");
+    if cn <= 0 || cls[..cn as usize] != want_cls[..want_cls.len() - 1] {
         return 1;
     }
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, &mut pid);
-    if pid != ctx.me {
-        if ctx.path.is_null() {
-            return 1;
-        }
-        let mut buf = [0u16; 1024];
-        let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
-        if n <= 0 {
-            return 1;
-        }
-        let path = &buf[..n as usize];
-        let want = std::slice::from_raw_parts(ctx.path, path.len() + 1);
-        if want[..path.len()] != *path || want[path.len()] != 0 {
-            return 1;
-        }
-    } else {
-        // Other windows of this process (panel helpers) use other classes.
-        let mut cls = [0u16; 64];
-        let want = wide("MidenWindow");
-        let cn = GetClassNameW(hwnd, cls.as_mut_ptr(), cls.len() as i32);
-        if cn <= 0 || cls[..cn as usize] != want[..want.len() - 1] {
-            return 1;
+    if ctx.pids.contains(&pid) {
+        ctx.hwnd = hwnd;
+        return 0;
+    }
+    1
+}
+
+/// Process ids of running Miden copies that run this exact program path.
+fn other_copies_here(exe: &str) -> Vec<u32> {
+    let me = std::process::id();
+    let mut out = Vec::new();
+    for pid in win::processes_named("Miden.exe") {
+        if pid != me {
+            if let Some(path) = win::process_exe_path(pid) {
+                if path.eq_ignore_ascii_case(exe) {
+                    out.push(pid);
+                }
+            }
         }
     }
-    ctx.hwnd = hwnd;
-    0
+    out
 }
 
 /// Open the Miden window and run its message loop until the window closes.
 pub fn run(info: Info) {
     let _ = console::attach; // console is only used by flag driven modes
-                             // One Miden window per user session. A second launch focuses the open
-                             // window (even when hidden during a game session) and exits at once.
-                             // The lock name comes from this program's folder: the same across silent
-                             // self-updates, different between installs and older builds.
-    let exe_wide = std::env::current_exe()
-        .map(|p| wide(&p.to_string_lossy()))
+                             // One Miden window per build folder: a second launch reopens that copy's
+                             // window and exits at once. The lock name is a hash of the program path
+                             // (the same across silent updates, different between installs).
+    let exe = std::env::current_exe()
+        .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
-    let exe_path = exe_wide.as_ptr();
-    let mut label = String::new();
-    for unit in exe_wide.iter() {
-        label.push_str(&format!(
-            "{:x}",
-            u32::from(*unit).wrapping_mul(2654435761) & 0xFFFF
-        ));
+    let mut label = 0u64;
+    for unit in exe.encode_utf16() {
+        label = label.wrapping_mul(1099511628211) ^ u64::from(unit);
     }
-    if label.len() > 16 {
-        label.truncate(16);
-    }
-    let mutex_name = wide(&format!(
-        "Local\\Miden-{}",
-        if label.is_empty() { "0".into() } else { label }
-    ));
+    let mutex_name = wide(&format!("Local\\Miden-{:016x}", label));
     let mutex = unsafe { CreateMutexW(ptr::null_mut(), 0, mutex_name.as_ptr()) };
     // Read the error immediately after CreateMutexW: other Win32 calls can
     // reset the thread's last-error value.
@@ -2287,18 +2272,19 @@ pub fn run(info: Info) {
     } == 183;
     if already_open && std::env::var_os("MIDEN_ALLOW_MULTI").is_none() {
         // The first copy may still be creating its window: retry briefly.
-        let me = unsafe { GetCurrentProcessId() };
+        let pids = other_copies_here(&exe);
         let mut ctx = FindCtx {
-            me,
-            path: exe_path,
+            pids,
             hwnd: ptr::null_mut(),
         };
-        for _ in 0..80 {
-            unsafe { EnumWindows(find_window, &mut ctx as *mut FindCtx as isize) };
-            if !ctx.hwnd.is_null() {
-                break;
+        if !ctx.pids.is_empty() {
+            for _ in 0..80 {
+                unsafe { EnumWindows(find_window, &mut ctx as *mut FindCtx as isize) };
+                if !ctx.hwnd.is_null() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
             }
-            std::thread::sleep(std::time::Duration::from_millis(25));
         }
         let existing = ctx.hwnd;
         if !existing.is_null() {
