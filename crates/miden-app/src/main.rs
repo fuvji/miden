@@ -444,7 +444,7 @@ fn cmd_uri(uri: &str) {
 #[cfg(windows)]
 fn run_session(backup: Option<&std::path::Path>, full_cleanup: bool) {
     console::line("Miden is staying in the background: Above Normal priority for Roblox, clean up when Roblox exits.");
-    let session = miden_core::session::watch(backup, full_cleanup, miden_core::payload::app_overlay());
+    let session = miden_core::session::watch(backup, full_cleanup, miden_core::payload::app_overlay() && !miden_core::payload::app_overlays_off());
     if session.pointer_off {
         console::line("Mouse acceleration was off while Roblox ran · restored");
     }

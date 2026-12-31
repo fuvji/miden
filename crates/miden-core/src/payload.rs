@@ -601,6 +601,10 @@ struct AppSettings {
     fps: u16,
     font: String,
     overlay: bool,
+    /// True when Roblox capture overlays (NVIDIA, Game Bar) were off. Miden
+    /// then runs the game without its own topmost fullscreen layer, so the
+    /// NVIDIA overlay can attach and record. Off is the default: overlays on.
+    overlays_off: bool,
     cursor_size: u16,
     /// Cursor source id: empty for the default cursor (anonymous 45), `aura`,
     /// `v:<n>` or `l:<slug>`.
@@ -615,7 +619,7 @@ struct AppSettings {
 
 impl Default for AppSettings {
     fn default() -> Self {
-        Self { fps: FPS_DEFAULT, font: FONT_DEFAULT.to_string(), overlay: true, cursor_size: default_cursor_size(), cursor: String::new(), text_size: TEXT_SIZE_DEFAULT, favorite_cursors: Vec::new(), favorite_fonts: Vec::new() }
+        Self { fps: FPS_DEFAULT, font: FONT_DEFAULT.to_string(), overlay: true, overlays_off: false, cursor_size: default_cursor_size(), cursor: String::new(), text_size: TEXT_SIZE_DEFAULT, favorite_cursors: Vec::new(), favorite_fonts: Vec::new() }
     }
 }
 
@@ -647,6 +651,11 @@ fn app_settings_in(dir: &Path) -> AppSettings {
             "overlay" => {
                 if let Json::Bool(b) = value {
                     s.overlay = b;
+                }
+            }
+            "overlaysOff" => {
+                if let Json::Bool(b) = value {
+                    s.overlays_off = b;
                 }
             }
             "cursorSize" => {
@@ -718,6 +727,9 @@ fn write_app_settings_in(dir: &Path, s: &AppSettings) -> Result<(), &'static str
     }
     if !s.overlay {
         pairs.push(("overlay".to_string(), Json::Bool(false)));
+    }
+    if s.overlays_off {
+        pairs.push(("overlaysOff".to_string(), Json::Bool(true)));
     }
     if s.cursor_size != default_cursor_size() {
         pairs.push(("cursorSize".to_string(), Json::Num(s.cursor_size.to_string())));
@@ -798,6 +810,22 @@ fn set_app_overlay_in(dir: &Path, on: bool) -> Result<(), &'static str> {
 /// Save the performance stats overlay switch. On is the default.
 pub fn set_app_overlay(on: bool) -> Result<(), &'static str> {
     set_app_overlay_in(&data_dir(), on)
+}
+
+/// True when the user turned Roblox capture overlays (NVIDIA, Game Bar) off.
+pub fn app_overlays_off() -> bool {
+    app_settings_in(&data_dir()).overlays_off
+}
+
+fn set_app_overlays_off_in(dir: &Path, off: bool) -> Result<(), &'static str> {
+    let mut s = app_settings_in(dir);
+    s.overlays_off = off;
+    write_app_settings_in(dir, &s)
+}
+
+/// Save the Roblox capture overlay switch. Off is the default: overlays on.
+pub fn set_app_overlays_off(off: bool) -> Result<(), &'static str> {
+    set_app_overlays_off_in(&data_dir(), off)
 }
 
 /// Saved Roblox Text Size: 1 Small (default) to 4 Largest.
@@ -2123,16 +2151,12 @@ pub fn is_png(data: &[u8]) -> bool {
     false
 }
 
-/// Visible pixel size of the smallest default cursor slot (Aura's 14 px): the
-/// size every cursor, including anonymous 45, is matched to by default and
-/// the starting point of the size slider. Kept unchanged from earlier releases.
+/// Default cursor size: 8 px, the smallest slider step. Every cursor,
+/// including anonymous 45, is fitted to it by default, and it is the
+/// starting point of the size slider.
+pub const CURSOR_SIZE_DEFAULT: u16 = 8;
 pub fn default_cursor_size() -> u16 {
-    static CACHED: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
-    *CACHED.get_or_init(|| {
-        crate::png::visible_px(CURSOR_VARIANTS[0].1)
-            .map(|v| v.clamp(CURSOR_SIZE_MIN as u32, 40) as u16)
-            .unwrap_or(24)
-    })
+    CURSOR_SIZE_DEFAULT
 }
 
 /// Scan and resize a cursor PNG so its visible content is `target_px` on its
@@ -3487,7 +3511,7 @@ mod tests {
     fn cursor_pick_resizes_to_the_aura_size_and_keeps_the_gallery_index() {
         let dir = temp_dir("cursors");
         let target = default_cursor_size();
-        assert!((12..=40).contains(&target), "default size {target}");
+        assert!(target == 8, "default size {target}");
         // A fresh profile starts on anonymous 45 without writing a PNG.
         assert_eq!(cursor_source_in(&dir), default_cursor_source());
         assert_eq!(cursor_source_in(&dir).label(), "anonymous 45");
@@ -3869,15 +3893,15 @@ mod tests {
         assert_eq!(export_bundle_in(&dir), text, "export, import and export again give the same file");
 
         // A bundle with nulls brings the defaults back for those parts.
-        let default_bundle = "{\"fps\": 1004, \"cursor\": null, \"font\": null, \"clientSettings\": null, \"cursorSize\": 14}";
+        let default_bundle = "{\"fps\": 1004, \"cursor\": null, \"font\": null, \"clientSettings\": null, \"cursorSize\": 8}";
         apply_bundle_in(&dir, &parse_bundle(default_bundle).unwrap()).unwrap();
         let s = app_settings_in(&dir);
         assert_eq!(s.fps, 1004);
         assert_eq!(s.font, "Outfit");
         assert_eq!(s.cursor, format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT));
-        assert_eq!(s.cursor_size, 14);
+        assert_eq!(s.cursor_size, 8);
         assert_eq!(cursor_source_in(&dir), default_cursor_source());
-        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(14));
+        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(8));
         assert!(!settings_custom_in(&dir));
         // Without a cursorSize the bundle keeps the saved size, so a null
         // cursor becomes the default cursor at that size.
@@ -3886,7 +3910,7 @@ mod tests {
         assert_eq!(app_settings_in(&dir).cursor, format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT));
         assert_eq!(cursor_source_in(&dir), default_cursor_source());
         assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(30));
-        set_cursor_size_in(&dir, 14).unwrap();
+        set_cursor_size_in(&dir, 8).unwrap();
         assert!(has_custom_cursor_in(&dir));
 
         // An older bundle with only a raw cursor PNG still works: it lands in

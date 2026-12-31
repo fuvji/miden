@@ -1,5 +1,6 @@
 //! High level actions shared by the GUI and the command line tool.
 
+use crate::deploy;
 use crate::discover;
 use crate::harden::{self, OptimizeOptions, Status};
 use crate::launch::{self, LaunchReport};
@@ -39,7 +40,9 @@ pub fn update_in_progress() -> bool {
     }
     #[cfg(not(windows))]
     {
-        false
+        ["RobloxPlayerInstaller", "RobloxPlayerLauncher"]
+            .iter()
+            .any(|n| !crate::unix::processes_named(n).is_empty())
     }
 }
 
@@ -52,7 +55,7 @@ pub fn roblox_running() -> bool {
     }
     #[cfg(not(windows))]
     {
-        false
+        !crate::unix::processes_named("RobloxPlayer").is_empty()
     }
 }
 
@@ -79,7 +82,13 @@ pub fn quit_roblox() -> usize {
     }
     #[cfg(not(windows))]
     {
-        0
+        let mut n = 0;
+        for pid in crate::unix::processes_named("RobloxPlayer") {
+            if std::process::Command::new("kill").args(["-9", &pid.to_string()]).status().map(|s| s.success()).unwrap_or(false) {
+                n += 1;
+            }
+        }
+        n
     }
 }
 
@@ -91,8 +100,7 @@ pub fn roblox_running_from(install: &Install) -> bool {
     }
     #[cfg(not(windows))]
     {
-        let _ = install;
-        false
+        roblox_running() && install.root.is_dir()
     }
 }
 
@@ -171,6 +179,15 @@ pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Ins
     if update_in_progress() {
         return Err("Roblox is updating. Try again when the update finishes.".to_string());
     }
+    // Make sure the newest Roblox deploy is on disk before anything starts.
+    // Otherwise the first game start can open an older build, which then
+    // forces an extra Roblox update and a second restart. A failed check
+    // never blocks a launch. Skip when the newest folder already matches.
+    if let Some(latest) = deploy::latest_version() {
+        if !discover::find_all().iter().any(|i| i.version.eq_ignore_ascii_case(&latest)) {
+            let _ = sync_newest(backup);
+        }
+    }
     let all = discover::find_all();
     let (install, report, status) = match all.first().cloned() {
         Some(install) => {
@@ -180,6 +197,9 @@ pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Ins
                 // Fast path: keep the Windows tweaks, the FPS cap and the text
                 // size fresh and skip the optimize scan entirely.
                 crate::tweaks::apply(&mut Report::default());
+                // Keep the Roblox fullscreen layer in step with the capture
+                // overlay choice: exclusive fullscreen when overlays are off.
+                crate::tweaks::set_overlay_layers(crate::payload::app_overlays_off(), &mut Report::default());
                 let _ = crate::roblox_settings::apply();
                 let _ = crate::fps::apply();
                 let _ = crate::textsize::apply();
@@ -214,6 +234,59 @@ pub fn ensure_roblox_latest(backup: Option<&Path>) -> Result<(Install, Report, S
     let (install, report, status) = optimize_latest(backup)?;
     Ok((install, report, status, installed))
 }
+
+/// Bring the installed Roblox Player to the newest deploy from Roblox's own
+/// channel. When the newest folder is already on disk, nothing happens and no
+/// network wait is needed (the lookup is cached for a minute). When Roblox
+/// has a newer version than every folder on disk, the official installer runs
+/// once so the new build is fully installed and ready to launch.
+/// Returns true when a new build was installed.
+pub fn sync_newest(backup: Option<&Path>) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        if update_in_progress() || roblox_running() {
+            return Ok(false);
+        }
+        let Some(latest) = deploy::latest_version() else {
+            return Ok(false);
+        };
+        // Newer version published: run the official installer once.
+        use crate::win;
+        let dir = std::env::temp_dir().join("Miden");
+        if std::fs::create_dir_all(&dir).is_err() {
+            return Ok(false);
+        }
+        let installer = dir.join("RobloxPlayerInstaller.exe");
+        let _ = std::fs::remove_file(&installer);
+        if win::download_file(INSTALLER_HOST, INSTALLER_PATH, &installer).is_err() {
+            return Ok(false);
+        }
+        let before = win::processes_named("RobloxPlayerBeta.exe");
+        let quoted = format!("\"{}\"", installer.display());
+        let result = win::run_wait_pid(&format!("{quoted} -install -silent"), false, 600_000);
+        let _ = std::fs::remove_file(&installer);
+        // The installer may open a blank Roblox home once. Close only the
+        // processes it started (same parent), never the user's game.
+        std::thread::sleep(Duration::from_millis(600));
+        if let Some((parent, _)) = result {
+            for (pid, ppid) in win::processes_named_with_parent("RobloxPlayerBeta.exe") {
+                if ppid == parent && !before.contains(&pid) {
+                    win::terminate_pid(pid);
+                }
+            }
+        }
+        // The installer can reset the protocol handler; claim it back.
+        let _ = ensure_link_handler();
+        let _ = backup;
+        Ok(discover::find_all().iter().any(|i| i.version.eq_ignore_ascii_case(&latest)))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = backup;
+        Ok(false)
+    }
+}
+
 
 /// Install Roblox Player with the official installer. Used when Roblox is
 /// missing at install time, at window open, or on launch (auto-reinstall).
@@ -350,8 +423,12 @@ pub fn extract_zip(zip: &Path, dest: &Path) -> bool {
 }
 
 #[cfg(not(windows))]
-pub fn extract_zip(_zip: &Path, _dest: &Path) -> bool {
-    false
+pub fn extract_zip(zip: &Path, dest: &Path) -> bool {
+    let status = std::process::Command::new("unzip").args(["-oq", &zip.to_string_lossy(), "-d", &dest.to_string_lossy()]).status();
+    match status {
+        Ok(s) if s.success() => true,
+        _ => std::process::Command::new("tar").args(["-xf", &zip.to_string_lossy(), "-C", &dest.to_string_lossy()]).status().map(|s| s.success()).unwrap_or(false),
+    }
 }
 
 /// Folder of the newest Roblox install, for the open-folder button.

@@ -202,30 +202,115 @@ mod imp {
 pub use imp::{apply, current_file_cap, matches, restore, settings_path, write_settings_xml};
 
 #[cfg(not(windows))]
-pub fn settings_path() -> Option<std::path::PathBuf> {
-    None
+mod imp_unix {
+    use super::*;
+    use crate::payload;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    pub fn settings_path() -> Option<PathBuf> {
+        if cfg!(test) {
+            return None;
+        }
+        crate::unix::roblox_dir().map(|d| d.join("GlobalBasicSettings_13.xml"))
+    }
+
+    fn roblox_running() -> bool {
+        crate::unix::roblox_running()
+    }
+
+    pub fn current_file_cap() -> Option<u16> {
+        let path = settings_path()?;
+        let xml = fs::read_to_string(path).ok()?;
+        xml_framerate(&xml)
+    }
+
+    pub fn write_settings_xml(path: &Path, text: &str) -> std::io::Result<()> {
+        match fs::write(path, text) {
+            Ok(()) => Ok(()),
+            Err(_) => {
+                crate::unix::make_writable(path);
+                fs::write(path, text)
+            }
+        }
+    }
+
+    fn state_dir() -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        Some(exe.parent()?.join("miden-state"))
+    }
+
+    fn read_original(name: &str) -> Option<String> {
+        fs::read_to_string(state_dir()?.join(name)).ok().map(|s| s.trim().to_string())
+    }
+
+    fn save_original(_xml: &str, name: &str, current: Option<u16>) {
+        if read_original(name).is_some() {
+            return;
+        }
+        if let Some(dir) = state_dir() {
+            let _ = fs::create_dir_all(&dir);
+            let original = current.map(|c| c.to_string()).unwrap_or_else(|| "absent".to_string());
+            let _ = fs::write(dir.join(name), original);
+        }
+    }
+
+    pub fn apply() -> Outcome {
+        let Some(path) = settings_path() else { return Outcome::NoFile };
+        if roblox_running() {
+            return Outcome::RobloxRunning;
+        }
+        let Ok(xml) = fs::read_to_string(&path) else {
+            return if path.exists() { Outcome::Failed } else { Outcome::NoFile };
+        };
+        let desired = payload::app_fps();
+        if xml_framerate(&xml) == Some(desired) {
+            return Outcome::Already;
+        }
+        let Some(updated) = xml_with_framerate(&xml, desired) else { return Outcome::Failed };
+        save_original(&xml, "fps_cap", xml_framerate(&xml));
+        match write_settings_xml(&path, &updated) {
+            Ok(()) => Outcome::Applied,
+            Err(_) => Outcome::Failed,
+        }
+    }
+
+    pub fn matches() -> bool {
+        let Some(path) = settings_path() else { return true };
+        match fs::read_to_string(&path) {
+            Ok(xml) => xml_framerate(&xml).map(|c| c == payload::app_fps()).unwrap_or(false),
+            Err(_) => !path.exists(),
+        }
+    }
+
+    pub fn restore(report: &mut crate::model::Report) -> bool {
+        let Some(saved) = read_original("fps_cap") else { return false };
+        if let Some(dir) = state_dir() {
+            let _ = fs::remove_file(dir.join("fps_cap"));
+        }
+        let Some(path) = settings_path() else { return false };
+        let Ok(xml) = fs::read_to_string(&path) else { return false };
+        let updated = if saved == "absent" {
+            xml_without_framerate(&xml)
+        } else {
+            match saved.parse::<u16>().ok().and_then(|cap| xml_with_framerate(&xml, cap)) {
+                Some(text) => text,
+                None => return false,
+            }
+        };
+        if updated == xml {
+            return false;
+        }
+        if write_settings_xml(&path, &updated).is_ok() {
+            report.step("Restored Roblox's original FPS cap");
+            return true;
+        }
+        false
+    }
 }
 
 #[cfg(not(windows))]
-pub fn current_file_cap() -> Option<u16> {
-    None
-}
-
-#[cfg(not(windows))]
-pub fn apply() -> Outcome {
-    Outcome::NoFile
-}
-
-#[cfg(not(windows))]
-pub fn matches() -> bool {
-    true
-}
-
-#[cfg(not(windows))]
-pub fn restore(report: &mut crate::model::Report) -> bool {
-    let _ = report;
-    false
-}
+pub use imp_unix::{apply, current_file_cap, matches, restore, settings_path, write_settings_xml};
 
 #[cfg(test)]
 mod tests {

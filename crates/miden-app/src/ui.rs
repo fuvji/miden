@@ -949,7 +949,7 @@ fn start_action(app: &mut App, action: Action) {
                     // background until the game exits. The last outcome ends
                     // the process after cleanup.
                     post(Outcome { info: Info::from_status(&status), toast: Toast::none(), exit: false, hide: true });
-                    let _session = miden_core::session::watch(backup.as_deref(), true, miden_core::payload::app_overlay());
+                    let _session = miden_core::session::watch(backup.as_deref(), true, miden_core::payload::app_overlay() && !miden_core::payload::app_overlays_off());
                     post(Outcome { info: Info::gather(), toast: Toast::none(), exit: true, hide: false });
                 }
                 Err(error) => post(Outcome { info: Info::gather(), toast: Toast::new(&error, Tone::Bad), exit: false, hide: false }),

@@ -560,12 +560,12 @@ const AVATAR_RUNTIME_FILES: &[&str] = &[
     "ExtraContent/places/Mobile.rbxl",
     "ExtraContent/places/MobileChatPlace.rbxl",
     "ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json",
-    "ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Filled.ttf",
     "ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf",
     "ExtraContent/models/UniversalApp/UniversalApp.rbxm",
     "ExtraContent/models/InExperience/InExperience.rbxm",
 ];
 
+#[cfg(windows)]
 /// Official package that ships each runtime anchor.
 fn anchor_package(rel: &str) -> Option<&'static str> {
     if rel.starts_with("content/configs/") {
@@ -581,7 +581,9 @@ fn anchor_package(rel: &str) -> Option<&'static str> {
     }
 }
 
+#[cfg(windows)]
 const RUNTIME_ABSENT_KEY: &str = "Software\\Miden\\State";
+#[cfg(windows)]
 const RUNTIME_ABSENT_VALUE: &str = "runtime_absent";
 
 /// Runtime anchors that a successfully fetched official package did not ship
@@ -605,6 +607,7 @@ fn load_runtime_absent(install: &Install) -> Vec<String> {
     Vec::new()
 }
 
+#[cfg(windows)]
 fn save_runtime_absent(install: &Install, absent: &[String]) {
     #[cfg(windows)]
     {
@@ -659,12 +662,14 @@ fn is_junk_place(name: &str) -> bool {
     rules::JUNK_PLACE_MARKERS.iter().any(|m| name.contains(m))
 }
 
+#[cfg(windows)]
 /// Copy files from `src` into `dst` that are missing in `dst`. Existing files
 /// are never overwritten. Returns how many files were copied.
 fn copy_missing_tree(src: &Path, dst: &Path) -> usize {
     copy_missing_tree_filtered(src, dst, &|_| false)
 }
 
+#[cfg(windows)]
 /// Same as `copy_missing_tree`, skipping entries whose name matches `skip`.
 fn copy_missing_tree_filtered(src: &Path, dst: &Path, skip: &dyn Fn(&str) -> bool) -> usize {
     let Ok(entries) = fs::read_dir(src) else { return 0 };
@@ -690,6 +695,7 @@ fn copy_missing_tree_filtered(src: &Path, dst: &Path, skip: &dyn Fn(&str) -> boo
     copied
 }
 
+#[cfg(windows)]
 /// Find a file by exact name inside an extracted package (up to `depth` levels).
 fn find_file(root: &Path, name: &str, depth: usize) -> Option<PathBuf> {
     if depth == 0 {
@@ -710,11 +716,13 @@ fn find_file(root: &Path, name: &str, depth: usize) -> Option<PathBuf> {
     dirs.into_iter().find_map(|d| find_file(&d, name, depth - 1))
 }
 
+#[cfg(windows)]
 /// True when any missing runtime path starts with `prefix`.
 fn missing_under(missing: &[&str], prefix: &str) -> bool {
     missing.iter().any(|rel| rel.starts_with(prefix))
 }
 
+#[cfg(windows)]
 /// Find a folder by name inside an extracted package (up to `depth` levels).
 fn find_dir(root: &Path, name: &str, depth: usize) -> Option<PathBuf> {
     if depth == 0 {
@@ -1787,6 +1795,9 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
         {
             if install.platform == Platform::Windows {
                 crate::tweaks::apply(&mut report);
+                // When the user turned capture overlays off, Roblox fullscreen
+                // stays exclusive so NVIDIA and Game Bar can attach.
+                crate::tweaks::set_overlay_layers(crate::payload::app_overlays_off(), &mut report);
                 // Roblox's own settings: clean performance-first defaults first,
                 // then the FPS cap and Text Size keys on top of that file.
                 match crate::roblox_settings::apply() {
@@ -2348,7 +2359,6 @@ mod tests {
         let icon_fonts = version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font");
         fs::create_dir_all(&icon_fonts).unwrap();
         fs::write(icon_fonts.join("BuilderIcons-Regular.ttf"), b"regular").unwrap();
-        fs::write(icon_fonts.join("BuilderIcons-Filled.ttf"), b"filled").unwrap();
         for rel in [
             "ExtraContent/textures/ui/AvatarExperience/AvatarExperienceSkyboxDarkTheme.png",
             "ExtraContent/textures/ui/ImageSet/LuaApp/img_set_1x_1.png",

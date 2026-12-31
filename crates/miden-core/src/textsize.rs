@@ -168,29 +168,102 @@ mod imp {
     }
 }
 
+
+
+
 #[cfg(windows)]
 pub use imp::{apply, current_file_value, matches, restore};
 
 #[cfg(not(windows))]
-pub fn current_file_value() -> Option<u8> {
-    None
+mod imp_unix {
+    use super::*;
+    use crate::payload;
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn state_dir() -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        Some(exe.parent()?.join("miden-state"))
+    }
+
+    fn read_original() -> Option<String> {
+        fs::read_to_string(state_dir()?.join("text_size")).ok().map(|s| s.trim().to_string())
+    }
+
+    fn save_original(xml: &str) {
+        if read_original().is_some() {
+            return;
+        }
+        if let Some(dir) = state_dir() {
+            let _ = fs::create_dir_all(&dir);
+            let original = xml_text_size(xml).map(|c| c.to_string()).unwrap_or_else(|| "absent".to_string());
+            let _ = fs::write(dir.join("text_size"), original);
+        }
+    }
+
+    pub fn current_file_value() -> Option<u8> {
+        let path = crate::fps::settings_path()?;
+        let xml = fs::read_to_string(path).ok()?;
+        xml_text_size(&xml)
+    }
+
+    pub fn apply() -> Outcome {
+        let wanted = payload::app_text_size().clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX);
+        let Some(path) = crate::fps::settings_path() else { return Outcome::NoFile };
+        if crate::unix::roblox_running() {
+            return Outcome::RobloxRunning;
+        }
+        let Ok(xml) = fs::read_to_string(&path) else {
+            return if path.exists() { Outcome::Failed } else { Outcome::NoFile };
+        };
+        if xml_text_size(&xml) == Some(wanted) {
+            return Outcome::Already;
+        }
+        let Some(updated) = xml_with_text_size(&xml, wanted) else { return Outcome::Failed };
+        save_original(&xml);
+        match crate::fps::write_settings_xml(&path, &updated) {
+            Ok(()) => Outcome::Applied,
+            Err(_) => Outcome::Failed,
+        }
+    }
+
+    pub fn matches() -> bool {
+        let wanted = payload::app_text_size().clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX);
+        let Some(path) = crate::fps::settings_path() else { return true };
+        match fs::read_to_string(&path) {
+            Ok(xml) => xml_text_size(&xml) == Some(wanted),
+            Err(_) => !path.exists(),
+        }
+    }
+
+    pub fn restore(report: &mut crate::model::Report) -> bool {
+        let Some(saved) = read_original() else { return false };
+        if let Some(dir) = state_dir() {
+            let _ = fs::remove_file(dir.join("text_size"));
+        }
+        let Some(path) = crate::fps::settings_path() else { return false };
+        let Ok(xml) = fs::read_to_string(&path) else { return false };
+        let updated = if saved == "absent" {
+            xml_without_text_size(&xml)
+        } else {
+            match saved.parse::<u8>().ok().filter(|v| (payload::TEXT_SIZE_MIN..=payload::TEXT_SIZE_MAX).contains(v)).and_then(|v| xml_with_text_size(&xml, v)) {
+                Some(text) => text,
+                None => return false,
+            }
+        };
+        if updated == xml {
+            return false;
+        }
+        if crate::fps::write_settings_xml(&path, &updated).is_ok() {
+            report.step("Restored Roblox's original text size");
+            return true;
+        }
+        false
+    }
 }
 
 #[cfg(not(windows))]
-pub fn apply() -> Outcome {
-    Outcome::NoFile
-}
-
-#[cfg(not(windows))]
-pub fn matches() -> bool {
-    true
-}
-
-#[cfg(not(windows))]
-pub fn restore(report: &mut crate::model::Report) -> bool {
-    let _ = report;
-    false
-}
+pub use imp_unix::{apply, current_file_value, matches, restore};
 
 #[cfg(test)]
 mod tests {

@@ -21,7 +21,7 @@ pub const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo.png");
 
 /// Roblox's BuilderIcons.json with all whitespace stripped. Same faces, same
 /// asset IDs, 101 bytes lighter.
-pub const BUILDER_ICONS: &str = "{\"name\":\"Builder Icons\",\"loadStrategy\":\"sameFamilyOnly\",\"faces\":[{\"name\":\"Regular\",\"weight\":400,\"style\":\"normal\",\"assetId\":\"rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf\"},{\"name\":\"Bold\",\"weight\":700,\"style\":\"normal\",\"assetId\":\"rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Filled.ttf\"}]}";
+pub const BUILDER_ICONS: &str = "{\"name\":\"Builder Icons\",\"loadStrategy\":\"sameFamilyOnly\",\"faces\":[{\"name\":\"Regular\",\"weight\":400,\"style\":\"normal\",\"assetId\":\"rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf\"}]}";
 
 /// Index of Roblox's own cursor in `CURSOR_VARIANTS`; it is pinned first.
 pub const ROBLOX_CURSOR: usize = 17;

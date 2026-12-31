@@ -16,6 +16,14 @@ pub type Bool = i32;
 pub type Dword = u32;
 
 const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
+pub const GW_OWNER: u32 = 4;
+pub const GWLP_HWNDPARENT: i32 = -8;
+pub const SW_SHOW: i32 = 5;
+pub const SWP_NOMOVE: u32 = 0x0002;
+pub const SWP_NOSIZE: u32 = 0x0001;
+pub const SWP_NOZORDER: u32 = 0x0004;
+pub const SWP_NOACTIVATE: u32 = 0x0010;
+pub const SWP_FRAMECHANGED: u32 = 0x0020;
 
 // Access rights and constants.
 pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
@@ -176,6 +184,14 @@ extern "system" {
     pub fn GetProcAddress(hModule: Hmodule, lpProcName: *const u8) -> *const c_void;
     pub fn LocalFree(hMem: *mut c_void) -> *mut c_void;
     pub fn WaitForSingleObject(hHandle: Handle, dwMilliseconds: u32) -> u32;
+    pub fn ResumeThread(hThread: Handle) -> u32;
+    pub fn EnumWindows(lpEnumFunc: Option<unsafe extern "system" fn(Hwnd, isize) -> i32>, lParam: isize) -> i32;
+    pub fn GetClassNameW(hWnd: Hwnd, lpClassName: *mut u16, nMaxCount: i32) -> i32;
+    pub fn GetWindow(hWnd: Hwnd, uCmd: u32) -> Hwnd;
+    pub fn SetWindowLongPtrW(hWnd: Hwnd, nIndex: i32, dwNewLong: isize) -> isize;
+    pub fn IsWindowVisible(hWnd: Hwnd) -> i32;
+    pub fn ShowWindow(hWnd: Hwnd, nCmdShow: i32) -> i32;
+    pub fn SetWindowPos(hWnd: Hwnd, hWndInsertAfter: Hwnd, X: i32, Y: i32, cx: i32, cy: i32, uFlags: u32) -> i32;
     pub fn GetExitCodeProcess(hProcess: Handle, lpExitCode: *mut u32) -> Bool;
     pub fn TerminateProcess(hProcess: Handle, uExitCode: u32) -> Bool;
 }
@@ -449,34 +465,38 @@ pub fn player_command_line(player: &Path, args: &[String]) -> String {
 }
 
 /// Start the Roblox player with arguments (for example `-app` or a
-/// `roblox-player:` link). When Miden runs elevated, the game is started with
-/// the desktop shell's normal user token so the folder locks stay effective.
+/// `roblox-player:` link). The process is created suspended and put in the
+/// non-exclusive kill job before it can show a window, so every capture
+/// overlay (NVIDIA, Game Bar) can see and attach to the game window.
 pub fn launch_player(player: &Path, cwd: &Path, args: &[String]) -> Result<u32, String> {
+    const CREATE_SUSPENDED: u32 = 0x0000_0004;
     let app = wide_path(player);
     let cmd = wide(&player_command_line(player, args));
     let dir = wide_path(cwd);
 
+    let mut started: Option<u32> = None;
     if is_elevated() {
         if let Some(token) = explorer_primary_token() {
-            let pid = unsafe {
+            unsafe {
                 let mut si: StartupInfoW = std::mem::zeroed();
                 si.cb = size_of::<StartupInfoW>() as u32;
                 let mut pi: ProcessInformation = std::mem::zeroed();
                 let mut cmd_mut = cmd.clone();
-                let ok = CreateProcessWithTokenW(token, LOGON_WITH_PROFILE, app.as_ptr(), cmd_mut.as_mut_ptr(), 0, ptr::null(), dir.as_ptr(), &mut si, &mut pi);
+                let ok = CreateProcessWithTokenW(token, LOGON_WITH_PROFILE, app.as_ptr(), cmd_mut.as_mut_ptr(), CREATE_SUSPENDED, ptr::null(), dir.as_ptr(), &mut si, &mut pi);
                 CloseHandle(token);
-                if ok == 0 {
-                    None
-                } else {
+                if ok != 0 {
+                    let pid = pi.dw_process_id;
+                    crate::session::assign_new_launch(pid);
+                    ResumeThread(pi.h_thread);
                     CloseHandle(pi.h_thread);
                     CloseHandle(pi.h_process);
-                    Some(pi.dw_process_id)
+                    started = Some(pid);
                 }
-            };
-            if let Some(pid) = pid {
-                return Ok(pid);
             }
         }
+    }
+    if let Some(pid) = started {
+        return Ok(pid);
     }
 
     unsafe {
@@ -484,14 +504,73 @@ pub fn launch_player(player: &Path, cwd: &Path, args: &[String]) -> Result<u32, 
         si.cb = size_of::<StartupInfoW>() as u32;
         let mut pi: ProcessInformation = std::mem::zeroed();
         let mut cmd_mut = cmd.clone();
-        let ok = CreateProcessW(app.as_ptr(), cmd_mut.as_mut_ptr(), ptr::null(), ptr::null(), 0, 0, ptr::null(), dir.as_ptr(), &mut si, &mut pi);
+        let ok = CreateProcessW(app.as_ptr(), cmd_mut.as_mut_ptr(), ptr::null(), ptr::null(), 0, CREATE_SUSPENDED, ptr::null(), dir.as_ptr(), &mut si, &mut pi);
         if ok == 0 {
             return Err(format!("could not start Roblox (error {})", GetLastError()));
         }
+        crate::session::assign_new_launch(pi.dw_process_id);
+        ResumeThread(pi.h_thread);
         CloseHandle(pi.h_thread);
         CloseHandle(pi.h_process);
         Ok(pi.dw_process_id)
     }
+}
+
+/// Make the game window show as a normal top-level window for capture
+/// overlays. Roblox's own window is left hidden behind its menu; a hidden
+/// owner window is why NVIDIA and Game Bar do not detect the running game.
+pub fn reveal_game_window(pid: u32, wait_ms: u32) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(wait_ms as u64);
+    while std::time::Instant::now() < deadline {
+        unsafe {
+            let mut wins: Windows = std::mem::zeroed();
+            wins.cb_size = size_of::<Windows>() as u32;
+            wins.lp_enum_fn = Some(enum_reveal);
+            wins.l_param = pid as isize;
+            EnumWindows(Some(enum_reveal), &mut wins as *mut Windows as isize);
+            if wins.shown > 0 {
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(120));
+    }
+}
+
+#[repr(C)]
+struct Windows {
+    cb_size: u32,
+    lp_enum_fn: Option<unsafe extern "system" fn(Hwnd, isize) -> i32>,
+    l_param: isize,
+    shown: u32,
+}
+
+unsafe extern "system" fn enum_reveal(hwnd: Hwnd, lparam: isize) -> i32 {
+    let ctx = &mut *(lparam as *mut Windows);
+    let pid = ctx.l_param as u32;
+    let mut owner_pid = 0u32;
+    GetWindowThreadProcessId(hwnd, &mut owner_pid);
+    if owner_pid != pid {
+        return 1;
+    }
+    let mut class = [0u16; 64];
+    let n = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+    let name = from_wide(&class[..n.max(0) as usize]);
+    if name != "Roblox" && name != "WINDOWSCLIENT" {
+        return 1;
+    }
+    let owner = GetWindow(hwnd, GW_OWNER);
+    let visible = IsWindowVisible(hwnd) != 0;
+    if !visible || !owner.is_null() {
+        if !owner.is_null() {
+            // The main Roblox window must not sit behind a menu owner: the
+            // window would count as hidden for overlays.
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
+        }
+        ShowWindow(hwnd, SW_SHOW);
+        SetWindowPos(hwnd, ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        ctx.shown += 1;
+    }
+    1
 }
 
 /// Pairs of `(process id, parent process id)` whose executable name matches

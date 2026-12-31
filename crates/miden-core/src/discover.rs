@@ -28,10 +28,21 @@ pub fn find_all() -> Vec<Install> {
         linux_roots(&mut found);
     }
 
+    // The newest Roblox deploy wins over the newest file time: Roblox keeps
+    // old version folders around, and the deployment that Roblox publishes on
+    // its channel is the one it will run. File time and name only break ties
+    // when the channel is unreachable (offline) or versions are equal.
+    let live = crate::deploy::latest_version();
     found.sort_by(|a, b| {
+        let rank = |install: &Install| -> u8 {
+            match &live {
+                Some(v) if install.version.eq_ignore_ascii_case(v) => 0,
+                _ => 1,
+            }
+        };
         let at = a.1.duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         let bt = b.1.duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        bt.cmp(&at).then_with(|| b.0.version.cmp(&a.0.version))
+        rank(&a.0).cmp(&rank(&b.0)).then_with(|| bt.cmp(&at)).then_with(|| b.0.version.cmp(&a.0.version))
     });
 
     let mut result: Vec<Install> = Vec::with_capacity(found.len());

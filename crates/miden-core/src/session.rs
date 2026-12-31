@@ -42,7 +42,27 @@ extern "system" {
 }
 
 const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+const JOB_OBJECT_LIMIT_BREAKAWAY_OK: u32 = 0x0000_0800;
 const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
+
+/// One long-lived kill job shared by every launch of this Miden process.
+static SHARED_JOB: Mutex<Option<KillJob>> = Mutex::new(None);
+
+/// Put a freshly created suspended Roblox process into the kill job before
+/// it runs its first instruction. Called by `win::launch_player`.
+pub fn assign_new_launch(pid: u32) {
+    if pid == 0 {
+        return;
+    }
+    if let Ok(mut slot) = SHARED_JOB.lock() {
+        if slot.is_none() {
+            *slot = KillJob::new();
+        }
+        if let Some(job) = slot.as_mut() {
+            job.assign(pid);
+        }
+    }
+}
 const PROCESS_SET_QUOTA: u32 = 0x0100;
 
 #[repr(C)]
@@ -98,7 +118,9 @@ impl KillJob {
                 return None;
             }
             let mut info: JobExtendedLimitInformation = std::mem::zeroed();
-            info.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            // BREAKAWAY_OK lets NVIDIA, Game Bar and other capture overlays
+            // start their own helper processes. Roblox itself never breaks away.
+            info.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
             if SetInformationJobObject(
                 handle,
                 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
@@ -152,7 +174,24 @@ fn assign_job(job: &mut Option<KillJob>, pids: &[u32]) {
             j.assign(pid);
         }
     }
+    let mut slot = SHARED_JOB.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.is_none() {
+        *slot = KillJob::new();
+    }
+    if let Some(j) = slot.as_mut() {
+        for &pid in pids {
+            j.assign(pid);
+        }
+    }
 }
+
+/// Make the Roblox game window visible and ownerless so capture overlays
+/// (NVIDIA, Game Bar) detect the game. Roblox creates its main window a
+/// moment after start, so this retries for up to `wait_ms`.
+pub fn reveal_roblox_window(pid: u32, wait_ms: u32) {
+    win::reveal_game_window(pid, wait_ms);
+}
+
 
 /// Result of one resident session.
 #[derive(Debug, Default)]
@@ -284,6 +323,12 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
             publish_pids(&shared_pids, &pids);
             assign_job(&mut job, &pids);
             sync_tracked(&mut tracked, &pids);
+            // Show the game window as a normal top-level window so NVIDIA
+            // and Game Bar can detect the game. Roblox creates its window a
+            // moment after start, so this retries for up to 6 s.
+            if let Some(&pid) = pids.first() {
+                reveal_roblox_window(pid, 6_000);
+            }
             break;
         }
         if Instant::now() >= appear_deadline {

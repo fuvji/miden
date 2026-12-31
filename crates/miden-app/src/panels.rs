@@ -3793,13 +3793,21 @@ fn activate(panel: &mut Panel, hot: Hot, x_phys: f32) {
             Hot::B2 => app_reset(panel),
             Hot::Overlay => {
                 let next = !panel.sum_overlay;
+                // Capture overlays (NVIDIA, Game Bar) need exclusive fullscreen
+                // when the Performance stats overlay is off, so they can attach.
                 match payload::set_app_overlay(next) {
                     Ok(()) => {
+                        let _ = payload::set_app_overlays_off(!next);
+                        #[cfg(windows)]
+                        {
+                            let mut r = miden_core::model::Report::default();
+                            let _ = miden_core::tweaks::set_overlay_layers(!next, &mut r);
+                        }
                         refresh_summary(panel);
                         if next {
                             say(panel, "Performance stats on · shows over Roblox while you play.", Tone::Good);
                         } else {
-                            say(panel, "Performance stats off.", Tone::Good);
+                            say(panel, "Performance stats off · NVIDIA and Game Bar can record.", Tone::Good);
                         }
                     }
                     Err(e) => say(panel, e, Tone::Bad),

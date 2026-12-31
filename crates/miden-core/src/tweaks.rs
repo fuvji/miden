@@ -21,7 +21,12 @@ mod imp {
     const LAYERS_KEY: &str = "Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
     /// High DPI aware + fullscreen optimisations off: Roblox fullscreen becomes a
     /// borderless topmost window, so the Performance stats overlay can stay on top of it.
-    const LAYERS_VALUE: &str = "~ HIGHDPIAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE";
+    pub const LAYERS_VALUE: &str = "~ HIGHDPIAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE";
+    /// When capture overlays (NVIDIA, Game Bar) are off, Roblox gets high DPI
+    /// awareness only. Without DISABLEDXMAXIMIZEDWINDOWEDMODE, fullscreen stays
+    /// exclusive, so Miden has no topmost window covering the game and the
+    /// NVIDIA overlay can attach and record.
+    pub const LAYERS_EXCLUSIVE: &str = "~ HIGHDPIAWARE";
 
     #[derive(Clone, Copy)]
     enum Desired {
@@ -41,7 +46,7 @@ mod imp {
         [
             Tweak { state_name: "gpu_pref", root: RegRoot::CurrentUser, subkey: GPU_KEY, value: "RobloxPlayerBeta.exe", desired: Desired::Sz("GpuPreference=2;") },
             Tweak { state_name: "gamedvr", root: RegRoot::CurrentUser, subkey: GAMECONFIG_KEY, value: "GameDVR_Enabled", desired: Desired::Dword(0) },
-            Tweak { state_name: "app_capture", root: RegRoot::CurrentUser, subkey: GAMEDVR_KEY, value: "AppCaptureEnabled", desired: Desired::Dword(0) },
+                    Tweak { state_name: "app_capture", root: RegRoot::CurrentUser, subkey: GAMEDVR_KEY, value: "AppCaptureEnabled", desired: Desired::Dword(0) },
             Tweak { state_name: "hist_capture", root: RegRoot::CurrentUser, subkey: GAMEDVR_KEY, value: "HistoricalCaptureEnabled", desired: Desired::Dword(0) },
             // Windows Game Mode: tells Windows that Roblox is a game and that
             // it should get the full CPU and GPU budget while it runs.
@@ -112,6 +117,41 @@ mod imp {
             *changed = true;
         }
         ok
+    }
+
+    /// Switch the Roblox AppCompat layer between borderless fullscreen (the
+    /// default, for the Performance stats overlay) and exclusive fullscreen
+    /// (capture overlays off, for NVIDIA and Game Bar). Saves the original
+    /// value the first time a path is touched, like `apply`.
+    pub fn set_overlay_layers(exclusive: bool, report: &mut Report) -> bool {
+        let want = if exclusive { LAYERS_EXCLUSIVE } else { LAYERS_VALUE };
+        let mut changed = false;
+        for path in player_paths() {
+            let path = path.to_string_lossy().to_string();
+            if win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, &path).as_deref() == Some(want) {
+                continue;
+            }
+            let mut list: Vec<String> = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, "layers")
+                .map(|s| s.split('\n').filter(|x| !x.is_empty()).map(|x| x.to_string()).collect())
+                .unwrap_or_default();
+            if !list.iter().any(|p| p == &path) {
+                let index = list.len();
+                let saved = match win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, &path) {
+                    Some(v) => format!("sz:{v}"),
+                    None => "absent".to_string(),
+                };
+                win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, &format!("layer{index}"), &saved);
+                list.push(path.clone());
+                win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, "layers", &list.join("\n"));
+            }
+            if win::reg_set_sz(RegRoot::CurrentUser, LAYERS_KEY, &path, want) {
+                changed = true;
+            }
+        }
+        if changed {
+            report.step(if exclusive { "Capture overlays off: Roblox uses exclusive fullscreen so NVIDIA and Game Bar can attach" } else { "Capture overlays on: Roblox fullscreen is borderless so the Performance stats overlay stays on top" });
+        }
+        changed
     }
 
     /// Apply the tweaks, saving each original value the first time. Values
@@ -201,7 +241,7 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{apply, matches_all, restore, STATE_KEY};
+pub use imp::{apply, matches_all, restore, set_overlay_layers, STATE_KEY};
 
 #[cfg(not(windows))]
 pub fn apply(report: &mut Report) -> bool {
@@ -218,4 +258,11 @@ pub fn restore(report: &mut Report) -> bool {
 #[cfg(not(windows))]
 pub fn matches_all() -> bool {
     true
+}
+
+/// Switch the Roblox AppCompat layer for capture overlays. Windows only.
+#[cfg(not(windows))]
+pub fn set_overlay_layers(exclusive: bool, report: &mut Report) -> bool {
+    let _ = (exclusive, report);
+    false
 }

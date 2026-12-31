@@ -9,6 +9,8 @@
 //! files are written, or its exit would overwrite them.
 
 use crate::payload::{self, Json};
+#[cfg(not(windows))]
+use crate::unix::{set_state_marker, state_marker, STATE_CLEAN_START};
 
 /// Bump when a new clean-start property is added: the next pass rewrites every
 /// listed property once, then returns to filling only missing ones.
@@ -262,7 +264,10 @@ mod imp {
         if cfg!(test) {
             return None;
         }
-        std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox"))
+        #[cfg(windows)]
+        return std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox"));
+        #[cfg(not(windows))]
+        return crate::unix::roblox_dir();
     }
 
     fn roblox_running() -> bool {
@@ -360,9 +365,70 @@ mod imp {
 pub use imp::{apply, roblox_dir};
 
 #[cfg(not(windows))]
-pub fn apply() -> Outcome {
-    Outcome::Already
+mod imp {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    /// Roblox config folder on Linux/macOS.
+    pub fn roblox_dir() -> Option<PathBuf> {
+        if cfg!(test) { return None; }
+        crate::unix::roblox_dir()
+    }
+
+    fn roblox_running() -> bool { crate::unix::roblox_running() }
+
+    fn write_clear_readonly(path: &std::path::Path, text: &str) -> bool {
+        if fs::write(path, text).is_ok() { return true; }
+        crate::unix::make_writable(path);
+        fs::write(path, text).is_ok()
+    }
+
+    fn clean_platform_entries() -> bool { false }
+
+    pub fn apply() -> Outcome {
+        if roblox_running() { return Outcome::RobloxRunning; }
+        let Some(dir) = roblox_dir() else { return Outcome::Failed };
+        let full = !state_marker(dir.as_path(), STATE_CLEAN_START, CLEAN_VERSION);
+        let mut changed = false;
+
+        let xml_path = dir.join("GlobalBasicSettings_13.xml");
+        let old_xml = match fs::read_to_string(&xml_path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return Outcome::Failed,
+        };
+        let new_xml = match old_xml.as_deref() {
+            Some(text) => match xml_with_clean_defaults(text, full) { Some(o) => o, None => return Outcome::Failed },
+            None => initial_xml(),
+        };
+        if old_xml.as_deref() != Some(new_xml.as_str()) {
+            if fs::create_dir_all(&dir).is_err() || !write_clear_readonly(&xml_path, &new_xml) { return Outcome::Failed; }
+            changed = true;
+        }
+
+        let storage_dir = dir.join("LocalStorage");
+        let storage_path = storage_dir.join("appStorage.json");
+        let old_storage = match fs::read_to_string(&storage_path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return Outcome::Failed,
+        };
+        let base = old_storage.clone().unwrap_or_else(|| "{}\n".to_string());
+        let merged = merge_app_storage(&base, full);
+        if old_storage.is_none() || payload::parse_json(&base).ok() != payload::parse_json(&merged).ok() {
+            if fs::create_dir_all(&storage_dir).is_err() || !write_clear_readonly(&storage_path, &merged) { return Outcome::Failed; }
+            changed = true;
+        }
+
+        if clean_platform_entries() { changed = true; }
+        if full { let _ = set_state_marker(dir.as_path(), STATE_CLEAN_START, CLEAN_VERSION); }
+        if changed { Outcome::Applied } else { Outcome::Already }
+    }
 }
+
+#[cfg(not(windows))]
+pub use imp::{apply, roblox_dir};
 
 #[cfg(test)]
 mod tests {

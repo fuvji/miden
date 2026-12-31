@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.17.0 (Capture & Fresh, December 2026)
+
+- **NVIDIA overlay and Game Bar detect Roblox:** the game launches suspended and joins Miden's kill job before it shows a window. The job allows breakaway, so overlay helper processes can start. Miden shows Roblox's main window as a normal top-level window (no hidden owner) and fills the job before the first instruction. When the Performance stats overlay is turned off, Roblox keeps the exclusive fullscreen layer (`~ HIGHDPIAWARE` only), so no topmost Miden window covers the game and NVIDIA records. Turning it on puts the borderless layer back.
+- **First launch uses the newest Roblox version:** before a launch Miden asks Roblox's client-version channel (`clientsettingscdn.roblox.com`) for the LIVE `clientVersionUpload` (cached 60 s, one tiny request, no logs). If that `version-*` folder is not on disk, the official silent installer runs once so the new build is ready. `discover::find_all` ranks the LIVE folder first, then file time, then name. An offline PC never blocks a launch.
+- **Earlier items in this round:** `BuilderIcons-Filled.ttf` removed everywhere (Regular-only `BuilderIcons.ttf`), the default cursor is 8 px (was 14 px), Linux/macOS parity: clean-start Roblox settings, FPS cap, text size, running check, Quit and zip extraction work on POSIX; the remaining Windows-only parts are listed with one-line reasons in `docs/PARITY.md`.
+- **Checks:** `cargo test --workspace` passes (7 app, 108 core, 1 integration). `cargo check` for `x86_64-unknown-linux-gnu` and `x86_64-apple-darwin` is clean. `cargo clippy -p miden-core -- -W unused` shows no unused warnings in the changed code.
+- **Benchmark:** `Miden.exe` 1,253,376 bytes (1.16.5) -> 1,260,032 bytes (1.17.0, +6,656 B, +0.53 %). `--status` startup is unchanged in the measured run.
+
+Built size: `Miden.exe` 1,260,032 bytes (1.26 MB)
+
 ## 1.16.5 — 2026-12-30
 
 - **Parked old exe removed on the next start or Keep pass:** a silent self-update runs from the old binary, so Windows keeps the renamed `Miden.exe.old-<n>` copy locked until that process exits. The copy stayed in the install folder until reboot. Now every Miden start (`--keep`, window, `--launch`, `--optimize`, `--update`, `--uri`) and every Keep pass deletes parked `Miden.exe.old-*` and `Uninstall Miden.exe.old-*` copies before any other work, including before the six-hour update gate. Only real parked exe copies match: files such as `notes.old-1.txt` or `Miden.exe.old-x` stay. Delete-on-reboot stays as a fallback when the file is still locked.
@@ -8,7 +18,7 @@
 - **Live check:** installed 1.16.5 over 1.16.4 with the installed `Miden.exe --update`. The update parked the old 1.16.4 exe as `Miden.exe.old-1` (1,240,576 bytes); the next start (`Miden.exe --version`, Miden 1.16.5) deleted it, and the installed `Miden.exe` is 1,242,112 bytes (1.24 MB) with a hash that matches `miden-windows-x64.zip`. A `--keep` pass with test files `Miden.exe.old-2`, `Uninstall Miden.exe.old-3` and `notes.old-1.txt` deleted the two parked copies and kept `notes.old-1.txt`. Apps & Features reads 1.16.5.
 - **Release verified:** public `release` run #45 built Windows and Linux. `release-macos` run #5 timed out in the queue on `miden-macos-x64`; its publish job attached the arm64 tarball and started retry run #6, which timed out in the queue too. Retry run #7 built both macOS tarballs, and its publish job rebuilt `SHA256SUMS.txt` (5 lines, 439 bytes) and verified all 8 assets; both `.sha256` files match their tarballs. The mirror's `release` run #14 built Windows and Linux (4 assets, checksums OK), and its `release-macos` run #7 stayed `skipped` in 8 seconds with no runner and no retry.
 
-Built size: `Miden.exe` 1,242,112 bytes (1.24 MB)
+Built size: `Miden.exe` 1,260,032 bytes (1.26 MB)
 
 ## 1.16.4 — 2026-12-29
 
