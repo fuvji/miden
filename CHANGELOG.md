@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.17.1 (Sharp & Clean, December 2026)
+
+- **Sensitivity no longer touched:** the clean-start pass wrote `MouseSensitivity`, `MouseSensitivityFirstPerson`, `MouseSensitivityThirdPerson` and `GamepadCameraSensitivity` = 0.1 into `GlobalBasicSettings_13.xml`. Those keys are gone from `CLEAN_XML`. A value that an older Miden forced to 0.1 is saved (`Software\Miden\State\sensitivity` on Windows, `miden-state/sensitivity` on POSIX) and then removed; a value the user chose (anything other than 0.1) stays. A new helper `restore_sensitivity` can put saved values back.
+- **Low resolution fixed:** the default profile set `DFIntMaxFrameBufferSize=4`, `FIntTerrainArraySliceSize=4`, `RenderTextureTotalBudgetCount=0`, `FIntDebugTextureManagerSkipMips=8` and `DFIntDebugFRMQualityLevelOverride=1`, and the clean-start XML set the graphics quality to the lowest level. The default profile now has 24 flags; a saved profile holding those exact old Miden values has them removed (`OLD_LOW_RESOLUTION_FLAGS`); clean-start quality is now `GraphicsQualityLevel=10`, `SavedQualityLevel=10`, `MaxQualityEnabled=true`. `DFFlagDisableDPIScale` and `DFFlagDebugOverrideDPIScale` stay so the UI is not stretched.
+- **Linux/macOS test build fixed:** the `miden-core` test code referenced Windows-only helpers (`anchor_package`, `copy_missing_tree`, `find_file`). The Linux `release` job failed on `cargo test` for v1.17.0 for this reason. Now those test parts are `#[cfg(windows)]` and `cargo check` for Linux and macOS is clean.
+- **A/B vs 1.17.0** (20 `--version` runs, 20 `--status` runs, same PC): size 1,260,032 -> 1,261,568 bytes. `--version` median wall 6.6 -> 6.9 ms. `--status` median wall 592.4 -> 597.3 ms. CPU in-process sampling could not read the exiting process; same values for both builds on the samples it could read. Full numbers are in this round's report.
+- **Tests:** `cargo test --workspace` passes (7 app, 109 core, 1 integration).
+
+Built size: `Miden.exe` 1,261,568 bytes (1.26 MB)
+
 ## 1.17.0 (Capture & Fresh, December 2026)
 
 - **NVIDIA overlay and Game Bar detect Roblox:** the game launches suspended and joins Miden's kill job before it shows a window. The job allows breakaway, so overlay helper processes can start. Miden shows Roblox's main window as a normal top-level window (no hidden owner) and fills the job before the first instruction. When the Performance stats overlay is turned off, Roblox keeps the exclusive fullscreen layer (`~ HIGHDPIAWARE` only), so no topmost Miden window covers the game and NVIDIA records. Turning it on puts the borderless layer back.

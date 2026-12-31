@@ -2623,14 +2623,19 @@ mod tests {
             );
         }
         for rel in AVATAR_RUNTIME_FILES {
-            assert!(anchor_package(rel).is_some(), "anchor {rel} must map to an official package");
             assert!(install.root.join(rel).is_file(), "fixture must provide anchor {rel}");
         }
-        assert_eq!(anchor_package("content/configs/OtaPatchConfigs/DiscoveryOtaPatchConfig.json"), Some("content-configs"));
-        assert_eq!(anchor_package("ExtraContent/places/Mobile.rbxl"), Some("extracontent-places"));
-        assert_eq!(anchor_package("ExtraContent/models/InExperience/InExperience.rbxm"), Some("extracontent-models"));
-        assert_eq!(anchor_package("content/avatar/compositing/CompositQuad.mesh"), None);
-        assert_eq!(anchor_package("unmapped/file.bin"), None);
+        #[cfg(windows)]
+        {
+            for rel in AVATAR_RUNTIME_FILES {
+                assert!(anchor_package(rel).is_some(), "anchor {rel} must map to an official package");
+            }
+            assert_eq!(anchor_package("content/configs/OtaPatchConfigs/DiscoveryOtaPatchConfig.json"), Some("content-configs"));
+            assert_eq!(anchor_package("ExtraContent/places/Mobile.rbxl"), Some("extracontent-places"));
+            assert_eq!(anchor_package("ExtraContent/models/InExperience/InExperience.rbxm"), Some("extracontent-models"));
+            assert_eq!(anchor_package("content/avatar/compositing/CompositQuad.mesh"), None);
+            assert_eq!(anchor_package("unmapped/file.bin"), None);
+        }
         // Removing anchors is detected; marking one absent skips only that one.
         fs::remove_file(install.extra_content().join("places/Mobile.rbxl")).unwrap();
         fs::remove_file(install.extra_content().join("models/InExperience/InExperience.rbxm")).unwrap();
@@ -2641,16 +2646,19 @@ mod tests {
         let absent = vec!["ExtraContent/places/Mobile.rbxl".to_string()];
         assert_eq!(runtime_missing_except(&install, &absent), vec!["ExtraContent/models/InExperience/InExperience.rbxm"]);
         // The copy helpers only add missing files and never overwrite.
-        let src = base.join("pkg");
-        fs::create_dir_all(src.join("places")).unwrap();
-        fs::write(src.join("places/Mobile.rbxl"), b"official").unwrap();
-        fs::write(src.join("places/Maquettes.rbxl"), b"junk").unwrap();
-        let dst = base.join("dst");
-        fs::create_dir_all(&dst).unwrap();
-        fs::write(dst.join("Mobile.rbxl"), b"existing").unwrap();
-        assert_eq!(copy_missing_tree(&src.join("places"), &dst), 1, "existing file stays, missing one is copied");
-        assert_eq!(fs::read(dst.join("Mobile.rbxl")).unwrap(), b"existing");
-        assert_eq!(find_file(&src, "Mobile.rbxl", 3).unwrap(), src.join("places/Mobile.rbxl"));
+        #[cfg(windows)]
+        {
+            let src = base.join("pkg");
+            fs::create_dir_all(src.join("places")).unwrap();
+            fs::write(src.join("places/Mobile.rbxl"), b"official").unwrap();
+            fs::write(src.join("places/Maquettes.rbxl"), b"junk").unwrap();
+            let dst = base.join("dst");
+            fs::create_dir_all(&dst).unwrap();
+            fs::write(dst.join("Mobile.rbxl"), b"existing").unwrap();
+            assert_eq!(copy_missing_tree(&src.join("places"), &dst), 1, "existing file stays, missing one is copied");
+            assert_eq!(fs::read(dst.join("Mobile.rbxl")).unwrap(), b"existing");
+            assert_eq!(find_file(&src, "Mobile.rbxl", 3).unwrap(), src.join("places/Mobile.rbxl"));
+        }
         assert!(version_hash("version-52ce6b53b208434f").is_some());
         assert!(version_hash("version-test0001").is_none(), "test folders skip the CDN repair");
         let _ = fs::remove_dir_all(&base);
@@ -3260,6 +3268,14 @@ mod tests {
 
     #[test]
     fn places_repair_skips_test_places() {
+        // The runtime anchor repair copies files from the Roblox CDN with
+        // WinHTTP, so the copy check runs on Windows only.
+        assert!(is_junk_place("Maquettes.rbxl"));
+        assert!(!is_junk_place("Mobile.rbxl"));
+        #[cfg(not(windows))]
+        return;
+        #[cfg(windows)]
+        {
         let base = std::env::temp_dir().join(format!("miden-places-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let src = base.join("pkg");
@@ -3283,5 +3299,6 @@ mod tests {
             assert!(!dst.join(junk).exists(), "{junk} must stay out of the install");
         }
         let _ = fs::remove_dir_all(&base);
+        }
     }
 }

@@ -450,7 +450,29 @@ pub fn parse_flags(text: &str) -> Result<Vec<Flag>, &'static str> {
     }
 }
 
-/// The bundled default profile: the 29 tuned flags, kept as shipped.
+/// Flags that older Miden versions wrote to force low resolution: small frame
+/// buffers, a small terrain slice, skipped texture mips and a fixed quality
+/// level. The bundled default no longer sets them. A saved profile that still
+/// holds exactly the old Miden values has them removed, so the game renders at
+/// the screen's real resolution and sharp pixels. A value the user changed is
+/// kept. Each entry is (flag, old Miden value).
+pub const OLD_LOW_RESOLUTION_FLAGS: &[(&str, &str)] = &[
+    ("DFIntMaxFrameBufferSize", "4"),
+    ("RenderTextureTotalBudgetCount", "0"),
+    ("FIntTerrainArraySliceSize", "4"),
+    ("FIntDebugTextureManagerSkipMips", "8"),
+    ("DFIntDebugFRMQualityLevelOverride", "1"),
+];
+
+/// Remove the old Miden low-resolution flags from parsed flags. Returns true
+/// when at least one flag was removed.
+pub fn strip_old_low_resolution_flags(flags: &mut Vec<Flag>) -> bool {
+    let before = flags.len();
+    flags.retain(|f| !OLD_LOW_RESOLUTION_FLAGS.iter().any(|(k, v)| f.key == *k && f.value.text() == *v));
+    flags.len() != before
+}
+
+/// The bundled default profile: the 24 tuned flags, kept as shipped.
 pub fn default_flags() -> Vec<Flag> {
     parse_flags(assets::CLIENT_APP_SETTINGS).expect("bundled default profile is valid")
 }
@@ -476,9 +498,12 @@ pub fn flags_text(flags: &[Flag]) -> String {
 
 /// Effective ClientSettings text: the saved custom profile (re-formatted)
 /// when it is valid and differs from the default, otherwise the default.
+/// Old Miden low-resolution flags in a saved profile are removed here, so the
+/// game keeps the screen's real resolution.
 pub fn settings_text_in(dir: &Path) -> String {
     if let Ok(text) = fs::read_to_string(settings_file_in(dir)) {
-        if let Ok(flags) = parse_flags(&text) {
+        if let Ok(mut flags) = parse_flags(&text) {
+            strip_old_low_resolution_flags(&mut flags);
             if !flags_are_default(&flags) {
                 return flags_text(&flags);
             }
@@ -498,7 +523,8 @@ pub fn settings_bytes() -> Vec<u8> {
 /// Effective flags for the table: the saved custom profile, else the default.
 pub fn effective_flags_in(dir: &Path) -> Vec<Flag> {
     if let Ok(text) = fs::read_to_string(settings_file_in(dir)) {
-        if let Ok(flags) = parse_flags(&text) {
+        if let Ok(mut flags) = parse_flags(&text) {
+            strip_old_low_resolution_flags(&mut flags);
             if !flags_are_default(&flags) {
                 return flags;
             }
@@ -3429,15 +3455,18 @@ mod tests {
     }
 
     #[test]
-    fn default_profile_is_the_tuned_29_flag_set_unchanged() {
+    fn default_profile_is_the_tuned_flag_set_unchanged() {
         let default = assets::CLIENT_APP_SETTINGS;
         let flags = default_flags();
-        assert_eq!(flags.len(), 29);
+        assert_eq!(flags.len(), 24);
         // The shipped file keeps its own order; the table is sorted A-Z.
         assert!(default.starts_with("{\n  \"FIntGrassMovementReducedMotionFactor\": \"0\",\n"));
-        assert!(default.ends_with("\"DFIntDebugFRMQualityLevelOverride\": \"1\"\n}"));
+        assert!(default.ends_with("\"DFIntCSGLevelOfDetailSwitchingDistanceL34\": \"0\"\n}"));
         assert_eq!(flags[0].key, "DFFlagDebugOverrideDPIScale");
-        assert!(flags.iter().any(|f| f.key == "DFIntDebugFRMQualityLevelOverride" && f.value.text() == "1"));
+        // Resolution and detail flags that made the game look low resolution are gone.
+        for removed in ["DFIntMaxFrameBufferSize", "RenderTextureTotalBudgetCount", "FIntTerrainArraySliceSize", "FIntDebugTextureManagerSkipMips", "DFIntDebugFRMQualityLevelOverride"] {
+            assert!(!flags.iter().any(|f| f.key == removed), "{removed} must not be set");
+        }
         assert!(flags_are_default(&flags));
         // Writing the default flags back yields the shipped bytes exactly.
         assert_eq!(flags_text(&flags), default);
@@ -3479,7 +3508,7 @@ mod tests {
         assert!(saved.contains("  \"DFFlagDebugOverrideDPIScale\": \"True\",\n"));
         assert!(saved.starts_with("{\n  \""));
         assert!(!saved.contains('\r'));
-        assert_eq!(effective_flags_in(&dir).len(), 29);
+        assert_eq!(effective_flags_in(&dir).len(), 24);
         // Loading normalizes a messy custom file back to the clean layout.
         fs::write(settings_file_in(&dir), "{\"Z\":\"1\",\"A\":\"2\"}").unwrap();
         assert_eq!(settings_text_in(&dir), "{\n  \"A\": \"2\",\n  \"Z\": \"1\"\n}");
@@ -3877,7 +3906,7 @@ mod tests {
         assert_eq!(bundle.cursor_library.len(), 2);
         assert_eq!(bundle.fonts.len(), 1);
         assert_eq!(bundle.cursor, CursorPart::Png(active_png));
-        assert!(matches!(&bundle.flags, FlagsPart::Custom(f) if f.len() == 29));
+        assert!(matches!(&bundle.flags, FlagsPart::Custom(f) if f.len() == 24));
         apply_bundle_in(&dir, &bundle).unwrap();
         let s = app_settings_in(&dir);
         assert_eq!(s.fps, 240);

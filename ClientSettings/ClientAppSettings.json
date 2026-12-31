@@ -8,15 +8,11 @@
   "FIntFRMMaxGrassDistance": "0",
   "FFlagDebugGraphicsPreferD3D11": "True",
   "FFlagHandleAltEnterFullscreenManually": "False",
-  "DFIntMaxFrameBufferSize": "4",
-  "RenderTextureTotalBudgetCount": "0",
-  "FIntTerrainArraySliceSize": "4",
+  "FFlagDebugGraphicsPreferD3D11FL10": "False",
   "FFlagDebugRenderingSetDeterministic": "True",
   "DFIntDebugRestrictGCDistance": "1",
   "FIntRobloxGuiBlurIntensity": "0",
-  "FIntDebugTextureManagerSkipMips": "8",
   "FIntSSAOMipLevels": "0",
-  "FFlagDebugGraphicsPreferD3D11FL10": "False",
   "DFIntS2PhysicsSenderRate": "0",
   "FFlagEnableQuickGameLaunch": "True",
   "FFlagDebugForceFSMCPULightCulling": "True",
@@ -26,6 +22,5 @@
   "DFIntCSGLevelOfDetailSwitchingDistance": "1",
   "DFIntCSGLevelOfDetailSwitchingDistanceL12": "0",
   "DFIntCSGLevelOfDetailSwitchingDistanceL23": "0",
-  "DFIntCSGLevelOfDetailSwitchingDistanceL34": "0",
-  "DFIntDebugFRMQualityLevelOverride": "1"
+  "DFIntCSGLevelOfDetailSwitchingDistanceL34": "0"
 }

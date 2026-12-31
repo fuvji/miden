@@ -11,10 +11,49 @@
 use crate::payload::{self, Json};
 #[cfg(not(windows))]
 use crate::unix::{set_state_marker, state_marker, STATE_CLEAN_START};
+#[cfg(not(windows))]
+const STATE_SENSITIVITY: &str = "sensitivity";
 
 /// Bump when a new clean-start property is added: the next pass rewrites every
 /// listed property once, then returns to filling only missing ones.
-pub const CLEAN_VERSION: &str = "1";
+pub const CLEAN_VERSION: &str = "2";
+
+/// Mouse and camera sensitivity: Miden never changes these. Older Miden
+/// versions wrote 0.1 into them; on the first pass after the update the old
+/// values are saved under these keys so they can be put back.
+pub const SENSITIVITY_KEYS: &[&str] = &[
+    "MouseSensitivity",
+    "MouseSensitivityFirstPerson",
+    "MouseSensitivityThirdPerson",
+    "GamepadCameraSensitivity",
+];
+
+/// Values that earlier Miden wrote over the user's sensitivity.
+fn is_old_miden_sensitivity(name: &str, value: &str) -> bool {
+    let v = value.trim();
+    if v == "0.1" {
+        return true;
+    }
+    // Vector2 values: <X>0.1</X><Y>0.1</Y> on one or more lines.
+    let mut xs = Vec::new();
+    let mut rest = value;
+    while let Some(start) = rest.find("<X>") {
+        let after = &rest[start + 3..];
+        let Some(end) = after.find("</X>") else { break };
+        xs.push(after[..end].trim().to_string());
+        rest = &after[end + 4..];
+    }
+    let mut ys = Vec::new();
+    let mut rest = value;
+    while let Some(start) = rest.find("<Y>") {
+        let after = &rest[start + 3..];
+        let Some(end) = after.find("</Y>") else { break };
+        ys.push(after[..end].trim().to_string());
+        rest = &after[end + 4..];
+    }
+    let _ = name;
+    !xs.is_empty() && xs == ys && xs.iter().all(|v| v == "0.1")
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CleanValue {
@@ -22,7 +61,7 @@ enum CleanValue {
     Int(i64),
     Float(&'static str),
     Token(&'static str),
-    Vec2(&'static str),
+
 }
 
 /// Clean-start values for `GlobalBasicSettings_13.xml`. Only the settings
@@ -37,16 +76,14 @@ const CLEAN_XML: &[(&str, CleanValue)] = &[
     ("ChatTranslationToggleEnabled", CleanValue::Bool(false)),
     ("ComputerCameraMovementChanged", CleanValue::Bool(true)),
     ("ComputerCameraMovementMode", CleanValue::Token("1")),
-    ("GamepadCameraSensitivity", CleanValue::Float("0.1")),
     ("GraphicsOptimizationMode", CleanValue::Token("0")),
-    ("GraphicsQualityLevel", CleanValue::Int(1)),
+    // Highest graphics quality so the game renders full detail and sharp
+    // pixels at the monitor's real resolution.
+    ("GraphicsQualityLevel", CleanValue::Int(10)),
     ("HapticStrength", CleanValue::Float("0")),
     ("HasEverUsedVR", CleanValue::Bool(false)),
-    ("MaxQualityEnabled", CleanValue::Bool(false)),
+    ("MaxQualityEnabled", CleanValue::Bool(true)),
     ("MicroProfilerWebServerEnabled", CleanValue::Bool(false)),
-    ("MouseSensitivity", CleanValue::Float("0.1")),
-    ("MouseSensitivityFirstPerson", CleanValue::Vec2("0.1")),
-    ("MouseSensitivityThirdPerson", CleanValue::Vec2("0.1")),
     ("OnScreenProfilerEnabled", CleanValue::Bool(false)),
     ("PerformanceStatsVisible", CleanValue::Bool(false)),
     ("PlayerListVisible", CleanValue::Bool(false)),
@@ -55,7 +92,7 @@ const CLEAN_XML: &[(&str, CleanValue)] = &[
     ("PreferredTransparency", CleanValue::Float("0")),
     ("ReadAloud", CleanValue::Bool(false)),
     ("ReducedMotion", CleanValue::Bool(true)),
-    ("SavedQualityLevel", CleanValue::Token("1")),
+    ("SavedQualityLevel", CleanValue::Token("10")),
     ("UiNavigationKeyBindEnabled", CleanValue::Bool(false)),
     ("VignetteEnabled", CleanValue::Bool(false)),
     ("VREnabled", CleanValue::Bool(false)),
@@ -63,20 +100,17 @@ const CLEAN_XML: &[(&str, CleanValue)] = &[
 
 const PROPS_CLOSE: &str = "</Properties>";
 
-fn render_property_body(name: &str, value: CleanValue, indent: &str, eol: &str) -> String {
+fn render_property_body(name: &str, value: CleanValue) -> String {
     match value {
         CleanValue::Bool(b) => format!("<bool name=\"{name}\">{b}</bool>"),
         CleanValue::Int(v) => format!("<int name=\"{name}\">{v}</int>"),
         CleanValue::Float(v) => format!("<float name=\"{name}\">{v}</float>"),
         CleanValue::Token(v) => format!("<token name=\"{name}\">{v}</token>"),
-        CleanValue::Vec2(v) => format!(
-            "<Vector2 name=\"{name}\">{eol}{indent}\t<X>{v}</X>{eol}{indent}\t<Y>{v}</Y>{eol}{indent}</Vector2>"
-        ),
     }
 }
 
-fn render_property(name: &str, value: CleanValue, indent: &str, eol: &str) -> String {
-    format!("{indent}{}", render_property_body(name, value, indent, eol))
+fn render_property(name: &str, value: CleanValue, indent: &str) -> String {
+    format!("{indent}{}", render_property_body(name, value))
 }
 
 /// Byte range of the complete `<kind name="name">...</kind>` element.
@@ -111,6 +145,9 @@ fn xml_layout(xml: &str) -> Option<(&'static str, String)> {
 /// Apply the clean-start values to Roblox's settings XML. `full` rewrites every
 /// listed property (the first pass); otherwise only missing properties are
 /// added, so a user's later changes stay. Returns `None` for invalid XML.
+/// Sensitivity keys are never added. A value that an older Miden forced to
+/// 0.1 is removed: Roblox then uses its own default, and the user can set it
+/// again. `saved` collects `name -> old element text` for those values.
 pub fn xml_with_clean_defaults(xml: &str, full: bool) -> Option<String> {
     let _ = xml.find(PROPS_CLOSE)?;
     let (eol, indent) = xml_layout(xml)?;
@@ -120,17 +157,14 @@ pub fn xml_with_clean_defaults(xml: &str, full: bool) -> Option<String> {
             if full {
                 // The element's own leading indentation stays in place; only
                 // the element text from `<` to the closing tag is replaced.
-                let line_start = out[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
-                let prefix = &out[line_start..start];
-                let existing_indent = if prefix.chars().all(|c| c == ' ' || c == '\t') { prefix.to_string() } else { String::new() };
-                let replacement = render_property_body(name, value, &existing_indent, eol);
+                let replacement = render_property_body(name, value);
                 if &out[start..end] != replacement {
                     out.replace_range(start..end, &replacement);
                 }
             }
             continue;
         }
-        let rendered = render_property(name, value, &indent, eol);
+        let rendered = render_property(name, value, &indent);
         let pos = out.find(PROPS_CLOSE)?;
         let line_start = out[..pos].rfind('\n').map(|i| i + 1).unwrap_or(pos);
         let line = &out[line_start..pos];
@@ -238,6 +272,85 @@ pub fn merge_app_storage(text: &str, full: bool) -> String {
     payload::write_pretty(&Json::Obj(pairs))
 }
 
+/// Remove the sensitivity values that an older Miden pass forced to 0.1 from
+/// `GlobalBasicSettings_13.xml`. Values that differ from 0.1 are user choices
+/// and stay. Returns the new XML, or `None` for invalid XML.
+pub fn strip_old_miden_sensitivity(xml: &str, eol: &str) -> Option<String> {
+    let _ = xml.find(PROPS_CLOSE)?;
+    let mut out = xml.to_string();
+    for &name in SENSITIVITY_KEYS {
+        if let Some((start, end)) = find_property(&out, name) {
+            let element = out[start..end].to_string();
+            if is_old_miden_sensitivity(name, &element) {
+                let line_start = out[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+                let mut cut_from = start;
+                if out[line_start..start].trim().is_empty() {
+                    cut_from = line_start;
+                }
+                let mut cut_to = end;
+                if out[end..].starts_with("\r\n") {
+                    cut_to = end + 2;
+                } else if out[end..].starts_with('\n') {
+                    cut_to = end + 1;
+                }
+                let _ = eol;
+                out.replace_range(cut_from..cut_to, "");
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Sensitivity values from an older Miden pass, saved before they are removed
+/// from `GlobalBasicSettings_13.xml`. Returns the elements to put back, one
+/// `name=<element>` per line, or an empty string when nothing was found.
+pub fn saved_sensitivity(xml: &str) -> String {
+    let mut out = String::new();
+    for &name in SENSITIVITY_KEYS {
+        if let Some((start, end)) = find_property(xml, name) {
+            let element = xml[start..end].to_string();
+            if is_old_miden_sensitivity(name, &element) {
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(name);
+                out.push('=');
+                out.push_str(&element.replace('\n', " "));
+            }
+        }
+    }
+    out
+}
+
+/// Put saved sensitivity elements back into Roblox's settings XML. An element
+/// that is missing is inserted before `</Properties>`, with the same layout.
+/// An element that the user already set again is left alone. Returns the new
+/// XML, or `None` when the XML is not valid.
+pub fn restore_sensitivity(xml: &str, saved: &str) -> Option<String> {
+    let _ = xml.find(PROPS_CLOSE)?;
+    let (eol, indent) = xml_layout(xml)?;
+    let mut out = xml.to_string();
+    for line in saved.lines() {
+        let Some((name, element)) = line.split_once('=') else { continue };
+        if !SENSITIVITY_KEYS.contains(&name) || element.contains('<') && !element.contains("name=\"") {
+            continue;
+        }
+        let element = element.trim();
+        if find_property(&out, name).is_some() {
+            continue;
+        }
+        let pos = out.find(PROPS_CLOSE)?;
+        let line_start = out[..pos].rfind('\n').map(|i| i + 1).unwrap_or(pos);
+        let rendered = format!("{indent}{element}");
+        if out[line_start..pos].chars().all(|c| c == ' ' || c == '\t' || c == '\r') {
+            out.insert_str(line_start, &format!("{rendered}{eol}"));
+        } else {
+            out.insert_str(pos, &format!("{eol}{rendered}{eol}"));
+        }
+    }
+    Some(out)
+}
+
 /// Result of pushing the clean-start settings into Roblox's config folder.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Outcome {
@@ -322,10 +435,22 @@ mod imp {
             Err(_) => return Outcome::Failed,
         };
         let new_xml = match old_xml.as_deref() {
-            Some(text) => match xml_with_clean_defaults(text, full) {
-                Some(out) => out,
-                None => return Outcome::Failed,
-            },
+            Some(text) => {
+                // Save the sensitivity values an older Miden forced to 0.1 so
+                // they can be put back, then remove them from the file.
+                let saved = saved_sensitivity(text);
+                if !saved.is_empty() && win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, "sensitivity").is_none() {
+                    win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, "sensitivity", &saved);
+                }
+                let stripped = match strip_old_miden_sensitivity(text, "\n") {
+                    Some(out) => out,
+                    None => return Outcome::Failed,
+                };
+                match xml_with_clean_defaults(&stripped, full) {
+                    Some(out) => out,
+                    None => return Outcome::Failed,
+                }
+            }
             None => initial_xml(),
         };
         if old_xml.as_deref() != Some(new_xml.as_str()) {
@@ -399,7 +524,20 @@ mod imp {
             Err(_) => return Outcome::Failed,
         };
         let new_xml = match old_xml.as_deref() {
-            Some(text) => match xml_with_clean_defaults(text, full) { Some(o) => o, None => return Outcome::Failed },
+            Some(text) => {
+                let saved = saved_sensitivity(text);
+                if !saved.is_empty() {
+                    let marker = state_marker(dir.as_path(), STATE_SENSITIVITY, "1");
+                    if !marker {
+                        let state = dir.join("miden-state");
+                        if fs::create_dir_all(&state).is_ok() {
+                            let _ = fs::write(state.join(STATE_SENSITIVITY), &saved);
+                        }
+                    }
+                }
+                let stripped = match strip_old_miden_sensitivity(text, "\n") { Some(o) => o, None => return Outcome::Failed };
+                match xml_with_clean_defaults(&stripped, full) { Some(o) => o, None => return Outcome::Failed }
+            }
             None => initial_xml(),
         };
         if old_xml.as_deref() != Some(new_xml.as_str()) {
@@ -442,7 +580,10 @@ mod tests {
         assert!(full.contains("<bool name=\"BadgeVisible\">false</bool>"));
         assert!(full.contains("<float name=\"PreferredTransparency\">0</float>"));
         assert!(full.contains("<token name=\"CameraMode\">0</token>"));
-        assert!(full.contains("<Vector2 name=\"MouseSensitivityFirstPerson\">\n\t\t\t\t<X>0.1</X>\n\t\t\t\t<Y>0.1</Y>\n\t\t\t</Vector2>"));
+        // Sensitivity is never added by the clean-start pass.
+        assert!(!full.contains("MouseSensitivityThirdPerson"));
+        assert!(!full.contains("GamepadCameraSensitivity"));
+        assert!(full.contains("<Vector2 name=\"MouseSensitivityFirstPerson\">\n\t\t\t\t<X>0.08</X>\n\t\t\t\t<Y>0.08</Y>\n\t\t\t</Vector2>"), "a user value stays as it is");
         assert!(full.contains("<token name=\"ComputerCameraMovementMode\">1</token>"));
         assert!(full.contains("<bool name=\"PlayerListVisible\">false</bool>"));
         assert!(full.contains("<bool name=\"VREnabled\">false</bool>"));
@@ -457,6 +598,26 @@ mod tests {
         let missing = incremental.replace("<bool name=\"VREnabled\">false</bool>", "");
         let filled = xml_with_clean_defaults(&missing, false).unwrap();
         assert!(filled.contains("<bool name=\"VREnabled\">false</bool>"));
+    }
+
+    #[test]
+    fn old_forced_sensitivity_is_removed_and_user_values_stay() {
+        let forced = SAMPLE.replace("0.08", "0.1");
+        let xml = format!("{forced}");
+        let saved = saved_sensitivity(&xml);
+        assert!(saved.contains("MouseSensitivityFirstPerson=<Vector2 name=\"MouseSensitivityFirstPerson\">"), "{saved}");
+        let stripped = strip_old_miden_sensitivity(&xml, "\n").unwrap();
+        assert!(!stripped.contains("MouseSensitivityFirstPerson"), "forced 0.1 is removed");
+        assert_eq!(strip_old_miden_sensitivity(&stripped, "\n").unwrap(), stripped);
+        // A different user value is never touched.
+        assert_eq!(strip_old_miden_sensitivity(SAMPLE, "\n").unwrap(), SAMPLE);
+        assert!(saved_sensitivity(SAMPLE).is_empty());
+        // Restoring puts the saved element back only when it is missing.
+        let back = restore_sensitivity(&stripped, &saved).unwrap();
+        assert!(back.contains("<X>0.1</X>"), "saved value is back: {back}");
+        let kept = restore_sensitivity(SAMPLE, &saved).unwrap();
+        assert_eq!(kept, SAMPLE, "a value the user set again is kept");
+        let _ = is_old_miden_sensitivity("MouseSensitivity", "<float name=\"MouseSensitivity\">0.1</float>");
     }
 
     #[test]
