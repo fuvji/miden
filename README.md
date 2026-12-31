@@ -9,14 +9,14 @@
 
 <p align="center">
   <strong>Roblox optimized. Nothing else.</strong><br />
-  Cleaner. Faster. Lighter. 1.26 MB. Free to download. By @epufk.
+  Cleaner. Faster. Lighter. 1.23 MB. Free to download. By @epufk.
 </p>
 
 <p align="center">
   <a href="https://fuvji.github.io/miden"><img src="https://img.shields.io/badge/website-fuvji.github.io%2Fmiden-1f1f1f?style=flat-square&labelColor=000000" alt="Website" /></a>
   <a href="https://github.com/fuvji/Miden/releases/latest"><img src="https://img.shields.io/github/v/release/fuvji/Miden?style=flat-square&labelColor=000000&color=1f1f1f" alt="Latest release" /></a>
   <a href="https://discord.gg/fvrdYzrQjq"><img src="https://img.shields.io/badge/discord-join-5865F2?style=flat-square&labelColor=000000&logo=discord&logoColor=white" alt="Discord community" /></a>
-  <img src="https://img.shields.io/badge/size-1.26%20MB-5ad98a?style=flat-square&labelColor=000000" alt="1.26 MB" />
+  <img src="https://img.shields.io/badge/size-1.23%20MB-5ad98a?style=flat-square&labelColor=000000" alt="1.23 MB" />
   <img src="https://img.shields.io/badge/telemetry-zero-f26b6b?style=flat-square&labelColor=000000" alt="Zero telemetry" />
 </p>
 
@@ -34,7 +34,7 @@
 
 ## Features
 
-- **1.26 MB, one native .exe.** No runtime, no dependencies, no telemetry.
+- **1.23 MB, one native .exe.** No runtime, no dependencies, no telemetry.
 - **Junk gone.** Studio art, test places, extra fonts, shaders, sky, sounds, thumbnails, mobile touch buttons and the console keyboard go. Logs, crash dumps, caches, `RobloxPlayerBeta.exe.WebView2`, `RobloxStudioInstaller.exe`, `%TEMP%\Roblox` and Miden's own empty `%TEMP%\Miden` folder are erased after play and while Roblox is closed. Controller prompt glyphs and the virtual cursor stay, so a gamepad keeps working.
 - **Locked.** Seven folders per build, including the version root, get a protected ACL. Miden Keep re-tunes and re-locks every new build at logon and every 5 minutes.
 - **Fast.** 29 allowlisted ClientSettings flags, Above Normal priority, power throttling off, GPU preference, Game Mode, borderless fullscreen and a 1–1004 FPS cap.
@@ -50,7 +50,7 @@ Measured December 2026 on Windows 11, Ryzen 7 5700G, RX 580, Roblox 0.751.0.7511
 
 | Metric | Value |
 | --- | --- |
-| `Miden.exe` size | 1,261,568 bytes (1.26 MB) |
+| `Miden.exe` size | 1,233,920 bytes (1.23 MB) |
 | Miden RAM in game | 14 MB |
 | Miden CPU in game | 0.00 s |
 | Miden | 362.0 FPS average, 2.76 ms frame time, 106.5 1% low |

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.17.3 (Sharp & Clean, December 2026)
+
+- **Green Galaxy Gaze face sharpened:** the face is the 128 px decal; the source 128 px picture is the largest copy, so it stays at native size. Transfer pixels had black blended into the edges; they now take the dark-green paint colour of their solid neighbours, and near-invisible dust (alpha < 8) is cleared. Stored as a palette PNG: 65,737 -> 2,328 bytes, `Miden.exe` 1,260,032 -> 1,231,872 bytes.
+- **Cursor PNGs repacked:** 15 cursor files as palette PNGs, 91,775 -> 60,723 bytes, same pixels.
+- **Second launch reopen:** the reopen message now retries until the running window takes it (find window retry, sent probe, queued post retry).
+- **Caches:** the post-play clean also erases GPU, shader and DirectX caches (GPUCache, ShaderCache, D3DSCache, DirectX Shader Cache, NVIDIA DXCache) while no game runs. The clean already runs at optimize, `--keep` and after a game, never while Roblox runs.
+- **DPI:** Miden.exe itself gets the high DPI aware + fullscreen optimisations off layer, like Roblox.
+- **Free build fix:** `png.rs` tests used `f32::max` as a fold function, which fails on ARM; a closure compiles on every target, so the macOS arm64 test build works.
+- **Tests:** `cargo test --workspace` passes (7 app, 109 core, 1 integration). Linux, macOS x64 and arm64 `cargo check` pass.
+
 ## 1.17.2 (No Forced Quality, December 2026)
 
 - **Graphics quality is never forced:** removed `GraphicsQualityLevel`, `SavedQualityLevel` and `MaxQualityEnabled` from the clean-start file. Roblox detects the best level for the user's PC and keeps a level the user set.
@@ -14,7 +24,7 @@
 - **A/B vs 1.17.0** (20 `--version` runs, 20 `--status` runs, same PC): size 1,260,032 -> 1,261,568 bytes. `--version` median wall 6.6 -> 6.9 ms. `--status` median wall 592.4 -> 597.3 ms. CPU in-process sampling could not read the exiting process; same values for both builds on the samples it could read. Full numbers are in this round's report.
 - **Tests:** `cargo test --workspace` passes (7 app, 109 core, 1 integration).
 
-Built size: `Miden.exe` 1,261,568 bytes (1.26 MB)
+Built size: `Miden.exe` 1,233,920 bytes (1.23 MB)
 
 ## 1.17.0 (Capture & Fresh, December 2026)
 
