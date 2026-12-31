@@ -28,6 +28,24 @@ mod imp {
     /// NVIDIA overlay can attach and record.
     pub const LAYERS_EXCLUSIVE: &str = "~ HIGHDPIAWARE";
 
+    /// Miden.exe gets the same AppCompat layer as Roblox: high DPI aware and
+    /// fullscreen optimisations off, so the window is crisp and never gets
+    /// Windows' blurry fullscreen stretch or game-bar hooks.
+    pub const APP_LAYERS: &str = "~ HIGHDPIAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE";
+
+    /// Set the high-DPI and fullscreen-optimisation layer for Miden.exe itself.
+    /// Runs best-effort; an elevated session can always write its own HKCU key.
+    fn apply_app_layer(changed: &mut bool) {
+        let Ok(exe) = std::env::current_exe() else { return };
+        let path = exe.to_string_lossy().to_string();
+        if win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, &path).as_deref() == Some(APP_LAYERS) {
+            return;
+        }
+        if win::reg_set_sz(RegRoot::CurrentUser, LAYERS_KEY, &path, APP_LAYERS) {
+            *changed = true;
+        }
+    }
+
     #[derive(Clone, Copy)]
     enum Desired {
         Sz(&'static str),
@@ -179,6 +197,7 @@ mod imp {
         for path in &paths {
             apply_layer(&path.to_string_lossy(), &mut changed);
         }
+        apply_app_layer(&mut changed);
         if changed {
             report.step("Applied Windows tweaks: high-performance GPU, Game Mode on, Game DVR off, hibernation off, exclusive fullscreen layer for Roblox");
         }
