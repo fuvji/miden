@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.7 (CI Reopen Test, December 2026)
+
+- **CI runs the reopen test:** the Windows release job sets `MIDEN_TEST_UI=1` and runs `cargo test -p miden-app --test reopen`. On a headless runner the foreground check is skipped; the window must still come back visible.
+- **Cleanup:** removed the unused `win::process_exe_path`. Size stays 1,197,568 B.
+- **Fonts panel row bitmaps:** tried drawing each row once into a bitmap and releasing the face. Five-panel peak was 41.0-41.2 MB against 38.7-40.7 MB for 1.17.6, so the change was reverted.
+
 ## 1.17.6 (Shared Panels, December 2026)
 
 - **Lower panel memory:** cloud cursor previews and cloud font files are now shared by reference count between the open panel and the session caches, so each PNG and font file is held once. Five-panel peak: 48.2 MB -> 40.1 MB.
