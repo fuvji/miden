@@ -13,6 +13,8 @@ pub const FONT_MINIMAL: &[u8] = include_bytes!("../../../Fonts/minimal.otf");
 
 /// Replacement `content/textures/face.png`: the Green Galaxy Gaze face
 /// (dark-green eyes with bright green stars and a smile, transparent decal).
+/// Stored as a palette PNG (2 KB instead of 66 KB) with the same 128 px
+/// pixels: no loss of sharpness and smaller in the binary.
 pub const FACE_PNG: &[u8] = include_bytes!("../../../assets/face.png");
 
 /// Miden mark on a transparent background (256 px). Written over Roblox's
@@ -110,6 +112,7 @@ mod tests {
         assert!(LOGO_PNG.starts_with(&[0x89, b'P', b'N', b'G']), "logo.png must be a PNG");
         assert_eq!(crate::png::decode(LOGO_PNG).map(|img| (img.w, img.h)), Some((256, 256)), "logo.png is a 256 px transparent mark");
         assert_eq!(crate::png::decode(FACE_PNG).map(|img| (img.w, img.h)), Some((128, 128)), "face.png is a 128 px decal");
+        assert!(FACE_PNG.len() < 3000, "face.png stays a compact palette PNG");
         assert!(CURSOR_VARIANTS.len() >= 10, "expected a full cursor gallery");
         assert_eq!(CURSOR_VARIANTS[0].1, CURSORS[9].1, "variant 0 is the bundled aura cursor");
         assert_eq!(ROBLOX_CURSOR, 17);

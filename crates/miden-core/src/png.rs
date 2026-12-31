@@ -694,7 +694,7 @@ pub fn normalize_cursor(src_png: &[u8], target_px: u32) -> Option<Vec<u8>> {
         (fy1 as f32 - anchor.1) * dh as f32 / fh,
     ]
     .into_iter()
-    .fold(0.0f32, f32::max);
+    .fold(0.0f32, |m, v| m.max(v));
     let mut canvas = (2.0 * (extent + 2.0)).ceil().max((target + 4) as f32).max(32.0).min(192.0) as u32;
     canvas = (canvas + 1) & !1;
     // Destination rectangle of the visible content: the aim point sits exactly
