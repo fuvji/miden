@@ -31,8 +31,21 @@ fn wait_until(limit: Duration, mut ok: impl FnMut() -> bool) -> bool {
     ok()
 }
 
+/// The window part opens a real window. On a desktop it runs only when asked
+/// (`MIDEN_TEST_UI=1`), so a test run never flashes a window during a game.
+/// CI sets `CI`, so the window part always runs there.
+fn ui_allowed() -> bool {
+    let asked = std::env::var("MIDEN_TEST_UI")
+        .map(|v| v.trim() == "1")
+        .unwrap_or(false);
+    asked || std::env::var_os("CI").is_some()
+}
+
 #[test]
 fn second_launch_reopens_the_hidden_window() {
+    if !ui_allowed() {
+        return;
+    }
     let exe = env!("CARGO_BIN_EXE_Miden");
     let class = wide("MidenWindow");
     // Leave other copies alone: only test when no window of this class is up.
