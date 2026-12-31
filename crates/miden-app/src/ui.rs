@@ -256,8 +256,12 @@ extern "system" {
 
 #[link(name = "user32")]
 extern "system" {
-    fn FindWindowW(lpClassName: *const u16, lpWindowName: *const u16) -> Hwnd;
     fn IsWindowVisible(hWnd: Hwnd) -> i32;
+    fn EnumWindows(cb: unsafe extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
+    fn GetWindowThreadProcessId(hWnd: Hwnd, pid: *mut u32) -> u32;
+    fn GetCurrentProcessId() -> u32;
+    fn GetClassNameW(hWnd: Hwnd, name: *mut u16, max: i32) -> i32;
+    fn GetWindowTextW(hWnd: Hwnd, text: *mut u16, max: i32) -> i32;
 }
 
 /// Pixel size from a PNG header, or (0, 0) when the bytes are not a PNG.
@@ -2204,12 +2208,75 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
 
 // ---------- Entry ----------
 
+/// Search context for `find_window`: the current process, this program's
+/// path, and the window found so far.
+struct FindCtx {
+    me: u32,
+    path: *const u16,
+    hwnd: Hwnd,
+}
+
+/// Pick the first visible top-level window that belongs to this process (its
+/// main window only) or runs this program path.
+unsafe extern "system" fn find_window(hwnd: Hwnd, lparam: isize) -> i32 {
+    let ctx = &mut *(lparam as *mut FindCtx);
+    if IsWindowVisible(hwnd) == 0 {
+        return 1;
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hwnd, &mut pid);
+    if pid != ctx.me {
+        if ctx.path.is_null() {
+            return 1;
+        }
+        let mut buf = [0u16; 1024];
+        let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if n <= 0 {
+            return 1;
+        }
+        let path = &buf[..n as usize];
+        let want = std::slice::from_raw_parts(ctx.path, path.len() + 1);
+        if want[..path.len()] != *path || want[path.len()] != 0 {
+            return 1;
+        }
+    } else {
+        // Other windows of this process (panel helpers) use other classes.
+        let mut cls = [0u16; 64];
+        let want = wide("MidenWindow");
+        let cn = GetClassNameW(hwnd, cls.as_mut_ptr(), cls.len() as i32);
+        if cn <= 0 || cls[..cn as usize] != want[..want.len() - 1] {
+            return 1;
+        }
+    }
+    ctx.hwnd = hwnd;
+    0
+}
+
 /// Open the Miden window and run its message loop until the window closes.
 pub fn run(info: Info) {
     let _ = console::attach; // console is only used by flag driven modes
                              // One Miden window per user session. A second launch focuses the open
                              // window (even when hidden during a game session) and exits at once.
-    let mutex_name = wide("Local\\MidenSingleInstance");
+                             // The lock name comes from this program's folder: the same across silent
+                             // self-updates, different between installs and older builds.
+    let exe_wide = std::env::current_exe()
+        .map(|p| wide(&p.to_string_lossy()))
+        .unwrap_or_default();
+    let exe_path = exe_wide.as_ptr();
+    let mut label = String::new();
+    for unit in exe_wide.iter() {
+        label.push_str(&format!(
+            "{:x}",
+            u32::from(*unit).wrapping_mul(2654435761) & 0xFFFF
+        ));
+    }
+    if label.len() > 16 {
+        label.truncate(16);
+    }
+    let mutex_name = wide(&format!(
+        "Local\\Miden-{}",
+        if label.is_empty() { "0".into() } else { label }
+    ));
     let mutex = unsafe { CreateMutexW(ptr::null_mut(), 0, mutex_name.as_ptr()) };
     // Read the error immediately after CreateMutexW: other Win32 calls can
     // reset the thread's last-error value.
@@ -2219,16 +2286,21 @@ pub fn run(info: Info) {
         unsafe { miden_core::win::GetLastError() }
     } == 183;
     if already_open && std::env::var_os("MIDEN_ALLOW_MULTI").is_none() {
-        let class = wide("MidenWindow");
         // The first copy may still be creating its window: retry briefly.
-        let mut existing = ptr::null_mut();
-        for _ in 0..40 {
-            existing = unsafe { FindWindowW(class.as_ptr(), ptr::null()) };
-            if !existing.is_null() {
+        let me = unsafe { GetCurrentProcessId() };
+        let mut ctx = FindCtx {
+            me,
+            path: exe_path,
+            hwnd: ptr::null_mut(),
+        };
+        for _ in 0..80 {
+            unsafe { EnumWindows(find_window, &mut ctx as *mut FindCtx as isize) };
+            if !ctx.hwnd.is_null() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
+        let existing = ctx.hwnd;
         if !existing.is_null() {
             // A posted message can be dropped while the window is still
             // starting. Confirm the window took it with a sent message; if
@@ -2254,7 +2326,6 @@ pub fn run(info: Info) {
         }
         return;
     }
-    // Keep Miden as the default Roblox link handler after Roblox updates.
     #[cfg(windows)]
     let _ = miden_core::ops::ensure_link_handler();
     // Silent self-update: check GitHub in the background so it never delays
