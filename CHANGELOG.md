@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.5 (Packed Fonts, December 2026)
+
+- **Smaller binary:** the two embedded fonts are stored as zlib streams and unpacked once on first use. Same font bytes, same rendering: Outfit 75,132 -> 39,507 B, Minimal 10,700 -> 9,018 B.
+- **Size:** `Miden.exe` 1,234,432 -> 1,198,080 B (-36,352 B vs 1.17.4).
+- **New test:** automatic reopen self test (`crates/miden-app/tests/reopen.rs`): first window hidden, two fast launches, second exits, first window back and in front.
+- **Fonts source:** `Fonts/Outfit.ttf.z` and `Fonts/minimal.otf.z` replace the raw font files; both round-trip to the identical SHA-256.
+
 ## 1.17.4 (One Path, One Window, December 2026)
 
 - **Formatting:** `cargo fmt` on the whole workspace; `cargo fmt --check` is clean (commit `b70b162`).
@@ -32,7 +39,7 @@
 - **A/B vs 1.17.0** (20 `--version` runs, 20 `--status` runs, same PC): size 1,260,032 -> 1,261,568 bytes. `--version` median wall 6.6 -> 6.9 ms. `--status` median wall 592.4 -> 597.3 ms. CPU in-process sampling could not read the exiting process; same values for both builds on the samples it could read. Full numbers are in this round's report.
 - **Tests:** `cargo test --workspace` passes (7 app, 109 core, 1 integration).
 
-Built size: `Miden.exe` 1,234,432 bytes (1.23 MB)
+Built size: `Miden.exe` 1,198,080 bytes (1.20 MB)
 
 ## 1.17.0 (Capture & Fresh, December 2026)
 
