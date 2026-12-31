@@ -4769,7 +4769,8 @@ mod tests {
         assert_eq!(slug, "alice");
         assert_eq!(cursor_name(&slug), "Alice");
         assert!(library_cursor_is_cloud_in(&dir, &slug));
-        let font_name = add_cloud_custom_font_in(&dir, assets::font_minimal(), "Bebas Neue").unwrap();
+        let font_name =
+            add_cloud_custom_font_in(&dir, assets::font_minimal(), "Bebas Neue").unwrap();
         assert!(custom_font_is_cloud_in(&dir, &font_name));
         // A hand-added cursor keeps its custom origin and has no cloud marker.
         let custom_slug = add_library_cursor_in(&dir, "my cursor", gallery_png(6)).unwrap();
@@ -4929,7 +4930,8 @@ mod tests {
             "Outfit"
         );
         // A normal cloud font and a hand-imported anonymous 45 stay.
-        let kept_font = add_cloud_custom_font_in(&dir, assets::font_minimal(), "Kumbh Sans").unwrap();
+        let kept_font =
+            add_cloud_custom_font_in(&dir, assets::font_minimal(), "Kumbh Sans").unwrap();
         let mut s = AppSettings::default();
         s.cursor = "l:anonymous-45".to_string();
         s.favorite_cursors = vec![
