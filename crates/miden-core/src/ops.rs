@@ -25,7 +25,9 @@ pub fn backup_dir(exe_dir: &Path) -> PathBuf {
 
 /// Backup folder for the running Miden.exe.
 pub fn exe_backup_dir() -> Option<PathBuf> {
-    std::env::current_exe().ok().and_then(|p| p.parent().map(backup_dir))
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(backup_dir))
 }
 
 /// True while Roblox's own installer or updater is writing files. Miden
@@ -84,7 +86,12 @@ pub fn quit_roblox() -> usize {
     {
         let mut n = 0;
         for pid in crate::unix::processes_named("RobloxPlayer") {
-            if std::process::Command::new("kill").args(["-9", &pid.to_string()]).status().map(|s| s.success()).unwrap_or(false) {
+            if std::process::Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+            {
                 n += 1;
             }
         }
@@ -107,13 +114,20 @@ pub fn roblox_running_from(install: &Install) -> bool {
 /// Full paths (lowercase) of every running Roblox Player exe.
 #[cfg(windows)]
 fn running_roblox_paths() -> Vec<String> {
-    crate::win::process_exe_paths("RobloxPlayerBeta.exe").iter().map(|p| p.to_string_lossy().to_lowercase()).collect()
+    crate::win::process_exe_paths("RobloxPlayerBeta.exe")
+        .iter()
+        .map(|p| p.to_string_lossy().to_lowercase())
+        .collect()
 }
 
 /// True when one of the running exe paths sits inside `root`.
 fn running_inside(running: &[String], root: &Path) -> bool {
     let root = root.to_string_lossy().to_lowercase();
-    let prefix = if root.ends_with('\\') { root } else { format!("{root}\\") };
+    let prefix = if root.ends_with('\\') {
+        root
+    } else {
+        format!("{root}\\")
+    };
     running.iter().any(|p| p.starts_with(&prefix))
 }
 
@@ -122,7 +136,9 @@ fn running_inside(running: &[String], root: &Path) -> bool {
 /// verified state. A build that Roblox is running from is left alone.
 pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status), String> {
     if update_in_progress() {
-        return Err("Roblox is updating. Miden will check again when the update finishes.".to_string());
+        return Err(
+            "Roblox is updating. Miden will check again when the update finishes.".to_string(),
+        );
     }
     let installs = discover::find_all();
     let Some(newest) = installs.first().cloned() else {
@@ -167,7 +183,9 @@ pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status
 }
 
 /// Optimize the newest install, then launch it and lock the game priority.
-pub fn launch_latest(backup: Option<&Path>) -> Result<(Install, Report, Status, LaunchReport), String> {
+pub fn launch_latest(
+    backup: Option<&Path>,
+) -> Result<(Install, Report, Status, LaunchReport), String> {
     launch_latest_with(backup, &[])
 }
 
@@ -175,7 +193,10 @@ pub fn launch_latest(backup: Option<&Path>) -> Result<(Install, Report, Status, 
 /// example a `roblox-player:` link from the browser) and lock the priority.
 /// A verified install skips the optimize scan, so the game starts at once.
 /// When Roblox is missing, the official installer runs first.
-pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Install, Report, Status, LaunchReport), String> {
+pub fn launch_latest_with(
+    backup: Option<&Path>,
+    args: &[String],
+) -> Result<(Install, Report, Status, LaunchReport), String> {
     if update_in_progress() {
         return Err("Roblox is updating. Try again when the update finishes.".to_string());
     }
@@ -184,7 +205,10 @@ pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Ins
     // forces an extra Roblox update and a second restart. A failed check
     // never blocks a launch. Skip when the newest folder already matches.
     if let Some(latest) = deploy::latest_version() {
-        if !discover::find_all().iter().any(|i| i.version.eq_ignore_ascii_case(&latest)) {
+        if !discover::find_all()
+            .iter()
+            .any(|i| i.version.eq_ignore_ascii_case(&latest))
+        {
             let _ = sync_newest(backup);
         }
     }
@@ -192,14 +216,20 @@ pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Ins
     let (install, report, status) = match all.first().cloned() {
         Some(install) => {
             let status = harden::verify(&install);
-            let others_ok = all.iter().skip(1).all(|i| !i.root.is_dir() || harden::verify(i).optimized);
+            let others_ok = all
+                .iter()
+                .skip(1)
+                .all(|i| !i.root.is_dir() || harden::verify(i).optimized);
             if status.optimized && others_ok {
                 // Fast path: keep the Windows tweaks, the FPS cap and the text
                 // size fresh and skip the optimize scan entirely.
                 crate::tweaks::apply(&mut Report::default());
                 // Keep the Roblox fullscreen layer in step with the capture
                 // overlay choice: exclusive fullscreen when overlays are off.
-                crate::tweaks::set_overlay_layers(crate::payload::app_overlays_off(), &mut Report::default());
+                crate::tweaks::set_overlay_layers(
+                    crate::payload::app_overlays_off(),
+                    &mut Report::default(),
+                );
                 let _ = crate::roblox_settings::apply();
                 let _ = crate::fps::apply();
                 let _ = crate::textsize::apply();
@@ -225,7 +255,9 @@ pub fn launch_latest_with(backup: Option<&Path>, args: &[String]) -> Result<(Ins
 
 /// Make sure Roblox is installed, then optimize it. The flag reports whether
 /// this call installed Roblox.
-pub fn ensure_roblox_latest(backup: Option<&Path>) -> Result<(Install, Report, Status, bool), String> {
+pub fn ensure_roblox_latest(
+    backup: Option<&Path>,
+) -> Result<(Install, Report, Status, bool), String> {
     let mut installed = false;
     if discover::find_latest().is_none() {
         install_roblox()?;
@@ -278,7 +310,9 @@ pub fn sync_newest(backup: Option<&Path>) -> Result<bool, String> {
         // The installer can reset the protocol handler; claim it back.
         let _ = ensure_link_handler();
         let _ = backup;
-        Ok(discover::find_all().iter().any(|i| i.version.eq_ignore_ascii_case(&latest)))
+        Ok(discover::find_all()
+            .iter()
+            .any(|i| i.version.eq_ignore_ascii_case(&latest)))
     }
     #[cfg(not(windows))]
     {
@@ -286,7 +320,6 @@ pub fn sync_newest(backup: Option<&Path>) -> Result<bool, String> {
         Ok(false)
     }
 }
-
 
 /// Install Roblox Player with the official installer. Used when Roblox is
 /// missing at install time, at window open, or on launch (auto-reinstall).
@@ -299,10 +332,12 @@ pub fn install_roblox() -> Result<Install, String> {
         use crate::win;
 
         let dir = std::env::temp_dir().join("Miden");
-        std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         let installer = dir.join("RobloxPlayerInstaller.exe");
         let _ = std::fs::remove_file(&installer);
-        win::download_file(INSTALLER_HOST, INSTALLER_PATH, &installer).map_err(|e| format!("could not download the Roblox installer: {e}"))?;
+        win::download_file(INSTALLER_HOST, INSTALLER_PATH, &installer)
+            .map_err(|e| format!("could not download the Roblox installer: {e}"))?;
         let before = win::processes_named("RobloxPlayerBeta.exe");
         let quoted = format!("\"{}\"", installer.display());
         // Silent flags first; if no version folder shows up, run the installer
@@ -392,7 +427,8 @@ pub fn keep_locked(backup: Option<&Path>) -> bool {
         let status = harden::verify(install);
         status.optimized && status.locked >= status.lock_total
     });
-    if all_ok && crate::tweaks::matches_all() && crate::fps::matches() && crate::textsize::matches() {
+    if all_ok && crate::tweaks::matches_all() && crate::fps::matches() && crate::textsize::matches()
+    {
         // Nothing to re-optimize, but still erase Roblox temp caches and
         // post-play leftovers while the game is closed.
         let mut report = Report::default();
@@ -410,7 +446,11 @@ pub fn extract_zip(zip: &Path, dest: &Path) -> bool {
         return false;
     }
     let tar = "C:\\Windows\\System32\\tar.exe";
-    let command = format!("\"{tar}\" -xf \"{}\" -C \"{}\"", zip.display(), dest.display());
+    let command = format!(
+        "\"{tar}\" -xf \"{}\" -C \"{}\"",
+        zip.display(),
+        dest.display()
+    );
     if crate::win::run_wait(&command, true, 120_000) == Some(0) {
         return true;
     }
@@ -424,10 +464,16 @@ pub fn extract_zip(zip: &Path, dest: &Path) -> bool {
 
 #[cfg(not(windows))]
 pub fn extract_zip(zip: &Path, dest: &Path) -> bool {
-    let status = std::process::Command::new("unzip").args(["-oq", &zip.to_string_lossy(), "-d", &dest.to_string_lossy()]).status();
+    let status = std::process::Command::new("unzip")
+        .args(["-oq", &zip.to_string_lossy(), "-d", &dest.to_string_lossy()])
+        .status();
     match status {
         Ok(s) if s.success() => true,
-        _ => std::process::Command::new("tar").args(["-xf", &zip.to_string_lossy(), "-C", &dest.to_string_lossy()]).status().map(|s| s.success()).unwrap_or(false),
+        _ => std::process::Command::new("tar")
+            .args(["-xf", &zip.to_string_lossy(), "-C", &dest.to_string_lossy()])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false),
     }
 }
 
@@ -445,7 +491,8 @@ pub fn status_latest() -> Option<(Install, Status)> {
 
 /// Unlock the newest install so Roblox can update again.
 pub fn restore_latest() -> Result<(Install, Report), String> {
-    let install = discover::find_latest().ok_or_else(|| "Roblox Player was not found on this PC.".to_string())?;
+    let install = discover::find_latest()
+        .ok_or_else(|| "Roblox Player was not found on this PC.".to_string())?;
     let report = harden::restore(&install);
     Ok((install, report))
 }
@@ -490,7 +537,9 @@ pub fn after_play(backup: Option<&Path>, full: bool) -> Report {
         let _ = ensure_link_handler();
         // Wait briefly for helper processes to disappear, never force them.
         for _ in 0..60 {
-            if crate::win::processes_named("RobloxPlayerBeta.exe").is_empty() && !update_in_progress() {
+            if crate::win::processes_named("RobloxPlayerBeta.exe").is_empty()
+                && !update_in_progress()
+            {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -519,7 +568,11 @@ pub fn after_play(backup: Option<&Path>, full: bool) -> Report {
 
 /// One line that describes the state of an install.
 pub fn describe(install: &Install, status: &Status) -> String {
-    let state = if status.optimized { "optimized" } else { "needs optimize" };
+    let state = if status.optimized {
+        "optimized"
+    } else {
+        "needs optimize"
+    };
     format!(
         "{} · {} · {} · {}/{} folders locked · {state}",
         install.version,
@@ -558,8 +611,14 @@ mod tests {
     fn finds_links_and_uri_pairs() {
         let link = "roblox-player:1+launchmode:play".to_string();
         assert_eq!(find_uri(&[link.clone()]), Some(link.clone()));
-        assert_eq!(find_uri(&["--uri".to_string(), link.clone()]), Some(link.clone()));
-        assert_eq!(find_uri(&["ROBLOX:app".to_string()]), Some("ROBLOX:app".to_string()));
+        assert_eq!(
+            find_uri(&["--uri".to_string(), link.clone()]),
+            Some(link.clone())
+        );
+        assert_eq!(
+            find_uri(&["ROBLOX:app".to_string()]),
+            Some("ROBLOX:app".to_string())
+        );
         assert_eq!(find_uri(&["--optimize".to_string()]), None);
         assert_eq!(uri_params("roblox:a\"b"), "--uri \"roblox:ab\"");
     }
@@ -568,9 +627,16 @@ mod tests {
 /// Human summary of a finished optimize pass.
 pub fn outcome_line(report: &Report, status: &Status) -> String {
     if report.changed && report.removed_items > 0 {
-        format!("{} removed · {} folders locked", human_bytes(report.removed_bytes), report.locked.max(status.locked))
+        format!(
+            "{} removed · {} folders locked",
+            human_bytes(report.removed_bytes),
+            report.locked.max(status.locked)
+        )
     } else if report.changed {
-        format!("Optimized · {} folders locked", report.locked.max(status.locked))
+        format!(
+            "Optimized · {} folders locked",
+            report.locked.max(status.locked)
+        )
     } else {
         format!("Already optimized · {} folders locked", status.locked)
     }

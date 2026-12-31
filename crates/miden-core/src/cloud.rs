@@ -59,7 +59,12 @@ fn split_url(url: &str) -> Result<(&str, &str, bool), String> {
     if host.is_empty() || host.contains('@') || host.contains(' ') || path.contains(' ') {
         return Err("bad cloud address".to_string());
     }
-    if !secure && !(host == "127.0.0.1" || host == "localhost" || host.starts_with("127.0.0.1:") || host.starts_with("localhost:")) {
+    if !secure
+        && !(host == "127.0.0.1"
+            || host == "localhost"
+            || host.starts_with("127.0.0.1:")
+            || host.starts_with("localhost:"))
+    {
         return Err("only https cloud addresses are allowed".to_string());
     }
     Ok((host, path, secure))
@@ -86,9 +91,15 @@ fn is_https(url: &str) -> bool {
 /// Google Fonts repository is accepted.
 fn is_google_font_url(url: &str) -> bool {
     const PREFIX: &str = "https://raw.githubusercontent.com/google/fonts/main/";
-    let Some(rest) = url.strip_prefix(PREFIX) else { return false };
+    let Some(rest) = url.strip_prefix(PREFIX) else {
+        return false;
+    };
     let lower = rest.to_ascii_lowercase();
-    is_https(url) && !rest.is_empty() && !rest.contains("..") && !rest.contains("//") && (lower.ends_with(".ttf") || lower.ends_with(".otf"))
+    is_https(url)
+        && !rest.is_empty()
+        && !rest.contains("..")
+        && !rest.contains("//")
+        && (lower.ends_with(".ttf") || lower.ends_with(".otf"))
 }
 
 /// A relative catalog path: plain characters, no `..`, no scheme.
@@ -98,7 +109,9 @@ fn is_rel_path(path: &str) -> bool {
         && !path.starts_with('/')
         && !path.contains("..")
         && !path.contains(':')
-        && path.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.'))
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.'))
 }
 
 /// Longest catalog item name, in bytes. Some uploader names on osuskinner
@@ -108,24 +121,32 @@ const MAX_NAME: usize = 96;
 /// "Cursor by <uploader>" from older catalogs becomes just "<uploader>".
 fn clean_name(name: &str) -> Option<String> {
     let name = crate::payload::strip_cursor_by(name);
-    if name.is_empty() || name.len() > MAX_NAME || !name.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
+    if name.is_empty()
+        || name.len() > MAX_NAME
+        || !name.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
+    {
         return None;
     }
     Some(name.to_string())
 }
 
 fn field(fields: Vec<(String, Json)>, key: &str) -> Option<String> {
-    fields.into_iter().find(|(k, _)| k == key).and_then(|(_, v)| match v {
-        Json::Str(s) => Some(s),
-        _ => None,
-    })
+    fields
+        .into_iter()
+        .find(|(k, _)| k == key)
+        .and_then(|(_, v)| match v {
+            Json::Str(s) => Some(s),
+            _ => None,
+        })
 }
 
 /// Parse `cursors.json`: `{"cursors": [{"name": "...", "url": "https://..."}]}`.
 /// Entries with a name that is not plain text or a non-https URL are dropped.
 pub fn parse_cursor_catalog(text: &str) -> Result<Vec<CloudItem>, String> {
     let json = payload::parse_json(text).map_err(|_| "the cloud catalog is broken".to_string())?;
-    let Json::Obj(pairs) = json else { return Err("the cloud catalog is broken".to_string()) };
+    let Json::Obj(pairs) = json else {
+        return Err("the cloud catalog is broken".to_string());
+    };
     let Some((_, Json::Arr(list))) = pairs.into_iter().find(|(k, _)| k == "cursors") else {
         return Err("the cloud catalog is empty".to_string());
     };
@@ -134,7 +155,9 @@ pub fn parse_cursor_catalog(text: &str) -> Result<Vec<CloudItem>, String> {
         let Json::Obj(fields) = item else { continue };
         let url = field(fields.clone(), "url");
         let name = field(fields, "name");
-        let (Some(url), Some(name)) = (url, name.and_then(|n| clean_name(&n))) else { continue };
+        let (Some(url), Some(name)) = (url, name.and_then(|n| clean_name(&n))) else {
+            continue;
+        };
         if !is_https(&url) {
             continue;
         }
@@ -151,7 +174,9 @@ pub fn parse_cursor_catalog(text: &str) -> Result<Vec<CloudItem>, String> {
 /// or a relative path under the catalog folder (a local mirror).
 pub fn parse_font_catalog(text: &str) -> Result<Vec<CloudItem>, String> {
     let json = payload::parse_json(text).map_err(|_| "the cloud catalog is broken".to_string())?;
-    let Json::Obj(pairs) = json else { return Err("the cloud catalog is broken".to_string()) };
+    let Json::Obj(pairs) = json else {
+        return Err("the cloud catalog is broken".to_string());
+    };
     let Some((_, Json::Arr(list))) = pairs.into_iter().find(|(k, _)| k == "fonts") else {
         return Err("the cloud catalog is empty".to_string());
     };
@@ -160,7 +185,9 @@ pub fn parse_font_catalog(text: &str) -> Result<Vec<CloudItem>, String> {
         let Json::Obj(fields) = item else { continue };
         let file = field(fields.clone(), "file");
         let name = field(fields, "name");
-        let (Some(file), Some(name)) = (file, name.and_then(|n| clean_name(&n))) else { continue };
+        let (Some(file), Some(name)) = (file, name.and_then(|n| clean_name(&n))) else {
+            continue;
+        };
         if !is_rel_path(&file) && !is_google_font_url(&file) {
             continue;
         }
@@ -175,7 +202,8 @@ pub fn parse_font_catalog(text: &str) -> Result<Vec<CloudItem>, String> {
 /// Download the cursor catalog.
 pub fn fetch_cursors() -> Result<Vec<CloudItem>, String> {
     let bytes = fetch(&catalog_url("cursors.json"), MAX_CATALOG)?;
-    let text = String::from_utf8(bytes).map_err(|_| "the cursor catalog is not text".to_string())?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| "the cursor catalog is not text".to_string())?;
     parse_cursor_catalog(&text)
 }
 
@@ -256,7 +284,10 @@ mod tests {
     #[test]
     fn cursor_names_drop_the_cursor_by_prefix() {
         assert_eq!(clean_name("Cursor by Bakugou").as_deref(), Some("Bakugou"));
-        assert_eq!(clean_name("  cursor by  stu00608 ").as_deref(), Some("stu00608"));
+        assert_eq!(
+            clean_name("  cursor by  stu00608 ").as_deref(),
+            Some("stu00608")
+        );
         assert_eq!(clean_name("Bakugou").as_deref(), Some("Bakugou"));
         assert_eq!(clean_name("Cursor by "), None);
         assert_eq!(clean_name(""), None);
@@ -279,13 +310,23 @@ mod tests {
         assert_eq!(
             list,
             vec![
-                CloudItem { name: "Cursor 001".to_string(), url: "https://cdn.osuskinner.com/previews/full/interface/cursor/a.png".to_string() },
-                CloudItem { name: "Cursor 003".to_string(), url: "https://cdn.osuskinner.com/b.png".to_string() },
+                CloudItem {
+                    name: "Cursor 001".to_string(),
+                    url: "https://cdn.osuskinner.com/previews/full/interface/cursor/a.png"
+                        .to_string()
+                },
+                CloudItem {
+                    name: "Cursor 003".to_string(),
+                    url: "https://cdn.osuskinner.com/b.png".to_string()
+                },
             ]
         );
         assert!(parse_cursor_catalog("{}").is_err());
         assert!(parse_cursor_catalog("{\"cursors\": []}").is_err());
-        assert!(parse_cursor_catalog("{\"cursors\": [{\"name\": \"x\", \"url\": \"ftp://x/y\"}]}").is_err());
+        assert!(
+            parse_cursor_catalog("{\"cursors\": [{\"name\": \"x\", \"url\": \"ftp://x/y\"}]}")
+                .is_err()
+        );
         assert!(parse_cursor_catalog("not json").is_err());
     }
 
@@ -316,16 +357,44 @@ mod tests {
         assert_eq!(list.len(), 1, "plain http font links are rejected");
         assert_eq!(list[0].name, "ABeeZee");
         assert!(is_rel_path("fonts/x/y.otf"));
-        assert!(is_https("https://raw.githubusercontent.com/google/fonts/main/ofl/abeezee/ABeeZee-Regular.ttf"));
-        assert!(is_google_font_url("https://raw.githubusercontent.com/google/fonts/main/ofl/abeezee/ABeeZee-Regular.ttf"));
-        assert!(!is_google_font_url("https://evil.example/a.ttf"), "only the Google Fonts repository is accepted");
-        assert!(!is_google_font_url("http://raw.githubusercontent.com/google/fonts/main/ofl/abeezee/ABeeZee-Regular.ttf"));
+        assert!(is_https(
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/abeezee/ABeeZee-Regular.ttf"
+        ));
+        assert!(is_google_font_url(
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/abeezee/ABeeZee-Regular.ttf"
+        ));
+        assert!(
+            !is_google_font_url("https://evil.example/a.ttf"),
+            "only the Google Fonts repository is accepted"
+        );
+        assert!(!is_google_font_url(
+            "http://raw.githubusercontent.com/google/fonts/main/ofl/abeezee/ABeeZee-Regular.ttf"
+        ));
         assert!(!is_rel_path("fonts/../x.otf"));
         assert!(!is_rel_path(""));
-        assert_eq!(split_url("https://raw.githubusercontent.com/fuvji/Miden/main/docs/catalog/cursors.json").unwrap(), ("raw.githubusercontent.com", "/fuvji/Miden/main/docs/catalog/cursors.json", true));
-        assert_eq!(split_url("http://127.0.0.1:8787/cursors.json").unwrap(), ("127.0.0.1:8787", "/cursors.json", false));
-        assert_eq!(split_url("http://localhost:8787/fonts.json").unwrap(), ("localhost:8787", "/fonts.json", false));
-        assert!(split_url("http://example.com/x").is_err(), "plain http is only for localhost");
+        assert_eq!(
+            split_url(
+                "https://raw.githubusercontent.com/fuvji/Miden/main/docs/catalog/cursors.json"
+            )
+            .unwrap(),
+            (
+                "raw.githubusercontent.com",
+                "/fuvji/Miden/main/docs/catalog/cursors.json",
+                true
+            )
+        );
+        assert_eq!(
+            split_url("http://127.0.0.1:8787/cursors.json").unwrap(),
+            ("127.0.0.1:8787", "/cursors.json", false)
+        );
+        assert_eq!(
+            split_url("http://localhost:8787/fonts.json").unwrap(),
+            ("localhost:8787", "/fonts.json", false)
+        );
+        assert!(
+            split_url("http://example.com/x").is_err(),
+            "plain http is only for localhost"
+        );
         assert!(split_url("https://user@example.com/x").is_err());
     }
 
@@ -344,9 +413,17 @@ mod tests {
         let png = download_cursor_preview(cursor).unwrap();
         assert!(payload::is_png(&png));
         let slug = payload::add_library_cursor_in(&out, &cursor.name, &png).unwrap();
-        let normalized = payload::select_cursor_source_in(&out, &payload::CursorSource::Library(slug.clone())).map(|_| payload::saved_cursor_in(&out)).unwrap();
+        let normalized =
+            payload::select_cursor_source_in(&out, &payload::CursorSource::Library(slug.clone()))
+                .map(|_| payload::saved_cursor_in(&out))
+                .unwrap();
         assert!(normalized.is_some(), "cursor {slug} should fit and save");
-        println!("cloud cursor {}: {} bytes PNG, fitted to {:?} px", cursor.name, png.len(), normalized.as_deref().and_then(crate::png::visible_px));
+        println!(
+            "cloud cursor {}: {} bytes PNG, fitted to {:?} px",
+            cursor.name,
+            png.len(),
+            normalized.as_deref().and_then(crate::png::visible_px)
+        );
 
         let fonts = fetch_fonts().unwrap();
         assert!(fonts.len() >= 1500, "only {} cloud fonts", fonts.len());
@@ -355,14 +432,23 @@ mod tests {
         assert!(payload::is_font(&bytes));
         let name = payload::add_custom_font_in(&out, &bytes, &font.name).unwrap();
         assert_eq!(name, font.name, "cloud font names must round-trip");
-        println!("cloud font {}: {} bytes saved as {}", font.name, bytes.len(), name);
+        println!(
+            "cloud font {}: {} bytes saved as {}",
+            font.name,
+            bytes.len(),
+            name
+        );
 
         // Every catalog entry must download and pass the same checks.
         for item in &cursors {
             assert!(is_https(&item.url));
         }
         for item in &fonts {
-            assert!(is_rel_path(&item.url) || is_https(&item.url), "{}", item.url);
+            assert!(
+                is_rel_path(&item.url) || is_https(&item.url),
+                "{}",
+                item.url
+            );
         }
         let _ = std::fs::remove_dir_all(&out);
     }
@@ -382,7 +468,8 @@ mod tests {
         for item in &cursors {
             match download_cursor_preview(item) {
                 Ok(png) => {
-                    let fitted = crate::png::normalize_cursor(&png, target as u32).and_then(|out_png| crate::png::visible_px(&out_png));
+                    let fitted = crate::png::normalize_cursor(&png, target as u32)
+                        .and_then(|out_png| crate::png::visible_px(&out_png));
                     match fitted {
                         Some(got) if (got as i32 - target as i32).abs() <= 1 => {}
                         other => off_size.push(format!("{}: {:?}", item.name, other)),
@@ -396,14 +483,21 @@ mod tests {
         for item in &fonts {
             match download_font(item) {
                 Ok(bytes) => {
-                    if payload::add_custom_font_in(&out, &bytes, &item.name).as_deref() != Ok(item.name.as_str()) {
+                    if payload::add_custom_font_in(&out, &bytes, &item.name).as_deref()
+                        != Ok(item.name.as_str())
+                    {
                         bad_fonts.push(format!("{}: name mismatch", item.name));
                     }
                 }
                 Err(e) => bad_fonts.push(format!("{}: {e}", item.name)),
             }
         }
-        println!("cursors: {} total, {} invalid, {} off-size", cursors.len(), bad_cursors.len(), off_size.len());
+        println!(
+            "cursors: {} total, {} invalid, {} off-size",
+            cursors.len(),
+            bad_cursors.len(),
+            off_size.len()
+        );
         for line in bad_cursors.iter().chain(off_size.iter()).take(20) {
             println!("  cursor {line}");
         }
@@ -412,8 +506,16 @@ mod tests {
             println!("  font {line}");
         }
         let _ = std::fs::remove_dir_all(&out);
-        assert!(bad_cursors.is_empty(), "{} cloud cursors failed the PNG check", bad_cursors.len());
-        assert!(bad_fonts.is_empty(), "{} cloud fonts failed the font check", bad_fonts.len());
+        assert!(
+            bad_cursors.is_empty(),
+            "{} cloud cursors failed the PNG check",
+            bad_cursors.len()
+        );
+        assert!(
+            bad_fonts.is_empty(),
+            "{} cloud fonts failed the font check",
+            bad_fonts.len()
+        );
     }
 
     /// The files shipped in `docs/catalog` must match the parsers and checks:
@@ -423,41 +525,82 @@ mod tests {
     #[test]
     fn shipped_catalog_is_consistent() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/catalog");
-        let cursors = parse_cursor_catalog(&std::fs::read_to_string(dir.join("cursors.json")).unwrap()).unwrap();
+        let cursors =
+            parse_cursor_catalog(&std::fs::read_to_string(dir.join("cursors.json")).unwrap())
+                .unwrap();
         assert!(cursors.len() >= 300, "only {} cloud cursors", cursors.len());
         let mut seen = std::collections::BTreeSet::new();
         for c in &cursors {
-            assert!(c.url.starts_with("https://cdn.osuskinner.com/previews/full/interface/cursor/"), "{}", c.url);
-            assert!(!c.name.to_ascii_lowercase().starts_with("cursor by "), "cursor name still carries the old prefix: {}", c.name);
+            assert!(
+                c.url
+                    .starts_with("https://cdn.osuskinner.com/previews/full/interface/cursor/"),
+                "{}",
+                c.url
+            );
+            assert!(
+                !c.name.to_ascii_lowercase().starts_with("cursor by "),
+                "cursor name still carries the old prefix: {}",
+                c.name
+            );
             assert!(seen.insert(c.url.clone()), "duplicate cursor {}", c.url);
         }
         let fonts_text = std::fs::read_to_string(dir.join("fonts.json")).unwrap();
-        assert!(fonts_text.len() <= MAX_CATALOG, "fonts.json is {} bytes", fonts_text.len());
+        assert!(
+            fonts_text.len() <= MAX_CATALOG,
+            "fonts.json is {} bytes",
+            fonts_text.len()
+        );
         let fonts = parse_font_catalog(&fonts_text).unwrap();
         assert!(fonts.len() >= 1500, "only {} cloud fonts", fonts.len());
         let mut names = std::collections::BTreeSet::new();
         let mut seen_urls = std::collections::BTreeSet::new();
         for f in &fonts {
-            assert!(names.insert(f.name.to_ascii_lowercase()), "duplicate font {}", f.name);
-            assert!(seen_urls.insert(f.url.clone()), "duplicate font URL {}", f.url);
+            assert!(
+                names.insert(f.name.to_ascii_lowercase()),
+                "duplicate font {}",
+                f.name
+            );
+            assert!(
+                seen_urls.insert(f.url.clone()),
+                "duplicate font URL {}",
+                f.url
+            );
             // Built-in Roblox fonts already show in the Fonts panel; a cloud
             // row with the same name would show twice.
-            assert!(!payload::FONTS.iter().any(|b| b.name.eq_ignore_ascii_case(&f.name)), "cloud font duplicates a built-in: {}", f.name);
+            assert!(
+                !payload::FONTS
+                    .iter()
+                    .any(|b| b.name.eq_ignore_ascii_case(&f.name)),
+                "cloud font duplicates a built-in: {}",
+                f.name
+            );
             let slug = payload::slugify(&f.name);
             assert!(payload::is_slug(&slug), "{}", f.name);
             if f.url.starts_with("https://") {
                 // Direct Google Fonts link: open license, no copy in this repo.
-                assert!(f.url.starts_with("https://raw.githubusercontent.com/google/fonts/main/"), "{}", f.url);
+                assert!(
+                    f.url
+                        .starts_with("https://raw.githubusercontent.com/google/fonts/main/"),
+                    "{}",
+                    f.url
+                );
                 let lower = f.url.to_ascii_lowercase();
-                assert!(lower.ends_with(".ttf") || lower.ends_with(".otf"), "{}", f.url);
+                assert!(
+                    lower.ends_with(".ttf") || lower.ends_with(".otf"),
+                    "{}",
+                    f.url
+                );
             } else {
                 // Local mirror entry: a real, licensed font file in docs/catalog.
                 let path = dir.join(&f.url);
-                let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("missing font file {}", f.url));
+                let bytes =
+                    std::fs::read(&path).unwrap_or_else(|_| panic!("missing font file {}", f.url));
                 assert!(payload::is_font(&bytes), "{} is not a real font", f.url);
                 assert!((bytes.len() as u64) <= MAX_FONT as u64);
                 let folder = path.parent().unwrap();
-                let license = ["OFL.txt", "LICENSE.txt"].iter().any(|l| folder.join(l).is_file());
+                let license = ["OFL.txt", "LICENSE.txt"]
+                    .iter()
+                    .any(|l| folder.join(l).is_file());
                 assert!(license, "{} has no license file", f.url);
             }
         }

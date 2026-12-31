@@ -45,7 +45,11 @@ pub fn xml_with_text_size(xml: &str, size: u8) -> Option<String> {
     let line_end = props + xml[props..].find('\n')? + 1;
     let rest = &xml[line_end..];
     let indent_len = rest.len() - rest.trim_start_matches(' ').len();
-    let eol = if xml.as_bytes().get(line_end.wrapping_sub(2)) == Some(&b'\r') { "\r\n" } else { "\n" };
+    let eol = if xml.as_bytes().get(line_end.wrapping_sub(2)) == Some(&b'\r') {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let mut out = String::with_capacity(xml.len() + 64);
     out.push_str(&xml[..line_end]);
     out.push_str(&rest[..indent_len]);
@@ -60,8 +64,12 @@ pub fn xml_with_text_size(xml: &str, size: u8) -> Option<String> {
 /// Remove the Text Size token (back to Roblox's own default) from
 /// GlobalBasicSettings_13.xml text.
 pub fn xml_without_text_size(xml: &str) -> String {
-    let Some(pos) = xml.find(OPEN) else { return xml.to_string() };
-    let Some(rel_end) = xml[pos..].find(CLOSE) else { return xml.to_string() };
+    let Some(pos) = xml.find(OPEN) else {
+        return xml.to_string();
+    };
+    let Some(rel_end) = xml[pos..].find(CLOSE) else {
+        return xml.to_string();
+    };
     let mut end = pos + rel_end + CLOSE.len();
     let line_start = xml[..pos].rfind('\n').map(|i| i + 1).unwrap_or(0);
     let only_space_before = xml[line_start..pos].chars().all(|c| c == ' ' || c == '\t');
@@ -106,7 +114,9 @@ mod imp {
 
     fn save_original(xml: &str) {
         if win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE).is_none() {
-            let original = xml_text_size(xml).map(|c| c.to_string()).unwrap_or_else(|| "absent".to_string());
+            let original = xml_text_size(xml)
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "absent".to_string());
             win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE, &original);
         }
     }
@@ -115,17 +125,25 @@ mod imp {
     /// Roblox's smallest text size and Miden's default.
     pub fn apply() -> Outcome {
         let wanted = payload::app_text_size().clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX);
-        let Some(path) = crate::fps::settings_path() else { return Outcome::NoFile };
+        let Some(path) = crate::fps::settings_path() else {
+            return Outcome::NoFile;
+        };
         if roblox_running() {
             return Outcome::RobloxRunning;
         }
         let Ok(xml) = fs::read_to_string(&path) else {
-            return if path.exists() { Outcome::Failed } else { Outcome::NoFile };
+            return if path.exists() {
+                Outcome::Failed
+            } else {
+                Outcome::NoFile
+            };
         };
         if xml_text_size(&xml) == Some(wanted) {
             return Outcome::Already;
         }
-        let Some(updated) = xml_with_text_size(&xml, wanted) else { return Outcome::Failed };
+        let Some(updated) = xml_with_text_size(&xml, wanted) else {
+            return Outcome::Failed;
+        };
         save_original(&xml);
         match crate::fps::write_settings_xml(&path, &updated) {
             Ok(()) => Outcome::Applied,
@@ -136,7 +154,9 @@ mod imp {
     /// True when Roblox's file already holds the saved Text Size.
     pub fn matches() -> bool {
         let wanted = payload::app_text_size().clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX);
-        let Some(path) = crate::fps::settings_path() else { return true };
+        let Some(path) = crate::fps::settings_path() else {
+            return true;
+        };
         match fs::read_to_string(&path) {
             Ok(xml) => xml_text_size(&xml) == Some(wanted),
             Err(_) => !path.exists(),
@@ -145,14 +165,25 @@ mod imp {
 
     /// Put Roblox's original Text Size back and clear Miden's saved value.
     pub fn restore(report: &mut crate::model::Report) -> bool {
-        let Some(saved) = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE) else { return false };
+        let Some(saved) = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE) else {
+            return false;
+        };
         win::reg_delete_value(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE);
-        let Some(path) = crate::fps::settings_path() else { return false };
-        let Ok(xml) = fs::read_to_string(&path) else { return false };
+        let Some(path) = crate::fps::settings_path() else {
+            return false;
+        };
+        let Ok(xml) = fs::read_to_string(&path) else {
+            return false;
+        };
         let updated = if saved == "absent" {
             xml_without_text_size(&xml)
         } else {
-            match saved.parse::<u8>().ok().filter(|v| (payload::TEXT_SIZE_MIN..=payload::TEXT_SIZE_MAX).contains(v)).and_then(|v| xml_with_text_size(&xml, v)) {
+            match saved
+                .parse::<u8>()
+                .ok()
+                .filter(|v| (payload::TEXT_SIZE_MIN..=payload::TEXT_SIZE_MAX).contains(v))
+                .and_then(|v| xml_with_text_size(&xml, v))
+            {
                 Some(text) => text,
                 None => return false,
             }
@@ -167,9 +198,6 @@ mod imp {
         false
     }
 }
-
-
-
 
 #[cfg(windows)]
 pub use imp::{apply, current_file_value, matches, restore};
@@ -187,7 +215,9 @@ mod imp_unix {
     }
 
     fn read_original() -> Option<String> {
-        fs::read_to_string(state_dir()?.join("text_size")).ok().map(|s| s.trim().to_string())
+        fs::read_to_string(state_dir()?.join("text_size"))
+            .ok()
+            .map(|s| s.trim().to_string())
     }
 
     fn save_original(xml: &str) {
@@ -196,7 +226,9 @@ mod imp_unix {
         }
         if let Some(dir) = state_dir() {
             let _ = fs::create_dir_all(&dir);
-            let original = xml_text_size(xml).map(|c| c.to_string()).unwrap_or_else(|| "absent".to_string());
+            let original = xml_text_size(xml)
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "absent".to_string());
             let _ = fs::write(dir.join("text_size"), original);
         }
     }
@@ -209,17 +241,25 @@ mod imp_unix {
 
     pub fn apply() -> Outcome {
         let wanted = payload::app_text_size().clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX);
-        let Some(path) = crate::fps::settings_path() else { return Outcome::NoFile };
+        let Some(path) = crate::fps::settings_path() else {
+            return Outcome::NoFile;
+        };
         if crate::unix::roblox_running() {
             return Outcome::RobloxRunning;
         }
         let Ok(xml) = fs::read_to_string(&path) else {
-            return if path.exists() { Outcome::Failed } else { Outcome::NoFile };
+            return if path.exists() {
+                Outcome::Failed
+            } else {
+                Outcome::NoFile
+            };
         };
         if xml_text_size(&xml) == Some(wanted) {
             return Outcome::Already;
         }
-        let Some(updated) = xml_with_text_size(&xml, wanted) else { return Outcome::Failed };
+        let Some(updated) = xml_with_text_size(&xml, wanted) else {
+            return Outcome::Failed;
+        };
         save_original(&xml);
         match crate::fps::write_settings_xml(&path, &updated) {
             Ok(()) => Outcome::Applied,
@@ -229,7 +269,9 @@ mod imp_unix {
 
     pub fn matches() -> bool {
         let wanted = payload::app_text_size().clamp(payload::TEXT_SIZE_MIN, payload::TEXT_SIZE_MAX);
-        let Some(path) = crate::fps::settings_path() else { return true };
+        let Some(path) = crate::fps::settings_path() else {
+            return true;
+        };
         match fs::read_to_string(&path) {
             Ok(xml) => xml_text_size(&xml) == Some(wanted),
             Err(_) => !path.exists(),
@@ -237,16 +279,27 @@ mod imp_unix {
     }
 
     pub fn restore(report: &mut crate::model::Report) -> bool {
-        let Some(saved) = read_original() else { return false };
+        let Some(saved) = read_original() else {
+            return false;
+        };
         if let Some(dir) = state_dir() {
             let _ = fs::remove_file(dir.join("text_size"));
         }
-        let Some(path) = crate::fps::settings_path() else { return false };
-        let Ok(xml) = fs::read_to_string(&path) else { return false };
+        let Some(path) = crate::fps::settings_path() else {
+            return false;
+        };
+        let Ok(xml) = fs::read_to_string(&path) else {
+            return false;
+        };
         let updated = if saved == "absent" {
             xml_without_text_size(&xml)
         } else {
-            match saved.parse::<u8>().ok().filter(|v| (payload::TEXT_SIZE_MIN..=payload::TEXT_SIZE_MAX).contains(v)).and_then(|v| xml_with_text_size(&xml, v)) {
+            match saved
+                .parse::<u8>()
+                .ok()
+                .filter(|v| (payload::TEXT_SIZE_MIN..=payload::TEXT_SIZE_MAX).contains(v))
+                .and_then(|v| xml_with_text_size(&xml, v))
+            {
                 Some(text) => text,
                 None => return false,
             }
@@ -292,7 +345,10 @@ mod tests {
         assert!(updated.contains("    <Properties>\r\n      <token name=\"PreferredTextSize\">2</token>\r\n      <bool name=\"Fullscreen\">true</bool>\r\n"));
         assert_eq!(updated.matches("<Properties>").count(), 1);
         // Unknown values are ignored instead of trusted.
-        assert_eq!(xml_text_size("<token name=\"PreferredTextSize\">9</token>"), None);
+        assert_eq!(
+            xml_text_size("<token name=\"PreferredTextSize\">9</token>"),
+            None
+        );
         // No Properties block at all: refuse instead of corrupting the file.
         assert_eq!(xml_with_text_size("<roblox></roblox>", 2), None);
     }
@@ -310,6 +366,9 @@ mod tests {
             ),
             SAMPLE
         );
-        assert_eq!(xml_without_text_size("<roblox></roblox>"), "<roblox></roblox>");
+        assert_eq!(
+            xml_without_text_size("<roblox></roblox>"),
+            "<roblox></roblox>"
+        );
     }
 }

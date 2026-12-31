@@ -63,7 +63,8 @@ pub fn latest_version() -> Option<String> {
 
 #[cfg(windows)]
 fn fetch_latest() -> Option<String> {
-    let body = crate::win::http_get("clientsettingscdn.roblox.com", VERSION_PATH, true, 4096).ok()?;
+    let body =
+        crate::win::http_get("clientsettingscdn.roblox.com", VERSION_PATH, true, 4096).ok()?;
     parse_client_version(&String::from_utf8_lossy(&body))
 }
 
@@ -75,7 +76,9 @@ fn fetch_latest() -> Option<String> {
 /// True when `version` is not the folder name passed to `have`, i.e. a newer
 /// or different deploy exists while `have` is what is installed.
 pub fn differs(version: &str, have: &std::path::Path) -> bool {
-    have.file_name().map(|n| n.to_string_lossy() != version).unwrap_or(true)
+    have.file_name()
+        .map(|n| n.to_string_lossy() != version)
+        .unwrap_or(true)
 }
 
 #[cfg(test)]
@@ -85,15 +88,28 @@ mod tests {
     #[test]
     fn parses_the_channel_reply() {
         let body = r#"{"version":"0.751.0.7511608","clientVersionUpload":"version-dad5a61e875c45b3","bootstrapperVersion":""}"#;
-        assert_eq!(parse_client_version(body).as_deref(), Some("version-dad5a61e875c45b3"));
+        assert_eq!(
+            parse_client_version(body).as_deref(),
+            Some("version-dad5a61e875c45b3")
+        );
     }
 
     #[test]
     fn rejects_bad_replies() {
         assert_eq!(parse_client_version("{}"), None);
-        assert_eq!(parse_client_version(r#"{"clientVersionUpload":"version-../../x"}"#), None);
-        assert_eq!(parse_client_version(r#"{"clientVersionUpload":"version-"}"#), None);
+        assert_eq!(
+            parse_client_version(r#"{"clientVersionUpload":"version-../../x"}"#),
+            None
+        );
+        assert_eq!(
+            parse_client_version(r#"{"clientVersionUpload":"version-"}"#),
+            None
+        );
         assert_eq!(parse_client_version("not json"), None);
-        assert_eq!(parse_client_version(r#"{"version":"1","clientVersionUpload":"version-AB12"}"#).as_deref(), Some("version-ab12"));
+        assert_eq!(
+            parse_client_version(r#"{"version":"1","clientVersionUpload":"version-AB12"}"#)
+                .as_deref(),
+            Some("version-ab12")
+        );
     }
 }

@@ -23,7 +23,11 @@ fn crc32(bytes: &[u8]) -> u32 {
     for &byte in bytes {
         crc ^= byte as u32;
         for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc
@@ -132,13 +136,32 @@ fn fixed_tables() -> Option<(Huff, Huff)> {
     Some((Huff::new(&lit)?, Huff::new(&dist)?))
 }
 
-const LEN_BASE: [u16; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
-const LEN_EXTRA: [u32; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
-const DIST_BASE: [u16; 30] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
-const DIST_EXTRA: [u32; 30] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
-const CL_ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+const LEN_BASE: [u16; 29] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
+    163, 195, 227, 258,
+];
+const LEN_EXTRA: [u32; 29] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+];
+const DIST_BASE: [u16; 30] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+    2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+];
+const DIST_EXTRA: [u32; 30] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
+    13,
+];
+const CL_ORDER: [usize; 19] = [
+    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+];
 
-fn inflate_huff(bits: &mut Bits, lit: &Huff, dist: &Huff, out: &mut Vec<u8>, limit: usize) -> Option<()> {
+fn inflate_huff(
+    bits: &mut Bits,
+    lit: &Huff,
+    dist: &Huff,
+    out: &mut Vec<u8>,
+    limit: usize,
+) -> Option<()> {
     loop {
         let sym = lit.decode(bits)?;
         if sym < 256 {
@@ -343,14 +366,21 @@ pub fn decode(data: &[u8]) -> Option<Image> {
             if len % 3 != 0 || len > 768 {
                 return None;
             }
-            palette = data[start..end].chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+            palette = data[start..end]
+                .chunks_exact(3)
+                .map(|c| [c[0], c[1], c[2]])
+                .collect();
         } else if kind == b"tRNS" {
             trns = data[start..end].to_vec();
             if ctype_of(header) == Some(0) && trns.len() >= 2 {
                 trns_gray = Some(u16::from_be_bytes([trns[0], trns[1]]));
             }
             if ctype_of(header) == Some(2) && trns.len() >= 6 {
-                trns_rgb = Some((u16::from_be_bytes([trns[0], trns[1]]), u16::from_be_bytes([trns[2], trns[3]]), u16::from_be_bytes([trns[4], trns[5]])));
+                trns_rgb = Some((
+                    u16::from_be_bytes([trns[0], trns[1]]),
+                    u16::from_be_bytes([trns[2], trns[3]]),
+                    u16::from_be_bytes([trns[4], trns[5]]),
+                ));
             }
         } else if kind == b"IDAT" {
             idat.extend_from_slice(&data[start..end]);
@@ -385,12 +415,20 @@ pub fn decode(data: &[u8]) -> Option<Image> {
         let f = raw[y * (stride + 1)];
         let src = &raw[y * (stride + 1) + 1..y * (stride + 1) + 1 + stride];
         let (before, now) = pixels.split_at_mut(y * stride);
-        let prev: &[u8] = if y > 0 { &before[(y - 1) * stride..y * stride] } else { &[] };
+        let prev: &[u8] = if y > 0 {
+            &before[(y - 1) * stride..y * stride]
+        } else {
+            &[]
+        };
         let row = &mut now[..stride];
         for x in 0..stride {
             let a = if x >= bpp { row[x - bpp] as i32 } else { 0 };
             let b = if y > 0 { prev[x] as i32 } else { 0 };
-            let c = if y > 0 && x >= bpp { prev[x - bpp] as i32 } else { 0 };
+            let c = if y > 0 && x >= bpp {
+                prev[x - bpp] as i32
+            } else {
+                0
+            };
             let v = match f {
                 0 => 0,
                 1 => a,
@@ -437,7 +475,11 @@ pub fn decode(data: &[u8]) -> Option<Image> {
                     rgba[q] = p[0];
                     rgba[q + 1] = p[1];
                     rgba[q + 2] = p[2];
-                    rgba[q + 3] = if trns_rgb == Some((p[0] as u16, p[1] as u16, p[2] as u16)) { 0 } else { 255 };
+                    rgba[q + 3] = if trns_rgb == Some((p[0] as u16, p[1] as u16, p[2] as u16)) {
+                        0
+                    } else {
+                        255
+                    };
                 }
                 3 => {
                     let idx = p[0] as usize;
@@ -567,7 +609,12 @@ fn sample(img: &Image, x: i32, y: i32) -> (f32, f32, f32, f32) {
     let q = ((y as u32 * img.w + x as u32) * 4) as usize;
     let a = img.rgba[q + 3] as f32 / 255.0;
     // Premultiplied, so transparent neighbours never bleed dark edges in.
-    (img.rgba[q] as f32 * a, img.rgba[q + 1] as f32 * a, img.rgba[q + 2] as f32 * a, a)
+    (
+        img.rgba[q] as f32 * a,
+        img.rgba[q + 1] as f32 * a,
+        img.rgba[q + 2] as f32 * a,
+        a,
+    )
 }
 
 /// Aim point of a cursor in source edge coordinates. A pointer-shaped cursor
@@ -669,7 +716,9 @@ pub fn normalize_cursor(src_png: &[u8], target_px: u32) -> Option<Vec<u8>> {
                 }
             }
         }
-        from_solid = full_count > 0 && (full_count - soft_count) * 100 > full_count * 85 && solid_side * 100.0 < full_side * 62.0;
+        from_solid = full_count > 0
+            && (full_count - soft_count) * 100 > full_count * 85
+            && solid_side * 100.0 < full_side * 62.0;
     }
     let anchor = match solid {
         Some(s) => cursor_anchor(&img, s),
@@ -695,14 +744,22 @@ pub fn normalize_cursor(src_png: &[u8], target_px: u32) -> Option<Vec<u8>> {
     ]
     .into_iter()
     .fold(0.0f32, |m, v| m.max(v));
-    let mut canvas = (2.0 * (extent + 2.0)).ceil().max((target + 4) as f32).max(32.0).min(192.0) as u32;
+    let mut canvas = (2.0 * (extent + 2.0))
+        .ceil()
+        .max((target + 4) as f32)
+        .max(32.0)
+        .min(192.0) as u32;
     canvas = (canvas + 1) & !1;
     // Destination rectangle of the visible content: the aim point sits exactly
     // on the canvas centre, which is Roblox's cursor hotspot.
     let center = canvas as f32 / 2.0;
     let ox = center - (anchor.0 - fx0 as f32) * dw as f32 / fw;
     let oy = center - (anchor.1 - fy0 as f32) * dh as f32 / fh;
-    let mut out = Image { w: canvas, h: canvas, rgba: vec![0u8; (canvas * canvas * 4) as usize] };
+    let mut out = Image {
+        w: canvas,
+        h: canvas,
+        rgba: vec![0u8; (canvas * canvas * 4) as usize],
+    };
     if dw <= (fx1 - fx0) && dh <= (fy1 - fy0) {
         // Area average: each source pixel under a destination pixel counts by
         // how much of it is covered, so small cursors keep their exact shape
@@ -764,7 +821,9 @@ pub fn normalize_cursor(src_png: &[u8], target_px: u32) -> Option<Vec<u8>> {
         let tx1 = ((ox + dwf).ceil() as i32).min(canvas as i32);
         let ty0 = (oy.floor() as i32).max(0);
         let ty1 = ((oy + dhf).ceil() as i32).min(canvas as i32);
-        let mix = |a: f32, b: f32, c: f32, d: f32, fx: f32, fy: f32| (a * (1.0 - fx) + b * fx) * (1.0 - fy) + (c * (1.0 - fx) + d * fx) * fy;
+        let mix = |a: f32, b: f32, c: f32, d: f32, fx: f32, fy: f32| {
+            (a * (1.0 - fx) + b * fx) * (1.0 - fy) + (c * (1.0 - fx) + d * fx) * fy
+        };
         for ty in ty0..ty1 {
             let top = (ty as f32).max(oy);
             let bottom = ((ty + 1) as f32).min(oy + dhf);
@@ -772,7 +831,8 @@ pub fn normalize_cursor(src_png: &[u8], target_px: u32) -> Option<Vec<u8>> {
             if cov_y <= 0.0 {
                 continue;
             }
-            let sy = (fy0 as f32 - 0.5 + ((top + bottom) * 0.5 - oy) * fh / dhf).clamp(fy0 as f32, fy1 as f32 - 1.0);
+            let sy = (fy0 as f32 - 0.5 + ((top + bottom) * 0.5 - oy) * fh / dhf)
+                .clamp(fy0 as f32, fy1 as f32 - 1.0);
             let iy = sy.floor() as i32;
             let fy = sy - iy as f32;
             for tx in tx0..tx1 {
@@ -782,7 +842,8 @@ pub fn normalize_cursor(src_png: &[u8], target_px: u32) -> Option<Vec<u8>> {
                 if cov_x <= 0.0 {
                     continue;
                 }
-                let sx = (fx0 as f32 - 0.5 + ((left + right) * 0.5 - ox) * fw / dwf).clamp(fx0 as f32, fx1 as f32 - 1.0);
+                let sx = (fx0 as f32 - 0.5 + ((left + right) * 0.5 - ox) * fw / dwf)
+                    .clamp(fx0 as f32, fx1 as f32 - 1.0);
                 let ix = sx.floor() as i32;
                 let fx = sx - ix as f32;
                 let p00 = sample(&img, ix, iy);
@@ -838,13 +899,29 @@ mod tests {
         let src = encode(&img);
         let out = normalize_cursor(&src, 28).unwrap();
         let norm = decode(&out).unwrap();
-        assert_eq!((norm.w, norm.h), (32, 32), "default size uses a 32 px canvas");
+        assert_eq!(
+            (norm.w, norm.h),
+            (32, 32),
+            "default size uses a 32 px canvas"
+        );
         let (x0, y0, x1, y1) = alpha_bbox(&norm, 8).unwrap();
         assert_eq!(x1 - x0, 28, "visible width matches the target");
-        assert!((19..=20).contains(&(y1 - y0)), "aspect ratio is kept with soft edges (28 * 20 / 30 = 19): {}", y1 - y0);
+        assert!(
+            (19..=20).contains(&(y1 - y0)),
+            "aspect ratio is kept with soft edges (28 * 20 / 30 = 19): {}",
+            y1 - y0
+        );
         assert!(x0 >= 1 && x1 <= 31 && y0 >= 4 && y1 <= 28);
-        assert_eq!((x0 + x1) as f32 / 2.0, 16.0, "centered horizontally on the hotspot");
-        assert_eq!((y0 + y1) as f32 / 2.0, 16.0, "centered vertically on the hotspot");
+        assert_eq!(
+            (x0 + x1) as f32 / 2.0,
+            16.0,
+            "centered horizontally on the hotspot"
+        );
+        assert_eq!(
+            (y0 + y1) as f32 / 2.0,
+            16.0,
+            "centered vertically on the hotspot"
+        );
 
         // A larger target grows the canvas so nothing is clipped.
         let big = decode(&normalize_cursor(&src, 48).unwrap()).unwrap();
@@ -859,8 +936,16 @@ mod tests {
         let tiny = encode(&solid(16, 16, (4, 4, 10, 10), [10, 10, 10, 255]));
         let up = decode(&normalize_cursor(&tiny, 28).unwrap()).unwrap();
         let (ux0, uy0, ux1, uy1) = alpha_bbox(&up, 8).unwrap();
-        assert_eq!((ux1 - ux0, uy1 - uy0), (28, 28), "upscaled content is 28 px and square");
-        assert_eq!(((ux0 + ux1) as f32 / 2.0, (uy0 + uy1) as f32 / 2.0), (16.0, 16.0), "upscaled content stays centred");
+        assert_eq!(
+            (ux1 - ux0, uy1 - uy0),
+            (28, 28),
+            "upscaled content is 28 px and square"
+        );
+        assert_eq!(
+            ((ux0 + ux1) as f32 / 2.0, (uy0 + uy1) as f32 / 2.0),
+            (16.0, 16.0),
+            "upscaled content stays centred"
+        );
     }
 
     #[test]
@@ -871,7 +956,10 @@ mod tests {
         assert!((fit[1] - 5.0 / 40.0).abs() < 1e-6);
         assert!((fit[2] - 40.0 / 60.0).abs() < 1e-6);
         assert!((fit[3] - 25.0 / 40.0).abs() < 1e-6);
-        assert!(content_fit(&encode(&solid(8, 8, (0, 0, 8, 8), [0, 0, 0, 0]))).is_none(), "an empty canvas has no visible box");
+        assert!(
+            content_fit(&encode(&solid(8, 8, (0, 0, 8, 8), [0, 0, 0, 0]))).is_none(),
+            "an empty canvas has no visible box"
+        );
         assert!(content_fit(b"junk").is_none());
     }
 
@@ -888,24 +976,47 @@ mod tests {
             }
         }
         let out = decode(&normalize_cursor(&encode(&img), 28).unwrap()).unwrap();
-        assert_eq!(out.w % 2, 0, "even canvas puts the hotspot on a pixel boundary");
+        assert_eq!(
+            out.w % 2,
+            0,
+            "even canvas puts the hotspot on a pixel boundary"
+        );
         let center = out.w as f32 / 2.0;
         let (sx0, sy0, sx1, _) = alpha_bbox(&out, 128).expect("solid pointer");
-        let top: Vec<u32> = (sx0..sx1).filter(|&x| out.rgba[((sy0 * out.w + x) * 4 + 3) as usize] >= 128).collect();
+        let top: Vec<u32> = (sx0..sx1)
+            .filter(|&x| out.rgba[((sy0 * out.w + x) * 4 + 3) as usize] >= 128)
+            .collect();
         let tip_x = (top.iter().min().unwrap() + top.iter().max().unwrap() + 1) as f32 / 2.0;
-        assert!((tip_x - center).abs() <= 1.0, "pointer tip x {tip_x} sits on the hotspot {center}");
-        assert!((sy0 as f32 - center).abs() <= 1.0, "pointer tip y {sy0} sits on the hotspot {center}");
+        assert!(
+            (tip_x - center).abs() <= 1.0,
+            "pointer tip x {tip_x} sits on the hotspot {center}"
+        );
+        assert!(
+            (sy0 as f32 - center).abs() <= 1.0,
+            "pointer tip y {sy0} sits on the hotspot {center}"
+        );
         // The whole pointer fits on the canvas below the hotspot.
         let (_, _, _, sy1) = alpha_bbox(&out, 8).unwrap();
-        assert!(sy1 as f32 > center + 12.0 && sy1 <= out.h, "pointer body stays visible below the tip");
+        assert!(
+            sy1 as f32 > center + 12.0 && sy1 <= out.h,
+            "pointer body stays visible below the tip"
+        );
 
         // Symmetric art (rings, dots, faces) stays centred on the hotspot.
         let ring = encode(&solid(64, 64, (12, 12, 52, 52), [120, 220, 255, 255]));
         let fitted = decode(&normalize_cursor(&ring, 28).unwrap()).unwrap();
         let c = fitted.w as f32 / 2.0;
         let (x0, y0, x1, y1) = alpha_bbox(&fitted, 8).unwrap();
-        assert_eq!((x0 + x1) as f32 / 2.0, c, "symmetric cursor stays centred horizontally");
-        assert_eq!((y0 + y1) as f32 / 2.0, c, "symmetric cursor stays centred vertically");
+        assert_eq!(
+            (x0 + x1) as f32 / 2.0,
+            c,
+            "symmetric cursor stays centred horizontally"
+        );
+        assert_eq!(
+            (y0 + y1) as f32 / 2.0,
+            c,
+            "symmetric cursor stays centred vertically"
+        );
 
         // A classic stem arrow (tip on the shape's left edge, wide head, thin
         // stem below) also aims with its tip, not with its centre.
@@ -920,10 +1031,18 @@ mod tests {
         let arrow_out = decode(&normalize_cursor(&encode(&arrow), 28).unwrap()).unwrap();
         let ac = arrow_out.w as f32 / 2.0;
         let (ax0, ay0, ax1, _) = alpha_bbox(&arrow_out, 48).expect("solid arrow tip");
-        let atop: Vec<u32> = (ax0..ax1).filter(|&x| arrow_out.rgba[((ay0 * arrow_out.w + x) * 4 + 3) as usize] >= 48).collect();
+        let atop: Vec<u32> = (ax0..ax1)
+            .filter(|&x| arrow_out.rgba[((ay0 * arrow_out.w + x) * 4 + 3) as usize] >= 48)
+            .collect();
         let atip = (atop.iter().min().unwrap() + atop.iter().max().unwrap() + 1) as f32 / 2.0;
-        assert!((atip - ac).abs() <= 1.0, "stem arrow tip x {atip} sits on the hotspot {ac}");
-        assert!((ay0 as f32 - ac).abs() <= 1.0, "stem arrow tip y {ay0} sits on the hotspot {ac}");
+        assert!(
+            (atip - ac).abs() <= 1.0,
+            "stem arrow tip x {atip} sits on the hotspot {ac}"
+        );
+        assert!(
+            (ay0 as f32 - ac).abs() <= 1.0,
+            "stem arrow tip y {ay0} sits on the hotspot {ac}"
+        );
 
         // A crosshair has a narrow top row too, but it stays thin at the
         // bottom: it must aim with its centre, where the lines cross.
@@ -943,8 +1062,16 @@ mod tests {
         let cross_out = decode(&normalize_cursor(&encode(&cross), 28).unwrap()).unwrap();
         let cc = cross_out.w as f32 / 2.0;
         let (cx0, cy0, cx1, cy1) = alpha_bbox(&cross_out, 128).expect("solid crosshair");
-        assert_eq!((cx0 + cx1) as f32 / 2.0, cc, "crosshair stays centred horizontally");
-        assert_eq!((cy0 + cy1) as f32 / 2.0, cc, "crosshair stays centred vertically");
+        assert_eq!(
+            (cx0 + cx1) as f32 / 2.0,
+            cc,
+            "crosshair stays centred horizontally"
+        );
+        assert_eq!(
+            (cy0 + cy1) as f32 / 2.0,
+            cc,
+            "crosshair stays centred vertically"
+        );
     }
 
     #[test]
@@ -962,9 +1089,16 @@ mod tests {
         let src = encode(&img);
         let out = decode(&normalize_cursor(&src, 24).unwrap()).unwrap();
         let (sx0, sy0, sx1, sy1) = alpha_bbox(&out, 128).expect("solid core stays visible");
-        assert_eq!((sx1 - sx0).max(sy1 - sy0), 24, "solid shape matches the target size");
+        assert_eq!(
+            (sx1 - sx0).max(sy1 - sy0),
+            24,
+            "solid shape matches the target size"
+        );
         let (fx0, fy0, fx1, fy1) = alpha_bbox(&out, 4).unwrap();
-        assert!((fx1 - fx0).max(fy1 - fy0) > 60, "the faint halo is kept around the core");
+        assert!(
+            (fx1 - fx0).max(fy1 - fy0) > 60,
+            "the faint halo is kept around the core"
+        );
         assert!(out.w as u32 >= (fx1 - fx0).max(fy1 - fy0));
     }
 
@@ -984,7 +1118,10 @@ mod tests {
         push_chunk(&mut png, b"IEND", &[]);
         let img = decode(&png).expect("1-bit greyscale decodes");
         assert_eq!((img.w, img.h), (4, 1));
-        assert_eq!(img.rgba, vec![255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255]);
+        assert_eq!(
+            img.rgba,
+            vec![255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255]
+        );
     }
 
     #[test]
@@ -1008,13 +1145,19 @@ mod tests {
         // variant must normalize to the same visible size as Miden Aura.
         let aura = crate::assets::CURSORS[9].1;
         let aura_px = visible_px(aura).expect("Miden Aura decodes");
-        assert!((8..=32).contains(&aura_px), "unexpected cursor size {aura_px}");
+        assert!(
+            (8..=32).contains(&aura_px),
+            "unexpected cursor size {aura_px}"
+        );
         for (name, png) in crate::assets::CURSOR_VARIANTS {
             assert!(decode(png).is_some(), "{name} must decode");
             let out = normalize_cursor(png, aura_px).unwrap_or_else(|| panic!("{name} normalizes"));
             assert!(crate::payload::is_png(&out), "{name} output is a valid PNG");
             let got = visible_px(&out).unwrap();
-            assert!((got as i32 - aura_px as i32).abs() <= 1, "{name}: {got} px vs {aura_px} px");
+            assert!(
+                (got as i32 - aura_px as i32).abs() <= 1,
+                "{name}: {got} px vs {aura_px} px"
+            );
             assert_eq!(decode(&out).unwrap().w, 32, "{name} fits the 32 px canvas");
         }
     }

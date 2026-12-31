@@ -26,7 +26,10 @@ pub fn launch(install: &Install) -> Result<LaunchReport, String> {
 /// argument, like Roblox's own protocol handler does.
 pub fn launch_with(install: &Install, extra_args: &[String]) -> Result<LaunchReport, String> {
     if !install.player.is_file() {
-        return Err(format!("Roblox player not found at {}", install.player.display()));
+        return Err(format!(
+            "Roblox player not found at {}",
+            install.player.display()
+        ));
     }
     #[cfg(windows)]
     {
@@ -46,12 +49,24 @@ fn launch_windows(install: &Install, extra_args: &[String]) -> Result<LaunchRepo
     if !install.root.join("RobloxCrashHandler.exe").is_file() {
         return Err("Roblox is incomplete: RobloxCrashHandler.exe is missing. Update or reinstall Roblox Player, then try again.".to_string());
     }
-    let cwd = install.player.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| install.root.clone());
-    let args: Vec<String> = if extra_args.is_empty() { vec!["-app".to_string()] } else { extra_args.to_vec() };
+    let cwd = install
+        .player
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| install.root.clone());
+    let args: Vec<String> = if extra_args.is_empty() {
+        vec!["-app".to_string()]
+    } else {
+        extra_args.to_vec()
+    };
     let child = win::launch_player(&install.player, &cwd, &args)?;
     // Priority and power throttling are set at once by the resident session
     // (session::watch), so launch returns without waiting.
-    Ok(LaunchReport { pid: Some(child), method: "direct".to_string(), ..Default::default() })
+    Ok(LaunchReport {
+        pid: Some(child),
+        method: "direct".to_string(),
+        ..Default::default()
+    })
 }
 
 #[cfg(not(windows))]
@@ -59,45 +74,60 @@ fn launch_unix(install: &Install, extra_args: &[String]) -> Result<LaunchReport,
     use crate::model::Runner;
     use crate::unix;
 
-    let target_args: Vec<String> = if extra_args.is_empty() { vec!["-app".to_string()] } else { extra_args.to_vec() };
+    let target_args: Vec<String> = if extra_args.is_empty() {
+        vec!["-app".to_string()]
+    } else {
+        extra_args.to_vec()
+    };
     // A Windows player binary on Linux (plain Wine prefix) needs Wine to run.
     let direct_exe = install.runner == Runner::Direct
-        && install.player.extension().map(|e| e.to_string_lossy().eq_ignore_ascii_case("exe")).unwrap_or(false);
+        && install
+            .player
+            .extension()
+            .map(|e| e.to_string_lossy().eq_ignore_ascii_case("exe"))
+            .unwrap_or(false);
     let (program, args, method): (String, Vec<String>, &str) = if direct_exe {
         let mut args = vec![install.player.to_string_lossy().to_string()];
         args.extend(target_args);
         ("wine".to_string(), args, "wine")
     } else {
-    match install.runner {
-        Runner::Direct => (install.player.to_string_lossy().to_string(), target_args, "direct"),
-        Runner::Custom => {
-            let raw = std::env::var("MIDEN_RUNNER").unwrap_or_default();
-            let mut parts = raw.split_whitespace().map(|s| s.to_string());
-            match parts.next() {
-                Some(first) => {
-                    let mut args: Vec<String> = parts.collect();
-                    args.extend(target_args);
-                    (first, args, "custom")
+        match install.runner {
+            Runner::Direct => (
+                install.player.to_string_lossy().to_string(),
+                target_args,
+                "direct",
+            ),
+            Runner::Custom => {
+                let raw = std::env::var("MIDEN_RUNNER").unwrap_or_default();
+                let mut parts = raw.split_whitespace().map(|s| s.to_string());
+                match parts.next() {
+                    Some(first) => {
+                        let mut args: Vec<String> = parts.collect();
+                        args.extend(target_args);
+                        (first, args, "custom")
+                    }
+                    None => return Err("MIDEN_RUNNER is empty".to_string()),
                 }
-                None => return Err("MIDEN_RUNNER is empty".to_string()),
+            }
+            Runner::Vinegar => {
+                let mut args: Vec<String> = vec!["player".to_string(), "run".to_string()];
+                args.extend(target_args);
+                ("vinegar".to_string(), args, "vinegar")
+            }
+            Runner::VinegarFlatpak => {
+                let mut args: Vec<String> = ["run", "org.vinegarhq.Vinegar", "player", "run"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect();
+                args.extend(target_args);
+                ("flatpak".to_string(), args, "vinegar (flatpak)")
+            }
+            Runner::Grapejuice => {
+                let mut args: Vec<String> = vec!["player".to_string()];
+                args.extend(target_args);
+                ("grapejuice".to_string(), args, "grapejuice")
             }
         }
-        Runner::Vinegar => {
-            let mut args: Vec<String> = vec!["player".to_string(), "run".to_string()];
-            args.extend(target_args);
-            ("vinegar".to_string(), args, "vinegar")
-        }
-        Runner::VinegarFlatpak => {
-            let mut args: Vec<String> = ["run", "org.vinegarhq.Vinegar", "player", "run"].iter().map(|s| s.to_string()).collect();
-            args.extend(target_args);
-            ("flatpak".to_string(), args, "vinegar (flatpak)")
-        }
-        Runner::Grapejuice => {
-            let mut args: Vec<String> = vec!["player".to_string()];
-            args.extend(target_args);
-            ("grapejuice".to_string(), args, "grapejuice")
-        }
-    }
     };
 
     let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
@@ -114,7 +144,11 @@ fn launch_unix(install: &Install, extra_args: &[String]) -> Result<LaunchReport,
     })?;
     let pid = child.id();
 
-    let mut report = LaunchReport { pid: Some(pid), method: method.to_string(), ..Default::default() };
+    let mut report = LaunchReport {
+        pid: Some(pid),
+        method: method.to_string(),
+        ..Default::default()
+    };
     if install.runner == Runner::Direct && !direct_exe {
         // Direct launches let Miden raise the player priority itself.
         if unix::raise_priority(pid) {
@@ -129,4 +163,3 @@ fn launch_unix(install: &Install, extra_args: &[String]) -> Result<LaunchReport,
     std::mem::forget(child);
     Ok(report)
 }
-

@@ -33,44 +33,224 @@ pub struct EmoteSpec {
 
 pub const EMOTE_SPECS: &[EmoteSpec] = &[
     // Large (desktop wheel)
-    EmoteSpec { rel: "Large/CircleBackground.png", kind: EmoteKind::CircleBackground, w: 400, h: 400 },
-    EmoteSpec { rel: "Large/CircleBackground@2x.png", kind: EmoteKind::CircleBackground, w: 800, h: 800 },
-    EmoteSpec { rel: "Large/CircleBackground@3x.png", kind: EmoteKind::CircleBackground, w: 1200, h: 1200 },
-    EmoteSpec { rel: "Large/SegmentedCircle.png", kind: EmoteKind::SegmentedCircle, w: 400, h: 400 },
-    EmoteSpec { rel: "Large/SegmentedCircle@2x.png", kind: EmoteKind::SegmentedCircle, w: 800, h: 800 },
-    EmoteSpec { rel: "Large/SegmentedCircle@3x.png", kind: EmoteKind::SegmentedCircle, w: 1200, h: 1200 },
-    EmoteSpec { rel: "Large/SelectedGradient.png", kind: EmoteKind::SelectedGradient, w: 183, h: 141 },
-    EmoteSpec { rel: "Large/SelectedGradient@2x.png", kind: EmoteKind::SelectedGradient, w: 365, h: 281 },
-    EmoteSpec { rel: "Large/SelectedGradient@3x.png", kind: EmoteKind::SelectedGradient, w: 548, h: 422 },
-    EmoteSpec { rel: "Large/SelectedLine.png", kind: EmoteKind::SelectedLine, w: 11, h: 67 },
-    EmoteSpec { rel: "Large/SelectedLine@2x.png", kind: EmoteKind::SelectedLine, w: 22, h: 134 },
-    EmoteSpec { rel: "Large/SelectedLine@3x.png", kind: EmoteKind::SelectedLine, w: 33, h: 201 },
+    EmoteSpec {
+        rel: "Large/CircleBackground.png",
+        kind: EmoteKind::CircleBackground,
+        w: 400,
+        h: 400,
+    },
+    EmoteSpec {
+        rel: "Large/CircleBackground@2x.png",
+        kind: EmoteKind::CircleBackground,
+        w: 800,
+        h: 800,
+    },
+    EmoteSpec {
+        rel: "Large/CircleBackground@3x.png",
+        kind: EmoteKind::CircleBackground,
+        w: 1200,
+        h: 1200,
+    },
+    EmoteSpec {
+        rel: "Large/SegmentedCircle.png",
+        kind: EmoteKind::SegmentedCircle,
+        w: 400,
+        h: 400,
+    },
+    EmoteSpec {
+        rel: "Large/SegmentedCircle@2x.png",
+        kind: EmoteKind::SegmentedCircle,
+        w: 800,
+        h: 800,
+    },
+    EmoteSpec {
+        rel: "Large/SegmentedCircle@3x.png",
+        kind: EmoteKind::SegmentedCircle,
+        w: 1200,
+        h: 1200,
+    },
+    EmoteSpec {
+        rel: "Large/SelectedGradient.png",
+        kind: EmoteKind::SelectedGradient,
+        w: 183,
+        h: 141,
+    },
+    EmoteSpec {
+        rel: "Large/SelectedGradient@2x.png",
+        kind: EmoteKind::SelectedGradient,
+        w: 365,
+        h: 281,
+    },
+    EmoteSpec {
+        rel: "Large/SelectedGradient@3x.png",
+        kind: EmoteKind::SelectedGradient,
+        w: 548,
+        h: 422,
+    },
+    EmoteSpec {
+        rel: "Large/SelectedLine.png",
+        kind: EmoteKind::SelectedLine,
+        w: 11,
+        h: 67,
+    },
+    EmoteSpec {
+        rel: "Large/SelectedLine@2x.png",
+        kind: EmoteKind::SelectedLine,
+        w: 22,
+        h: 134,
+    },
+    EmoteSpec {
+        rel: "Large/SelectedLine@3x.png",
+        kind: EmoteKind::SelectedLine,
+        w: 33,
+        h: 201,
+    },
     // Small (compact wheel)
-    EmoteSpec { rel: "Small/CircleBackground.png", kind: EmoteKind::CircleBackground, w: 300, h: 300 },
-    EmoteSpec { rel: "Small/CircleBackground@2x.png", kind: EmoteKind::CircleBackground, w: 600, h: 600 },
-    EmoteSpec { rel: "Small/CircleBackground@3x.png", kind: EmoteKind::CircleBackground, w: 900, h: 900 },
-    EmoteSpec { rel: "Small/SegmentedCircle.png", kind: EmoteKind::SegmentedCircle, w: 300, h: 300 },
-    EmoteSpec { rel: "Small/SegmentedCircle@2x.png", kind: EmoteKind::SegmentedCircle, w: 600, h: 600 },
-    EmoteSpec { rel: "Small/SegmentedCircle@3x.png", kind: EmoteKind::SegmentedCircle, w: 900, h: 900 },
-    EmoteSpec { rel: "Small/SelectedGradient.png", kind: EmoteKind::SelectedGradient, w: 138, h: 106 },
-    EmoteSpec { rel: "Small/SelectedGradient@2x.png", kind: EmoteKind::SelectedGradient, w: 275, h: 212 },
-    EmoteSpec { rel: "Small/SelectedGradient@3x.png", kind: EmoteKind::SelectedGradient, w: 412, h: 318 },
-    EmoteSpec { rel: "Small/SelectedLine.png", kind: EmoteKind::SelectedLine, w: 8, h: 50 },
-    EmoteSpec { rel: "Small/SelectedLine@2x.png", kind: EmoteKind::SelectedLine, w: 16, h: 100 },
-    EmoteSpec { rel: "Small/SelectedLine@3x.png", kind: EmoteKind::SelectedLine, w: 24, h: 150 },
+    EmoteSpec {
+        rel: "Small/CircleBackground.png",
+        kind: EmoteKind::CircleBackground,
+        w: 300,
+        h: 300,
+    },
+    EmoteSpec {
+        rel: "Small/CircleBackground@2x.png",
+        kind: EmoteKind::CircleBackground,
+        w: 600,
+        h: 600,
+    },
+    EmoteSpec {
+        rel: "Small/CircleBackground@3x.png",
+        kind: EmoteKind::CircleBackground,
+        w: 900,
+        h: 900,
+    },
+    EmoteSpec {
+        rel: "Small/SegmentedCircle.png",
+        kind: EmoteKind::SegmentedCircle,
+        w: 300,
+        h: 300,
+    },
+    EmoteSpec {
+        rel: "Small/SegmentedCircle@2x.png",
+        kind: EmoteKind::SegmentedCircle,
+        w: 600,
+        h: 600,
+    },
+    EmoteSpec {
+        rel: "Small/SegmentedCircle@3x.png",
+        kind: EmoteKind::SegmentedCircle,
+        w: 900,
+        h: 900,
+    },
+    EmoteSpec {
+        rel: "Small/SelectedGradient.png",
+        kind: EmoteKind::SelectedGradient,
+        w: 138,
+        h: 106,
+    },
+    EmoteSpec {
+        rel: "Small/SelectedGradient@2x.png",
+        kind: EmoteKind::SelectedGradient,
+        w: 275,
+        h: 212,
+    },
+    EmoteSpec {
+        rel: "Small/SelectedGradient@3x.png",
+        kind: EmoteKind::SelectedGradient,
+        w: 412,
+        h: 318,
+    },
+    EmoteSpec {
+        rel: "Small/SelectedLine.png",
+        kind: EmoteKind::SelectedLine,
+        w: 8,
+        h: 50,
+    },
+    EmoteSpec {
+        rel: "Small/SelectedLine@2x.png",
+        kind: EmoteKind::SelectedLine,
+        w: 16,
+        h: 100,
+    },
+    EmoteSpec {
+        rel: "Small/SelectedLine@3x.png",
+        kind: EmoteKind::SelectedLine,
+        w: 24,
+        h: 150,
+    },
     // Editor wheel in the Avatar editor
-    EmoteSpec { rel: "Editor/Large/Wheel.png", kind: EmoteKind::EditorWheel, w: 151, h: 150 },
-    EmoteSpec { rel: "Editor/Large/Wheel@2x.png", kind: EmoteKind::EditorWheel, w: 301, h: 300 },
-    EmoteSpec { rel: "Editor/Large/Wheel@3x.png", kind: EmoteKind::EditorWheel, w: 451, h: 450 },
-    EmoteSpec { rel: "Editor/Large/OrangeHighlight.png", kind: EmoteKind::EditorHighlight, w: 43, h: 58 },
-    EmoteSpec { rel: "Editor/Large/OrangeHighlight@2x.png", kind: EmoteKind::EditorHighlight, w: 85, h: 115 },
-    EmoteSpec { rel: "Editor/Large/OrangeHighlight@3x.png", kind: EmoteKind::EditorHighlight, w: 127, h: 171 },
-    EmoteSpec { rel: "Editor/Small/Wheel.png", kind: EmoteKind::EditorWheel, w: 116, h: 116 },
-    EmoteSpec { rel: "Editor/Small/Wheel@2x.png", kind: EmoteKind::EditorWheel, w: 231, h: 230 },
-    EmoteSpec { rel: "Editor/Small/Wheel@3x.png", kind: EmoteKind::EditorWheel, w: 346, h: 346 },
-    EmoteSpec { rel: "Editor/Small/OrangeHighlight.png", kind: EmoteKind::EditorHighlight, w: 33, h: 45 },
-    EmoteSpec { rel: "Editor/Small/OrangeHighlight@2x.png", kind: EmoteKind::EditorHighlight, w: 65, h: 88 },
-    EmoteSpec { rel: "Editor/Small/OrangeHighlight@3x.png", kind: EmoteKind::EditorHighlight, w: 98, h: 131 },
+    EmoteSpec {
+        rel: "Editor/Large/Wheel.png",
+        kind: EmoteKind::EditorWheel,
+        w: 151,
+        h: 150,
+    },
+    EmoteSpec {
+        rel: "Editor/Large/Wheel@2x.png",
+        kind: EmoteKind::EditorWheel,
+        w: 301,
+        h: 300,
+    },
+    EmoteSpec {
+        rel: "Editor/Large/Wheel@3x.png",
+        kind: EmoteKind::EditorWheel,
+        w: 451,
+        h: 450,
+    },
+    EmoteSpec {
+        rel: "Editor/Large/OrangeHighlight.png",
+        kind: EmoteKind::EditorHighlight,
+        w: 43,
+        h: 58,
+    },
+    EmoteSpec {
+        rel: "Editor/Large/OrangeHighlight@2x.png",
+        kind: EmoteKind::EditorHighlight,
+        w: 85,
+        h: 115,
+    },
+    EmoteSpec {
+        rel: "Editor/Large/OrangeHighlight@3x.png",
+        kind: EmoteKind::EditorHighlight,
+        w: 127,
+        h: 171,
+    },
+    EmoteSpec {
+        rel: "Editor/Small/Wheel.png",
+        kind: EmoteKind::EditorWheel,
+        w: 116,
+        h: 116,
+    },
+    EmoteSpec {
+        rel: "Editor/Small/Wheel@2x.png",
+        kind: EmoteKind::EditorWheel,
+        w: 231,
+        h: 230,
+    },
+    EmoteSpec {
+        rel: "Editor/Small/Wheel@3x.png",
+        kind: EmoteKind::EditorWheel,
+        w: 346,
+        h: 346,
+    },
+    EmoteSpec {
+        rel: "Editor/Small/OrangeHighlight.png",
+        kind: EmoteKind::EditorHighlight,
+        w: 33,
+        h: 45,
+    },
+    EmoteSpec {
+        rel: "Editor/Small/OrangeHighlight@2x.png",
+        kind: EmoteKind::EditorHighlight,
+        w: 65,
+        h: 88,
+    },
+    EmoteSpec {
+        rel: "Editor/Small/OrangeHighlight@3x.png",
+        kind: EmoteKind::EditorHighlight,
+        w: 98,
+        h: 131,
+    },
 ];
 
 /// Console-only emote wheel folder (TenFoot) is not used by the desktop
@@ -108,7 +288,11 @@ fn clamp01(v: f32) -> f32 {
 
 fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     let t = clamp01(t);
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
 }
 
 fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
@@ -138,7 +322,12 @@ struct Layer {
 
 impl Layer {
     fn new() -> Self {
-        Self { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+        Self {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+        }
     }
 
     /// Source-over a straight colour with alpha `a`.
@@ -262,7 +451,11 @@ fn draw_center(layer: &mut Layer, dx: f32, dy: f32, s: f32, hole_r: f32) {
 }
 
 fn render_wheel_like(kind: EmoteKind, w: u32, h: u32) -> Image {
-    let mut img = Image { w, h, rgba: vec![0; (w as usize) * (h as usize) * 4] };
+    let mut img = Image {
+        w,
+        h,
+        rgba: vec![0; (w as usize) * (h as usize) * 4],
+    };
     let wf = w as f32;
     let hf = h as f32;
     let s = wf.min(hf);
@@ -298,7 +491,11 @@ fn render_wheel_like(kind: EmoteKind, w: u32, h: u32) -> Image {
 }
 
 fn render_selected_gradient(w: u32, h: u32) -> Image {
-    let mut img = Image { w, h, rgba: vec![0; (w as usize) * (h as usize) * 4] };
+    let mut img = Image {
+        w,
+        h,
+        rgba: vec![0; (w as usize) * (h as usize) * 4],
+    };
     let wf = w as f32;
     let hf = h as f32;
     let r = wf.min(hf) * 0.34;
@@ -317,7 +514,9 @@ fn render_selected_gradient(w: u32, h: u32) -> Image {
             }
             let nx = xf / wf;
             let col = gradient(nx);
-            let radial = ((xf - wf * 0.35).powi(2) / (wf * 0.62).powi(2) + (yf - hf * 0.5).powi(2) / (hf * 0.62).powi(2)).sqrt();
+            let radial = ((xf - wf * 0.35).powi(2) / (wf * 0.62).powi(2)
+                + (yf - hf * 0.5).powi(2) / (hf * 0.62).powi(2))
+            .sqrt();
             let a = (0.64 * (1.0 - radial * 0.55).clamp(0.35, 1.0)) * cov;
             let mut layer = Layer::new();
             layer.over(col, a);
@@ -328,7 +527,11 @@ fn render_selected_gradient(w: u32, h: u32) -> Image {
 }
 
 fn render_selected_line(w: u32, h: u32) -> Image {
-    let mut img = Image { w, h, rgba: vec![0; (w as usize) * (h as usize) * 4] };
+    let mut img = Image {
+        w,
+        h,
+        rgba: vec![0; (w as usize) * (h as usize) * 4],
+    };
     let wf = w as f32;
     let hf = h as f32;
     let cx = wf * 0.5;
@@ -356,7 +559,11 @@ fn recolor_original(kind: EmoteKind, orig: &[u8]) -> Option<Vec<u8>> {
     if img.w == 0 || img.h == 0 {
         return None;
     }
-    let mut out = Image { w: img.w, h: img.h, rgba: vec![0; img.rgba.len()] };
+    let mut out = Image {
+        w: img.w,
+        h: img.h,
+        rgba: vec![0; img.rgba.len()],
+    };
     let wf = img.w as f32;
     let hf = img.h as f32;
     for y in 0..img.h {
@@ -368,7 +575,9 @@ fn recolor_original(kind: EmoteKind, orig: &[u8]) -> Option<Vec<u8>> {
             }
             let t = match kind {
                 EmoteKind::SelectedLine => (y as f32 + 0.5) / hf,
-                EmoteKind::EditorHighlight => ((x as f32 + 0.5) / wf) * 0.45 + ((y as f32 + 0.5) / hf) * 0.55,
+                EmoteKind::EditorHighlight => {
+                    ((x as f32 + 0.5) / wf) * 0.45 + ((y as f32 + 0.5) / hf) * 0.55
+                }
                 _ => (x as f32 + 0.5) / wf,
             };
             let col = gradient(t);
@@ -377,11 +586,19 @@ fn recolor_original(kind: EmoteKind, orig: &[u8]) -> Option<Vec<u8>> {
             out.rgba[i + 2] = (col[2] * 255.0 + 0.5) as u8;
             // Selected states stay clearly visible but translucent: at most
             // 70% alpha for the fills and highlights, 92% for the thin line.
-            let cap = if kind == EmoteKind::SelectedLine { 235.0 } else { 178.0 };
+            let cap = if kind == EmoteKind::SelectedLine {
+                235.0
+            } else {
+                178.0
+            };
             out.rgba[i + 3] = (a as f32).min(cap) as u8;
         }
     }
-    let img = Image { w: img.w, h: img.h, rgba: out.rgba };
+    let img = Image {
+        w: img.w,
+        h: img.h,
+        rgba: out.rgba,
+    };
     Some(encode_png_palette(&img, EMOTE_MARKER).unwrap_or_else(|| encode_png(&img, EMOTE_MARKER)))
 }
 
@@ -389,7 +606,10 @@ fn recolor_original(kind: EmoteKind, orig: &[u8]) -> Option<Vec<u8>> {
 /// disk: its alpha silhouette is recoloured so the highlight shapes line up
 /// with Roblox's slots exactly.
 pub fn render_emote(kind: EmoteKind, w: u32, h: u32, original: Option<&[u8]>) -> Vec<u8> {
-    if matches!(kind, EmoteKind::SelectedGradient | EmoteKind::SelectedLine | EmoteKind::EditorHighlight) {
+    if matches!(
+        kind,
+        EmoteKind::SelectedGradient | EmoteKind::SelectedLine | EmoteKind::EditorHighlight
+    ) {
         if let Some(orig) = original {
             if let Some(bytes) = recolor_original(kind, orig) {
                 return bytes;
@@ -397,7 +617,9 @@ pub fn render_emote(kind: EmoteKind, w: u32, h: u32, original: Option<&[u8]>) ->
         }
     }
     let img = match kind {
-        EmoteKind::CircleBackground | EmoteKind::SegmentedCircle | EmoteKind::EditorWheel => render_wheel_like(kind, w, h),
+        EmoteKind::CircleBackground | EmoteKind::SegmentedCircle | EmoteKind::EditorWheel => {
+            render_wheel_like(kind, w, h)
+        }
         EmoteKind::SelectedGradient => render_selected_gradient(w, h),
         EmoteKind::SelectedLine => render_selected_line(w, h),
         EmoteKind::EditorHighlight => render_selected_gradient(w, h),
@@ -413,7 +635,11 @@ fn crc32(bytes: &[u8]) -> u32 {
     for &byte in bytes {
         crc ^= byte as u32;
         for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc
@@ -436,7 +662,11 @@ struct BitWriter {
 
 impl BitWriter {
     fn new() -> Self {
-        Self { out: Vec::new(), buf: 0, len: 0 }
+        Self {
+            out: Vec::new(),
+            buf: 0,
+            len: 0,
+        }
     }
 
     fn bits(&mut self, value: u32, count: u32) {
@@ -476,13 +706,20 @@ fn fixed_lit(bw: &mut BitWriter, sym: u32) {
 }
 
 const LEN_BASE: [usize; 29] = [
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258,
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
+    163, 195, 227, 258,
 ];
-const LEN_EXTRA: [u32; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const LEN_EXTRA: [u32; 29] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+];
 const DIST_BASE: [usize; 30] = [
-    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+    2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
 ];
-const DIST_EXTRA: [u32; 30] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+const DIST_EXTRA: [u32; 30] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
+    13,
+];
 
 fn deflate_fixed(raw: &[u8]) -> Vec<u8> {
     let n = raw.len();
@@ -492,7 +729,10 @@ fn deflate_fixed(raw: &[u8]) -> Vec<u8> {
     const HASH_SIZE: usize = 1 << 15;
     let mut head = vec![-1i32; HASH_SIZE];
     let mut prev = vec![-1i32; 1 << 15];
-    let hash = |i: usize| (((raw[i] as usize) << 10) ^ ((raw[i + 1] as usize) << 5) ^ (raw[i + 2] as usize)) & (HASH_SIZE - 1);
+    let hash = |i: usize| {
+        (((raw[i] as usize) << 10) ^ ((raw[i + 1] as usize) << 5) ^ (raw[i + 2] as usize))
+            & (HASH_SIZE - 1)
+    };
     let insert = |i: usize, head: &mut Vec<i32>, prev: &mut Vec<i32>| {
         if i + 2 < n {
             let h = hash(i);
@@ -515,7 +755,9 @@ fn deflate_fixed(raw: &[u8]) -> Vec<u8> {
                 if d == 0 || d > 0x8000 {
                     break;
                 }
-                if raw[c] == raw[i] && raw[c + best_len.min(max_len - 1)] == raw[i + best_len.min(max_len - 1)] {
+                if raw[c] == raw[i]
+                    && raw[c + best_len.min(max_len - 1)] == raw[i + best_len.min(max_len - 1)]
+                {
                     let mut l = 0usize;
                     while l < max_len && raw[c + l] == raw[i + l] {
                         l += 1;
@@ -607,7 +849,10 @@ fn encode_png_palette(img: &Image, marker: &str) -> Option<Vec<u8>> {
     let mut boxes: Vec<QBox> = Vec::new();
     if !hist.is_empty() {
         let count: u64 = hist.values().map(|&n| n as u64).sum();
-        boxes.push(QBox { items: hist.into_iter().collect(), count });
+        boxes.push(QBox {
+            items: hist.into_iter().collect(),
+            count,
+        });
     }
     while boxes.len() < 255 {
         let mut pick: Option<(usize, usize, u64)> = None;
@@ -658,8 +903,14 @@ fn encode_png_palette(img: &Image, marker: &str) -> Option<Vec<u8>> {
         let right = items.split_off(split);
         let left_count: u64 = items.iter().map(|&(_, n)| n as u64).sum();
         let right_count: u64 = right.iter().map(|&(_, n)| n as u64).sum();
-        boxes.push(QBox { items, count: left_count });
-        boxes.push(QBox { items: right, count: right_count });
+        boxes.push(QBox {
+            items,
+            count: left_count,
+        });
+        boxes.push(QBox {
+            items: right,
+            count: right_count,
+        });
     }
 
     // Index 0 is transparent; each median-cut box becomes one entry.
@@ -704,10 +955,20 @@ fn encode_png_palette(img: &Image, marker: &str) -> Option<Vec<u8>> {
     }
     let score = |row: &[u8]| -> u64 { row.iter().map(|&b| (b as i8).unsigned_abs() as u64).sum() };
     let mut raw = Vec::with_capacity((w + 1) * h);
-    let mut cand = [Vec::with_capacity(w), Vec::with_capacity(w), Vec::with_capacity(w), Vec::with_capacity(w), Vec::with_capacity(w)];
+    let mut cand = [
+        Vec::with_capacity(w),
+        Vec::with_capacity(w),
+        Vec::with_capacity(w),
+        Vec::with_capacity(w),
+        Vec::with_capacity(w),
+    ];
     for y in 0..h {
         let row = &idx[y * w..(y + 1) * w];
-        let up = if y > 0 { Some(&idx[(y - 1) * w..y * w]) } else { None };
+        let up = if y > 0 {
+            Some(&idx[(y - 1) * w..y * w])
+        } else {
+            None
+        };
         for buf in cand.iter_mut() {
             buf.clear();
         }
@@ -715,14 +976,28 @@ fn encode_png_palette(img: &Image, marker: &str) -> Option<Vec<u8>> {
             let cur = row[x];
             let left = if x > 0 { row[x - 1] } else { 0 };
             let b = up.map(|u| u[x]).unwrap_or(0);
-            let c = if x > 0 { up.map(|u| u[x - 1]).unwrap_or(0) } else { 0 };
+            let c = if x > 0 {
+                up.map(|u| u[x - 1]).unwrap_or(0)
+            } else {
+                0
+            };
             cand[0].push(cur);
             cand[1].push(cur.wrapping_sub(left));
             cand[2].push(cur.wrapping_sub(b));
             cand[3].push(cur.wrapping_sub(((left as u16 + b as u16) / 2) as u8));
             let p = left as i32 + b as i32 - c as i32;
-            let (pa, pb, pc) = ((p - left as i32).abs(), (p - b as i32).abs(), (p - c as i32).abs());
-            let pred = if pa <= pb && pa <= pc { left } else if pb <= pc { b } else { c };
+            let (pa, pb, pc) = (
+                (p - left as i32).abs(),
+                (p - b as i32).abs(),
+                (p - c as i32).abs(),
+            );
+            let pred = if pa <= pb && pa <= pc {
+                left
+            } else if pb <= pc {
+                b
+            } else {
+                c
+            };
             cand[4].push(cur.wrapping_sub(pred));
         }
         let mut best = 0usize;
@@ -768,24 +1043,48 @@ pub fn encode_png(img: &Image, marker: &str) -> Vec<u8> {
     let stride = w * 4;
     let mut raw = Vec::with_capacity((stride + 1) * h);
     let score = |row: &[u8]| -> u64 { row.iter().map(|&b| (b as i8).unsigned_abs() as u64).sum() };
-    let mut candidates = [Vec::with_capacity(stride), Vec::with_capacity(stride), Vec::with_capacity(stride), Vec::with_capacity(stride), Vec::with_capacity(stride)];
+    let mut candidates = [
+        Vec::with_capacity(stride),
+        Vec::with_capacity(stride),
+        Vec::with_capacity(stride),
+        Vec::with_capacity(stride),
+        Vec::with_capacity(stride),
+    ];
     for y in 0..h {
         let row = &img.rgba[y * stride..y * stride + stride];
-        let up = if y > 0 { Some(&img.rgba[(y - 1) * stride..y * stride]) } else { None };
+        let up = if y > 0 {
+            Some(&img.rgba[(y - 1) * stride..y * stride])
+        } else {
+            None
+        };
         for buf in candidates.iter_mut() {
             buf.clear();
         }
         for (x, &cur) in row.iter().enumerate() {
             let left = if x >= 4 { row[x - 4] } else { 0 };
             let b = up.map(|u| u[x]).unwrap_or(0);
-            let c = if x >= 4 { up.map(|u| u[x - 4]).unwrap_or(0) } else { 0 };
+            let c = if x >= 4 {
+                up.map(|u| u[x - 4]).unwrap_or(0)
+            } else {
+                0
+            };
             candidates[0].push(cur);
             candidates[1].push(cur.wrapping_sub(left));
             candidates[2].push(cur.wrapping_sub(b));
             candidates[3].push(cur.wrapping_sub(((left as u16 + b as u16) / 2) as u8));
             let p = left as i32 + b as i32 - c as i32;
-            let (pa, pb, pc) = ((p - left as i32).abs(), (p - b as i32).abs(), (p - c as i32).abs());
-            let pred = if pa <= pb && pa <= pc { left } else if pb <= pc { b } else { c };
+            let (pa, pb, pc) = (
+                (p - left as i32).abs(),
+                (p - b as i32).abs(),
+                (p - c as i32).abs(),
+            );
+            let pred = if pa <= pb && pa <= pc {
+                left
+            } else if pb <= pc {
+                b
+            } else {
+                c
+            };
             candidates[4].push(cur.wrapping_sub(pred));
         }
         let mut best = 0usize;
@@ -863,7 +1162,13 @@ fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
         let sigma = 0.015 + 0.007 * ((k * 5) % 3) as f32 / 2.0;
         let strength = 0.20 + 0.16 * ((k * 7) % 4) as f32 / 3.0;
         let color_t = clamp01(0.5 + 0.5 * (ang * 0.42 + rad * 1.1).sin());
-        souls.push((rad * ang.cos(), rad * ang.sin(), 1.0 / (sigma * sigma), strength, color_t));
+        souls.push((
+            rad * ang.cos(),
+            rad * ang.sin(),
+            1.0 / (sigma * sigma),
+            strength,
+            color_t,
+        ));
     }
     for y in 0..size {
         for x in 0..size {
@@ -886,13 +1191,18 @@ fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
                 // rim and a few soft soul motes.
                 let veil = 0.010 + 0.020 * smooth(0.97, 0.15, r);
                 layer.over(mix3(teal, azure, 0.35 + 0.25 * iris_t), veil * outer);
-                let sw = 0.5 + 0.5 * (2.0 * ang + 8.0 * r + 0.8 * (3.0 * ang - 5.0 * r).sin()).cos();
+                let sw =
+                    0.5 + 0.5 * (2.0 * ang + 8.0 * r + 0.8 * (3.0 * ang - 5.0 * r).sin()).cos();
                 let env = smooth(0.08, 0.34, r) * smooth(0.92, 0.66, r);
                 let wcol = aurora_gradient(clamp01(0.5 + 0.5 * (2.1 * ang + 5.4 * r).sin()));
                 layer.over(mix3(wcol, frost, 0.06), sw.powf(6.0) * 0.11 * env * outer);
-                let sw2 = 0.5 + 0.5 * (-1.5 * ang + 6.5 * r + 0.7 * (2.0 * ang + 3.0 * r).sin()).cos();
+                let sw2 =
+                    0.5 + 0.5 * (-1.5 * ang + 6.5 * r + 0.7 * (2.0 * ang + 3.0 * r).sin()).cos();
                 let env2 = smooth(0.14, 0.38, r) * smooth(0.90, 0.60, r);
-                layer.over(mix3(indigo, orchid, 0.5 + 0.5 * iris_t), sw2.powf(7.0) * 0.055 * env2 * outer);
+                layer.over(
+                    mix3(indigo, orchid, 0.5 + 0.5 * iris_t),
+                    sw2.powf(7.0) * 0.055 * env2 * outer,
+                );
                 // Dark inner limb adds glass depth, so the rim reads cooler.
                 let limb = (-((r - 0.80) / 0.105).powi(2)).exp();
                 layer.over(deep, limb * 0.10 * outer);
@@ -904,8 +1214,10 @@ fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
                 let glint_r = (-((r - 0.862) / 0.006).powi(2)).exp();
                 let glint_t = 0.35 + 0.65 * (0.5 + 0.5 * (2.0 * ang + 0.7).sin());
                 layer.over(frost, glint_r * glint_t * 0.10 * outer);
-                let lens1 = (-((ang + 2.15) / 0.30).powi(2)).exp() * (-((r - 0.64) / 0.10).powi(2)).exp();
-                let lens2 = (-((ang + 1.72) / 0.12).powi(2)).exp() * (-((r - 0.76) / 0.05).powi(2)).exp();
+                let lens1 =
+                    (-((ang + 2.15) / 0.30).powi(2)).exp() * (-((r - 0.64) / 0.10).powi(2)).exp();
+                let lens2 =
+                    (-((ang + 1.72) / 0.12).powi(2)).exp() * (-((r - 0.76) / 0.05).powi(2)).exp();
                 layer.over(frost, (lens1 * 0.10 + lens2 * 0.11).min(0.20) * outer);
                 for &(px, py, inv_s2, strength, color_t) in &souls {
                     let d2 = (nx - px).powi(2) + (ny - py).powi(2);
@@ -915,13 +1227,19 @@ fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
                     let g = (-d2 * inv_s2).exp();
                     let core = (-d2 * inv_s2 * 9.0).exp();
                     let col = aurora_gradient(color_t);
-                    layer.over(mix3(col, frost, 0.35), (g * 0.05 + core * 0.11) * strength * outer);
+                    layer.over(
+                        mix3(col, frost, 0.35),
+                        (g * 0.05 + core * 0.11) * strength * outer,
+                    );
                 }
             } else {
                 // forcefield_vortex_main: three cool silk ribbons with a quiet
                 // counter-swirl, orbiting soul particles and the fine double rim.
                 let veil = 0.008 + 0.018 * smooth(0.97, 0.12, r);
-                layer.over(mix3(indigo, orchid, 0.5 + 0.5 * (ang + 2.0 * r).sin()), veil * outer);
+                layer.over(
+                    mix3(indigo, orchid, 0.5 + 0.5 * (ang + 2.0 * r).sin()),
+                    veil * outer,
+                );
                 let phase1 = 3.0 * ang + 11.0 * r + 1.15 * (2.0 * ang - 4.2 * r).sin();
                 let arm1 = (0.5 + 0.5 * phase1.cos()).powf(4.5);
                 let env1 = smooth(0.04, 0.26, r) * (1.0 - smooth(0.68, 0.92, r));
@@ -931,7 +1249,9 @@ fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
                 let phase2 = -2.0 * ang + 8.0 * r + 0.8 * (3.0 * ang + 4.5 * r).sin();
                 let arm2 = (0.5 + 0.5 * phase2.cos()).powf(5.0);
                 let env2 = smooth(0.09, 0.32, r) * (1.0 - smooth(0.58, 0.86, r));
-                let col2 = aurora_gradient(clamp01(0.18 + 0.55 * (0.5 + 0.5 * (-1.1 * ang + 3.5 * r).sin())));
+                let col2 = aurora_gradient(clamp01(
+                    0.18 + 0.55 * (0.5 + 0.5 * (-1.1 * ang + 3.5 * r).sin()),
+                ));
                 layer.over(mix3(col2, frost, 0.04), arm2 * 0.10 * env2 * outer);
                 let phase3 = 5.0 * ang + 14.0 * r + 1.3 * (1.5 * ang + 3.0 * r).sin();
                 let arm3 = (0.5 + 0.5 * phase3.cos()).powf(7.0);
@@ -956,7 +1276,10 @@ fn forcefield_pixels(which: usize, size: u32) -> Vec<u8> {
                     let core = (-d2 * inv_s2 * 9.0).exp();
                     let col = aurora_gradient(color_t);
                     layer.glow(col, g * 0.10 * strength * soul_env * outer);
-                    layer.over(mix3(col, frost, 0.42), core * 0.20 * strength * soul_env * outer);
+                    layer.over(
+                        mix3(col, frost, 0.42),
+                        core * 0.20 * strength * soul_env * outer,
+                    );
                 }
             }
             // Stay a very translucent bubble at every point (at most 36% alpha).
@@ -1037,7 +1360,8 @@ pub fn encode_dds_dxt5(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
                 a_pal[0] = a_max;
                 a_pal[1] = a_min;
                 for i in 1..=6 {
-                    a_pal[i + 1] = (((7 - i) as u32 * a_max as u32 + i as u32 * a_min as u32 + 3) / 7) as u8;
+                    a_pal[i + 1] =
+                        (((7 - i) as u32 * a_max as u32 + i as u32 * a_min as u32 + 3) / 7) as u8;
                 }
             }
             let mut bits: u64 = 0;
@@ -1062,7 +1386,11 @@ pub fn encode_dds_dxt5(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
             let mut hi_l = f32::MIN;
             let mut cols = [[0.0f32; 3]; 16];
             for (i, p) in px.iter().enumerate() {
-                let c = [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0];
+                let c = [
+                    p[0] as f32 / 255.0,
+                    p[1] as f32 / 255.0,
+                    p[2] as f32 / 255.0,
+                ];
                 cols[i] = c;
                 let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
                 if l < lo_l {
@@ -1150,12 +1478,12 @@ const UI_NEUTRAL_RAMP: [[f32; 3]; 9] = [
 /// Miden accent hues in degrees, in rising order, and their colours.
 const UI_ACCENT_HUES: [f32; 6] = [38.0, 148.0, 172.0, 208.0, 258.0, 342.0];
 const UI_ACCENT_COLS: [[f32; 3]; 6] = [
-    [0.98, 0.78, 0.42], // amber
+    [0.98, 0.78, 0.42],    // amber
     [0.353, 0.851, 0.541], // mint
     [0.561, 0.890, 0.816], // teal
-    [0.50, 0.76, 1.0],   // sky
-    [0.761, 0.651, 1.0], // violet
-    [0.96, 0.50, 0.62],  // rose
+    [0.50, 0.76, 1.0],     // sky
+    [0.761, 0.651, 1.0],   // violet
+    [0.96, 0.50, 0.62],    // rose
 ];
 
 fn rgb_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
@@ -1198,7 +1526,11 @@ fn ui_style_pixel(r: f32, g: f32, b: f32, a: u8) -> [u8; 4] {
         let mut base = UI_ACCENT_COLS[0];
         for k in 0..6 {
             let h0 = UI_ACCENT_HUES[k];
-            let h1 = if k == 5 { UI_ACCENT_HUES[0] + 360.0 } else { UI_ACCENT_HUES[k + 1] };
+            let h1 = if k == 5 {
+                UI_ACCENT_HUES[0] + 360.0
+            } else {
+                UI_ACCENT_HUES[k + 1]
+            };
             let hh = if h < h0 && k == 5 { h + 360.0 } else { h };
             if hh >= h0 && hh <= h1 {
                 let c0 = UI_ACCENT_COLS[k];
@@ -1213,7 +1545,11 @@ fn ui_style_pixel(r: f32, g: f32, b: f32, a: u8) -> [u8; 4] {
         c = mix3(c, frost, ((v - 0.78) / 0.22).clamp(0.0, 1.0) * 0.50);
         let shadow = [0.045, 0.060, 0.085];
         c = mix3(c, shadow, (1.0 - v * 2.4).clamp(0.0, 1.0) * 0.45);
-        [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0)]
+        [
+            c[0].clamp(0.0, 1.0),
+            c[1].clamp(0.0, 1.0),
+            c[2].clamp(0.0, 1.0),
+        ]
     };
     let lum_out = 0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2];
     // Dark glass panels sit near 75% alpha, bright glyphs near 88%:
@@ -1256,7 +1592,13 @@ fn style_ui_palette_png(original: &[u8]) -> Option<Vec<u8>> {
         let data = &original[pos + 8..pos + 8 + len];
         match kind {
             b"IHDR" => {
-                if len != 13 || !matches!(data[8], 1 | 2 | 4 | 8) || data[9] != 3 || data[10] != 0 || data[11] != 0 || data[12] != 0 {
+                if len != 13
+                    || !matches!(data[8], 1 | 2 | 4 | 8)
+                    || data[9] != 3
+                    || data[10] != 0
+                    || data[11] != 0
+                    || data[12] != 0
+                {
                     return None;
                 }
                 ihdr = Some(data);
@@ -1282,7 +1624,12 @@ fn style_ui_palette_png(original: &[u8]) -> Option<Vec<u8>> {
     let mut new_trns = Vec::with_capacity(entries);
     for i in 0..entries {
         let a = trns.and_then(|t| t.get(i)).copied().unwrap_or(255);
-        let p = ui_style_pixel(plte[i * 3] as f32 / 255.0, plte[i * 3 + 1] as f32 / 255.0, plte[i * 3 + 2] as f32 / 255.0, a);
+        let p = ui_style_pixel(
+            plte[i * 3] as f32 / 255.0,
+            plte[i * 3 + 1] as f32 / 255.0,
+            plte[i * 3 + 2] as f32 / 255.0,
+            a,
+        );
         new_plte.extend_from_slice(&p[..3]);
         new_trns.push(p[3]);
     }
@@ -1313,10 +1660,19 @@ pub fn style_ui_png(original: &[u8]) -> Option<Vec<u8>> {
     }
     let mut rgba = vec![0u8; img.rgba.len()];
     for (src, dst) in img.rgba.chunks_exact(4).zip(rgba.chunks_exact_mut(4)) {
-        let out = ui_style_pixel(src[0] as f32 / 255.0, src[1] as f32 / 255.0, src[2] as f32 / 255.0, src[3]);
+        let out = ui_style_pixel(
+            src[0] as f32 / 255.0,
+            src[1] as f32 / 255.0,
+            src[2] as f32 / 255.0,
+            src[3],
+        );
         dst.copy_from_slice(&out);
     }
-    let styled = Image { w: img.w, h: img.h, rgba };
+    let styled = Image {
+        w: img.w,
+        h: img.h,
+        rgba,
+    };
     Some(encode_small_png(&styled, UI_MARKER))
 }
 
@@ -1332,7 +1688,9 @@ mod tests {
         rels.sort_unstable();
         rels.dedup();
         assert_eq!(rels.len(), EMOTE_SPECS.len(), "no duplicate texture paths");
-        assert!(EMOTE_SPECS.iter().all(|s| !s.rel.starts_with("TenFoot") && !s.rel.contains("Editor/TenFoot")));
+        assert!(EMOTE_SPECS
+            .iter()
+            .all(|s| !s.rel.starts_with("TenFoot") && !s.rel.contains("Editor/TenFoot")));
     }
 
     #[test]
@@ -1358,9 +1716,15 @@ mod tests {
         let a = |x: u32, y: u32| decoded.rgba[((y * 400 + x) * 4 + 3) as usize];
         assert_eq!(a(0, 0), 0, "corners are transparent outside the circle");
         let disc = a(200, 70);
-        assert!((40..=110).contains(&disc), "disc fill stays very translucent: {disc}");
+        assert!(
+            (40..=110).contains(&disc),
+            "disc fill stays very translucent: {disc}"
+        );
         let medallion = a(200, 115);
-        assert!((80..=190).contains(&medallion), "hub is translucent glass: {medallion}");
+        assert!(
+            (80..=190).contains(&medallion),
+            "hub is translucent glass: {medallion}"
+        );
         assert!(a(394, 200) > 140, "hairline rim is crisp: {}", a(394, 200));
         // The Miden logo is gone: the centre hub holds no bright, near-opaque pixels.
         let mut bright_center = 0usize;
@@ -1381,20 +1745,38 @@ mod tests {
         assert_eq!(bright_center, 0, "the centre hub has no logo");
         let i = ((200 * 400 + 200) * 4) as usize;
         let center_alpha = decoded.rgba[i + 3];
-        assert!((100..=170).contains(&center_alpha), "centre hub is clean translucent glass: {center_alpha}");
+        assert!(
+            (100..=170).contains(&center_alpha),
+            "centre hub is clean translucent glass: {center_alpha}"
+        );
     }
 
     #[test]
     fn selected_and_highlight_textures_are_translucent() {
         let grad = png::decode(&render_emote(EmoteKind::SelectedGradient, 183, 141, None)).unwrap();
         let max_a = grad.rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
-        assert!(max_a <= 178 && max_a >= 100, "selected gradient alpha {max_a}");
+        assert!(
+            max_a <= 178 && max_a >= 100,
+            "selected gradient alpha {max_a}"
+        );
         let line = png::decode(&render_emote(EmoteKind::SelectedLine, 22, 134, None)).unwrap();
         let max_line = line.rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
-        assert!(max_line <= 235 && max_line >= 120, "selected line alpha {max_line}");
+        assert!(
+            max_line <= 235 && max_line >= 120,
+            "selected line alpha {max_line}"
+        );
         // Recoloured originals keep their alpha shape but are capped at 70%.
-        let orig = Image { w: 8, h: 8, rgba: [255, 140, 40, 255].repeat(64) };
-        let bytes = render_emote(EmoteKind::EditorHighlight, 8, 8, Some(&encode_png(&orig, "orig")));
+        let orig = Image {
+            w: 8,
+            h: 8,
+            rgba: [255, 140, 40, 255].repeat(64),
+        };
+        let bytes = render_emote(
+            EmoteKind::EditorHighlight,
+            8,
+            8,
+            Some(&encode_png(&orig, "orig")),
+        );
         let back = png::decode(&bytes).unwrap();
         let max_hl = back.rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
         assert!(max_hl <= 178 && max_hl >= 150, "highlight alpha {max_hl}");
@@ -1405,7 +1787,9 @@ mod tests {
         let src = Image {
             w: 4,
             h: 1,
-            rgba: vec![255, 255, 255, 255, 18, 22, 30, 255, 230, 60, 60, 255, 0, 0, 0, 0],
+            rgba: vec![
+                255, 255, 255, 255, 18, 22, 30, 255, 230, 60, 60, 255, 0, 0, 0, 0,
+            ],
         };
         let bytes = style_ui_png(&encode_png(&src, "plain")).expect("styled PNG");
         assert!(has_ui_marker(&bytes));
@@ -1415,17 +1799,42 @@ mod tests {
         let white = &back.rgba[0..4];
         let dark = &back.rgba[4..8];
         let red = &back.rgba[8..12];
-        assert!(white[3] >= 200 && white[3] <= 235, "bright glyph is frosted, not opaque: {white:?}");
-        assert!(white[0] > 180 && white[1] > 200, "bright glyph is Miden frost white: {white:?}");
-        assert!(dark[3] >= 170 && dark[3] <= 200, "dark panel is translucent glass: {dark:?}");
-        assert!(dark[0] < 40 && dark[1] < 50, "dark panel keeps its depth: {dark:?}");
-        assert!(red[0] > red[2] && red[3] >= 190 && red[3] <= 230, "red maps to a Miden rose accent: {red:?}");
-        assert_eq!(&back.rgba[12..16], &[0, 0, 0, 0], "transparent stays transparent");
+        assert!(
+            white[3] >= 200 && white[3] <= 235,
+            "bright glyph is frosted, not opaque: {white:?}"
+        );
+        assert!(
+            white[0] > 180 && white[1] > 200,
+            "bright glyph is Miden frost white: {white:?}"
+        );
+        assert!(
+            dark[3] >= 170 && dark[3] <= 200,
+            "dark panel is translucent glass: {dark:?}"
+        );
+        assert!(
+            dark[0] < 40 && dark[1] < 50,
+            "dark panel keeps its depth: {dark:?}"
+        );
+        assert!(
+            red[0] > red[2] && red[3] >= 190 && red[3] <= 230,
+            "red maps to a Miden rose accent: {red:?}"
+        );
+        assert_eq!(
+            &back.rgba[12..16],
+            &[0, 0, 0, 0],
+            "transparent stays transparent"
+        );
     }
 
     #[test]
     fn palette_ui_pngs_keep_their_stream_and_restyle_the_palette_only() {
-        let src = Image { w: 4, h: 1, rgba: vec![255, 255, 255, 255, 18, 22, 30, 255, 230, 60, 60, 255, 0, 0, 0, 0] };
+        let src = Image {
+            w: 4,
+            h: 1,
+            rgba: vec![
+                255, 255, 255, 255, 18, 22, 30, 255, 230, 60, 60, 255, 0, 0, 0, 0,
+            ],
+        };
         let original = encode_png_palette(&src, "Roblox").expect("palette PNG");
         let styled = style_ui_png(&original).expect("styled palette PNG");
         assert!(has_ui_marker(&styled));
@@ -1443,8 +1852,17 @@ mod tests {
             }
             out
         };
-        assert_eq!(idat(&original), idat(&styled), "palette index stream is untouched");
-        assert!(styled.len() <= original.len() + 40, "palette styling adds only the marker: {} -> {}", original.len(), styled.len());
+        assert_eq!(
+            idat(&original),
+            idat(&styled),
+            "palette index stream is untouched"
+        );
+        assert!(
+            styled.len() <= original.len() + 40,
+            "palette styling adds only the marker: {} -> {}",
+            original.len(),
+            styled.len()
+        );
         let before = png::decode(&original).unwrap();
         let after = png::decode(&styled).unwrap();
         assert_eq!((after.w, after.h), (4, 1));
@@ -1457,25 +1875,39 @@ mod tests {
         for which in [0, 1] {
             let rgba = forcefield_pixels(which, 256);
             let max_a = rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
-            assert!(max_a <= 94, "bubble {which} alpha must stay very translucent (36% cap): {max_a}");
-            assert!(max_a >= 55, "bubble {which} keeps a clear soft rim: {max_a}");
+            assert!(
+                max_a <= 94,
+                "bubble {which} alpha must stay very translucent (36% cap): {max_a}"
+            );
+            assert!(
+                max_a >= 55,
+                "bubble {which} keeps a clear soft rim: {max_a}"
+            );
             let visible: Vec<&[u8]> = rgba.chunks_exact(4).filter(|p| p[3] > 0).collect();
             let avg = visible.iter().map(|p| p[3] as f32).sum::<f32>() / visible.len() as f32;
-            assert!(avg < 35.0, "bubble {which} stays very light overall: average alpha {avg}");
+            assert!(
+                avg < 35.0,
+                "bubble {which} stays very light overall: average alpha {avg}"
+            );
             assert_eq!(rgba[3], 0, "corners stay transparent");
         }
         for &(name, ref bytes) in forcefield_files() {
             assert!(name.starts_with("forcefield_"));
             assert_eq!(&bytes[..4], b"DDS ");
-            assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 0x0008_1007);
+            assert_eq!(
+                u32::from_le_bytes(bytes[8..12].try_into().unwrap()),
+                0x0008_1007
+            );
             assert_eq!(u32::from_le_bytes(bytes[12..16].try_into().unwrap()), 512);
             assert_eq!(u32::from_le_bytes(bytes[16..20].try_into().unwrap()), 512);
             assert_eq!(&bytes[84..88], b"DXT5");
             assert_eq!(bytes.len(), 128 + 128 * 128 * 16);
-            assert!(has_forcefield_marker(&bytes), "{name} carries the ForceField marker");
+            assert!(
+                has_forcefield_marker(&bytes),
+                "{name} carries the ForceField marker"
+            );
             assert_eq!(&bytes[32..48], &FORCEFIELD_MAGIC[..]);
             assert!(bytes[128..].iter().any(|&b| b != 0));
         }
     }
-
 }

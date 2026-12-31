@@ -24,7 +24,12 @@ pub struct OptimizeOptions<'a> {
 
 impl<'a> OptimizeOptions<'a> {
     pub fn new(backup_dir: Option<&'a Path>) -> Self {
-        Self { backup_dir, clean_logs: true, apply_tweaks: true, font_cache: None }
+        Self {
+            backup_dir,
+            clean_logs: true,
+            apply_tweaks: true,
+            font_cache: None,
+        }
     }
 
     /// Use a different folder for the built-in font cache (tests).
@@ -123,7 +128,11 @@ impl Batch {
         if self.items > 0 {
             report.removed_bytes += self.bytes;
             report.removed_items += self.items;
-            report.step(format!("{label} ({} items, {})", self.items, human_bytes(self.bytes)));
+            report.step(format!(
+                "{label} ({} items, {})",
+                self.items,
+                human_bytes(self.bytes)
+            ));
         }
     }
 }
@@ -171,7 +180,15 @@ fn count_files(dir: &Path) -> usize {
 fn clean_ssl(install: &Install, report: &mut Report) {
     let mut dirs = vec![install.ssl()];
     if install.platform == Platform::MacOs {
-        dirs.push(install.root.join("MacOS").join("RobloxPlayerInstaller.app").join("Contents").join("Resources").join("ssl"));
+        dirs.push(
+            install
+                .root
+                .join("MacOS")
+                .join("RobloxPlayerInstaller.app")
+                .join("Contents")
+                .join("Resources")
+                .join("ssl"),
+        );
     }
     let mut batch = Batch::default();
     for dir in dirs {
@@ -194,7 +211,10 @@ fn clean_extra_content(install: &Install, report: &mut Report) {
         if let Some(bytes) = remove_path(&path) {
             report.removed_bytes += bytes;
             report.removed_items += 1;
-            report.step(format!("Removed ExtraContent/{name} ({})", human_bytes(bytes)));
+            report.step(format!(
+                "Removed ExtraContent/{name} ({})",
+                human_bytes(bytes)
+            ));
         }
     }
 
@@ -216,7 +236,10 @@ fn clean_extra_content(install: &Install, report: &mut Report) {
     for (dir, keep) in [
         (lua.clone(), &["Packages"][..]),
         (lua.join("Packages"), &["_Index"][..]),
-        (lua.join("Packages").join("_Index"), rules::EXTRA_LUAPACKAGE_KEEP),
+        (
+            lua.join("Packages").join("_Index"),
+            rules::EXTRA_LUAPACKAGE_KEEP,
+        ),
     ] {
         if let Ok(entries) = fs::read_dir(&dir) {
             for entry in entries.flatten() {
@@ -236,7 +259,11 @@ fn clean_shaders(install: &Install, report: &mut Report) {
         return;
     }
     let entries: Vec<(String, PathBuf)> = fs::read_dir(&dir)
-        .map(|rd| rd.flatten().map(|e| (e.file_name().to_string_lossy().to_string(), e.path())).collect())
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| (e.file_name().to_string_lossy().to_string(), e.path()))
+                .collect()
+        })
         .unwrap_or_default();
     let names: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
     let plan = rules::choose_shaders(install.platform, &names);
@@ -249,7 +276,11 @@ fn clean_shaders(install: &Install, report: &mut Report) {
     if batch.items > 0 {
         report.removed_bytes += batch.bytes;
         report.removed_items += batch.items;
-        report.step(format!("Trimmed shaders to {} only ({})", plan.active, human_bytes(batch.bytes)));
+        report.step(format!(
+            "Trimmed shaders to {} only ({})",
+            plan.active,
+            human_bytes(batch.bytes)
+        ));
     }
 }
 
@@ -290,10 +321,17 @@ fn config_whitespace_gap(install: &Install) -> (u64, u64) {
     let mut bytes = 0u64;
     let mut items = 0u64;
     for dir in rules::CONFIG_KEEP {
-        let Ok(entries) = fs::read_dir(root.join(dir)) else { continue };
+        let Ok(entries) = fs::read_dir(root.join(dir)) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
-            if !path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("json")).unwrap_or(false) {
+            if !path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("json"))
+                .unwrap_or(false)
+            {
                 continue;
             }
             let Ok(data) = fs::read(&path) else { continue };
@@ -311,10 +349,17 @@ fn compact_configs(install: &Install, report: &mut Report) {
     let mut saved = 0u64;
     let mut count = 0u64;
     for dir in rules::CONFIG_KEEP {
-        let Ok(entries) = fs::read_dir(root.join(dir)) else { continue };
+        let Ok(entries) = fs::read_dir(root.join(dir)) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
-            if !path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("json")).unwrap_or(false) {
+            if !path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("json"))
+                .unwrap_or(false)
+            {
                 continue;
             }
             let Ok(data) = fs::read(&path) else { continue };
@@ -330,7 +375,9 @@ fn compact_configs(install: &Install, report: &mut Report) {
     if count > 0 {
         report.removed_bytes += saved;
         report.removed_items += count;
-        report.step(format!("Compacted {count} Roblox config files ({saved} bytes lighter)"));
+        report.step(format!(
+            "Compacted {count} Roblox config files ({saved} bytes lighter)"
+        ));
     }
 }
 
@@ -348,7 +395,10 @@ fn clean_content(install: &Install, report: &mut Report) {
     for rel in rules::CONFIG_JUNK_FILES {
         batch.purge(&content.join("configs").join(rel));
     }
-    for name in rules::STUDIO_TEXTURE_DIRS.iter().chain(rules::TEXTURE_JUNK_DIRS) {
+    for name in rules::STUDIO_TEXTURE_DIRS
+        .iter()
+        .chain(rules::TEXTURE_JUNK_DIRS)
+    {
         batch.purge(&textures.join(name));
     }
     for name in rules::STUDIO_TEXTURE_FILES {
@@ -372,7 +422,10 @@ fn clean_content(install: &Install, report: &mut Report) {
             }
         }
     }
-    batch.report(report, "Removed Studio, sky, water, particle and unused player files");
+    batch.report(
+        report,
+        "Removed Studio, sky, water, particle and unused player files",
+    );
 }
 
 /// Erase only the `content/avatar` folders and files named in
@@ -392,7 +445,10 @@ fn clean_avatar(install: &Install, report: &mut Report) {
     for rel in rules::COMPOSITING_ERASE_FILES {
         batch.purge(&dir.join("compositing").join(rel));
     }
-    batch.report(report, "Erased eraseremove.zip Avatar files (kept every unlisted Avatar file)");
+    batch.report(
+        report,
+        "Erased eraseremove.zip Avatar files (kept every unlisted Avatar file)",
+    );
 }
 
 /// Erase the font families Roblox ships inside `content/fonts` that the player
@@ -410,9 +466,13 @@ fn clean_content_fonts(install: &Install, font_cache: &Path, report: &mut Report
     }
     let saved = payload::cache_roblox_builtin_fonts(install, font_cache);
     if saved > 0 {
-        report.step(format!("Saved {saved} built-in Roblox fonts to Miden's font cache"));
+        report.step(format!(
+            "Saved {saved} built-in Roblox fonts to Miden's font cache"
+        ));
     }
-    let Ok(entries) = fs::read_dir(&dir) else { return };
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return;
+    };
     let mut batch = Batch::default();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
@@ -423,13 +483,19 @@ fn clean_content_fonts(install: &Install, font_cache: &Path, report: &mut Report
                     let fname = f.file_name().to_string_lossy().to_string();
                     // The mapped family files written by ensure_font_families
                     // stay; any other shipped family is erased.
-                    let mapped = fname.strip_suffix(".json").map(|stem| rules::FONT_FAMILIES.contains(&stem)).unwrap_or(false);
+                    let mapped = fname
+                        .strip_suffix(".json")
+                        .map(|stem| rules::FONT_FAMILIES.contains(&stem))
+                        .unwrap_or(false);
                     if format!("families/{fname}") != rules::FONT_FAMILY_KEEP && !mapped {
                         batch.purge(&f.path());
                     }
                 }
             }
-            if fs::read_dir(&path).map(|mut r| r.next().is_none()).unwrap_or(false) {
+            if fs::read_dir(&path)
+                .map(|mut r| r.next().is_none())
+                .unwrap_or(false)
+            {
                 batch.purge(&path);
             }
         } else if !payload::FONT_SLOTS.contains(&name.as_str()) {
@@ -487,7 +553,9 @@ fn ensure_font_families(install: &Install, report: &mut Report) {
     if failed {
         report.note("Could not write the Roblox font families; run Miden as administrator");
     } else if written > 0 {
-        report.step(format!("Merged {written} Roblox font families with Miden's font for in-game text"));
+        report.step(format!(
+            "Merged {written} Roblox font families with Miden's font for in-game text"
+        ));
     }
 }
 
@@ -501,23 +569,37 @@ fn families_match(install: &Install) -> bool {
     }
     rules::FONT_FAMILIES.iter().all(|name| {
         let want = payload::mapped_family_json(name);
-        fs::read(dir.join(format!("{name}.json"))).map(|b| b == want.as_bytes()).unwrap_or(false)
+        fs::read(dir.join(format!("{name}.json")))
+            .map(|b| b == want.as_bytes())
+            .unwrap_or(false)
     })
 }
 
 /// (bytes, items) of font junk still inside `content/fonts`.
 fn font_junk_in(dir: &Path, rel: &str, bytes: &mut u64, items: &mut u64) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
-        let rel_path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+        let rel_path = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
         let path = entry.path();
         if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
             font_junk_in(&path, &rel_path, bytes, items);
-            if fs::read_dir(&path).map(|mut r| r.next().is_none()).unwrap_or(false) {
+            if fs::read_dir(&path)
+                .map(|mut r| r.next().is_none())
+                .unwrap_or(false)
+            {
                 *items += 1;
             }
-        } else if !payload::FONT_SLOTS.contains(&rel_path.as_str()) && rel_path != rules::FONT_FAMILY_KEEP && !is_mapped_family(&rel_path) {
+        } else if !payload::FONT_SLOTS.contains(&rel_path.as_str())
+            && rel_path != rules::FONT_FAMILY_KEEP
+            && !is_mapped_family(&rel_path)
+        {
             *bytes += path_size(&path);
             *items += 1;
         }
@@ -595,10 +677,17 @@ fn load_runtime_absent(install: &Install) -> Vec<String> {
         if version_hash(&install.version).is_none() {
             return Vec::new();
         }
-        if let Some(saved) = crate::win::reg_get_sz(crate::win::RegRoot::CurrentUser, RUNTIME_ABSENT_KEY, RUNTIME_ABSENT_VALUE) {
+        if let Some(saved) = crate::win::reg_get_sz(
+            crate::win::RegRoot::CurrentUser,
+            RUNTIME_ABSENT_KEY,
+            RUNTIME_ABSENT_VALUE,
+        ) {
             let mut lines = saved.lines();
             if lines.next() == Some(install.version.as_str()) {
-                return lines.filter(|line| !line.is_empty()).map(str::to_string).collect();
+                return lines
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_string)
+                    .collect();
             }
         }
     }
@@ -615,14 +704,23 @@ fn save_runtime_absent(install: &Install, absent: &[String]) {
             return;
         }
         if absent.is_empty() {
-            let _ = crate::win::reg_delete_value(crate::win::RegRoot::CurrentUser, RUNTIME_ABSENT_KEY, RUNTIME_ABSENT_VALUE);
+            let _ = crate::win::reg_delete_value(
+                crate::win::RegRoot::CurrentUser,
+                RUNTIME_ABSENT_KEY,
+                RUNTIME_ABSENT_VALUE,
+            );
         } else {
             let mut data = install.version.clone();
             for rel in absent {
                 data.push('\n');
                 data.push_str(rel);
             }
-            let _ = crate::win::reg_set_sz(crate::win::RegRoot::CurrentUser, RUNTIME_ABSENT_KEY, RUNTIME_ABSENT_VALUE, &data);
+            let _ = crate::win::reg_set_sz(
+                crate::win::RegRoot::CurrentUser,
+                RUNTIME_ABSENT_KEY,
+                RUNTIME_ABSENT_VALUE,
+                &data,
+            );
         }
     }
     #[cfg(not(windows))]
@@ -637,7 +735,9 @@ fn runtime_missing_except(install: &Install, absent: &[String]) -> Vec<&'static 
     AVATAR_RUNTIME_FILES
         .iter()
         .copied()
-        .filter(|rel| !install.root.join(rel).is_file() && !absent.iter().any(|old| old.as_str() == *rel))
+        .filter(|rel| {
+            !install.root.join(rel).is_file() && !absent.iter().any(|old| old.as_str() == *rel)
+        })
         .collect()
 }
 
@@ -672,7 +772,9 @@ fn copy_missing_tree(src: &Path, dst: &Path) -> usize {
 #[cfg(windows)]
 /// Same as `copy_missing_tree`, skipping entries whose name matches `skip`.
 fn copy_missing_tree_filtered(src: &Path, dst: &Path, skip: &dyn Fn(&str) -> bool) -> usize {
-    let Ok(entries) = fs::read_dir(src) else { return 0 };
+    let Ok(entries) = fs::read_dir(src) else {
+        return 0;
+    };
     let mut copied = 0usize;
     for entry in entries.flatten() {
         let from = entry.path();
@@ -713,7 +815,8 @@ fn find_file(root: &Path, name: &str, depth: usize) -> Option<PathBuf> {
             dirs.push(path);
         }
     }
-    dirs.into_iter().find_map(|d| find_file(&d, name, depth - 1))
+    dirs.into_iter()
+        .find_map(|d| find_file(&d, name, depth - 1))
 }
 
 #[cfg(windows)]
@@ -733,7 +836,11 @@ fn find_dir(root: &Path, name: &str, depth: usize) -> Option<PathBuf> {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            if entry.file_name().to_string_lossy().eq_ignore_ascii_case(name) {
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(name)
+            {
                 return Some(path);
             }
             dirs.push(path);
@@ -747,7 +854,9 @@ fn fetch_roblox_package(version: &str, package: &str, work: &Path) -> Option<Pat
     let zip = work.join(format!("{package}.zip"));
     let out = work.join(package);
     let path = format!("/{version}-{package}.zip");
-    if crate::win::download_file("setup.rbxcdn.com", &path, &zip).is_ok() && crate::ops::extract_zip(&zip, &out) {
+    if crate::win::download_file("setup.rbxcdn.com", &path, &zip).is_ok()
+        && crate::ops::extract_zip(&zip, &out)
+    {
         Some(out)
     } else {
         None
@@ -772,7 +881,9 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
     {
         let content = install.content();
         let extra = install.extra_content();
-        let work = std::env::temp_dir().join("Miden").join(format!("launch-runtime-{}", std::process::id()));
+        let work = std::env::temp_dir()
+            .join("Miden")
+            .join(format!("launch-runtime-{}", std::process::id()));
         let _ = remove_path(&work);
         let _ = fs::create_dir_all(&work);
         let mut restored = 0usize;
@@ -795,11 +906,17 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
                         if src.is_dir() {
                             let prefix = format!("{dir}/");
                             let skip = |name: &str| {
-                                rules::CONFIG_JUNK_FILES
-                                    .iter()
-                                    .any(|rel| rel.strip_prefix(&prefix).map(|junk| junk == name).unwrap_or(false))
+                                rules::CONFIG_JUNK_FILES.iter().any(|rel| {
+                                    rel.strip_prefix(&prefix)
+                                        .map(|junk| junk == name)
+                                        .unwrap_or(false)
+                                })
                             };
-                            restored += copy_missing_tree_filtered(&src, &content.join("configs").join(dir), &skip);
+                            restored += copy_missing_tree_filtered(
+                                &src,
+                                &content.join("configs").join(dir),
+                                &skip,
+                            );
                         }
                     }
                 }
@@ -840,7 +957,10 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
             match fetch("extracontent-luapackages") {
                 Some(out) => {
                     if let Some(src) = find_dir(&out, "BuilderIcons", 5) {
-                        restored += copy_missing_tree(&src, &extra.join("LuaPackages/Packages/_Index/BuilderIcons"));
+                        restored += copy_missing_tree(
+                            &src,
+                            &extra.join("LuaPackages/Packages/_Index/BuilderIcons"),
+                        );
                     }
                 }
                 None => failed = true,
@@ -848,7 +968,11 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
         }
 
         // Only the two app shells; every other model pack stays out.
-        let model_missing: Vec<&str> = missing.iter().copied().filter(|rel| rel.starts_with("ExtraContent/models/")).collect();
+        let model_missing: Vec<&str> = missing
+            .iter()
+            .copied()
+            .filter(|rel| rel.starts_with("ExtraContent/models/"))
+            .collect();
         if !model_missing.is_empty() {
             match fetch("extracontent-models") {
                 Some(out) => {
@@ -858,7 +982,10 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
                             continue;
                         }
                         match find_dir(&out, name, 3) {
-                            Some(src) => restored += copy_missing_tree(&src, &extra.join("models").join(name)),
+                            Some(src) => {
+                                restored +=
+                                    copy_missing_tree(&src, &extra.join("models").join(name))
+                            }
                             None => failed = true,
                         }
                     }
@@ -908,13 +1035,19 @@ fn purge_old_versions(install: &Install, report: &mut Report) {
     }
     // Never delete a folder while Roblox is running or updating.
     #[cfg(windows)]
-    if ["RobloxPlayerBeta.exe", "RobloxPlayerInstaller.exe", "RobloxPlayerLauncher.exe"]
-        .iter()
-        .any(|name| !crate::win::processes_named(name).is_empty())
+    if [
+        "RobloxPlayerBeta.exe",
+        "RobloxPlayerInstaller.exe",
+        "RobloxPlayerLauncher.exe",
+    ]
+    .iter()
+    .any(|name| !crate::win::processes_named(name).is_empty())
     {
         return;
     }
-    let Some(parent) = install.root.parent() else { return };
+    let Some(parent) = install.root.parent() else {
+        return;
+    };
     let entries = match fs::read_dir(parent) {
         Ok(e) => e,
         Err(_) => return,
@@ -948,7 +1081,10 @@ fn purge_old_versions(install: &Install, report: &mut Report) {
     if folders > 0 {
         report.removed_bytes += batch.bytes;
         report.removed_items += folders;
-        report.step(format!("Removed {folders} old Roblox version folder(s) ({})", human_bytes(batch.bytes)));
+        report.step(format!(
+            "Removed {folders} old Roblox version folder(s) ({})",
+            human_bytes(batch.bytes)
+        ));
     }
 }
 
@@ -979,7 +1115,13 @@ pub fn settings_match(install: &Install) -> bool {
 // ---------- Fonts and BuilderIcons ----------
 
 fn builder_icons_dir(install: &Install) -> PathBuf {
-    install.extra_content().join("LuaPackages").join("Packages").join("_Index").join("BuilderIcons").join("BuilderIcons")
+    install
+        .extra_content()
+        .join("LuaPackages")
+        .join("Packages")
+        .join("_Index")
+        .join("BuilderIcons")
+        .join("BuilderIcons")
 }
 
 fn builder_icons_path(install: &Install) -> PathBuf {
@@ -1008,10 +1150,14 @@ fn install_builder_icons(install: &Install, report: &mut Report) {
     clear_readonly(&path);
     match fs::write(&path, assets::BUILDER_ICONS) {
         Ok(()) => {
-            let saved = old.map(|o| (o.len() as u64).saturating_sub(assets::BUILDER_ICONS.len() as u64)).unwrap_or(0);
+            let saved = old
+                .map(|o| (o.len() as u64).saturating_sub(assets::BUILDER_ICONS.len() as u64))
+                .unwrap_or(0);
             if saved > 0 {
                 report.removed_bytes += saved;
-                report.step(format!("Compacted BuilderIcons.json ({saved} bytes lighter)"));
+                report.step(format!(
+                    "Compacted BuilderIcons.json ({saved} bytes lighter)"
+                ));
             }
         }
         Err(_) => report.note("Could not write BuilderIcons.json; run Miden as administrator"),
@@ -1029,13 +1175,21 @@ fn fitted_font(bytes: Vec<u8>) -> Vec<u8> {
     payload::fit_font_to_default(&bytes).unwrap_or(bytes)
 }
 
-fn font_bytes_for(install: &Install, source: &payload::FontSource, slot: usize, backup_dir: Option<&Path>, font_cache: &Path) -> Option<Vec<u8>> {
+fn font_bytes_for(
+    install: &Install,
+    source: &payload::FontSource,
+    slot: usize,
+    backup_dir: Option<&Path>,
+    font_cache: &Path,
+) -> Option<Vec<u8>> {
     match source {
         payload::FontSource::Outfit => Some(assets::FONT_OUTFIT.to_vec()),
         payload::FontSource::Minimal => Some(assets::FONT_MINIMAL.to_vec()),
         payload::FontSource::Original => {
             let dir = backup_dir?;
-            fs::read(dir.join("Fonts").join(payload::FONT_SLOTS[slot])).ok().map(fitted_font)
+            fs::read(dir.join("Fonts").join(payload::FONT_SLOTS[slot]))
+                .ok()
+                .map(fitted_font)
         }
         payload::FontSource::Roblox(name) => {
             let choice = payload::font_choice(name)?;
@@ -1046,7 +1200,9 @@ fn font_bytes_for(install: &Install, source: &payload::FontSource, slot: usize, 
                 .or_else(|| payload::cached_roblox_font_in(font_cache, first))
                 .or_else(|| {
                     let fonts = install.content().join("fonts");
-                    fs::read(fonts.join(face)).or_else(|_| fs::read(fonts.join(first))).ok()
+                    fs::read(fonts.join(face))
+                        .or_else(|_| fs::read(fonts.join(first)))
+                        .ok()
                 })
                 .map(fitted_font)
         }
@@ -1054,7 +1210,12 @@ fn font_bytes_for(install: &Install, source: &payload::FontSource, slot: usize, 
     }
 }
 
-fn fonts_match_with(install: &Install, source: &payload::FontSource, backup_dir: Option<&Path>, font_cache: &Path) -> bool {
+fn fonts_match_with(
+    install: &Install,
+    source: &payload::FontSource,
+    backup_dir: Option<&Path>,
+    font_cache: &Path,
+) -> bool {
     let target = install.content().join("fonts");
     if *source == payload::FontSource::Original {
         let Some(dir) = backup_dir else { return true };
@@ -1063,7 +1224,9 @@ fn fonts_match_with(install: &Install, source: &payload::FontSource, backup_dir:
             return true;
         }
         for slot in payload::FONT_SLOTS {
-            let Ok(orig) = fs::read(backup.join(slot)) else { continue };
+            let Ok(orig) = fs::read(backup.join(slot)) else {
+                continue;
+            };
             let want = fitted_font(orig);
             if fs::read(target.join(slot)).ok().as_deref() != Some(want.as_slice()) {
                 return false;
@@ -1075,7 +1238,9 @@ fn fonts_match_with(install: &Install, source: &payload::FontSource, backup_dir:
         return false;
     }
     for (i, slot) in payload::FONT_SLOTS.iter().enumerate() {
-        let Some(want) = font_bytes_for(install, source, i, backup_dir, font_cache) else { return false };
+        let Some(want) = font_bytes_for(install, source, i, backup_dir, font_cache) else {
+            return false;
+        };
         if fs::read(target.join(slot)).ok().as_deref() != Some(want.as_slice()) {
             return false;
         }
@@ -1086,7 +1251,13 @@ fn fonts_match_with(install: &Install, source: &payload::FontSource, backup_dir:
 /// Put the selected font into Roblox's single Builder Sans Regular UI slot.
 /// Roblox's original is backed up once so Builder Sans and Uninstall can put
 /// it back.
-fn install_fonts_with(install: &Install, source: &payload::FontSource, backup_dir: Option<&Path>, font_cache: &Path, report: &mut Report) {
+fn install_fonts_with(
+    install: &Install,
+    source: &payload::FontSource,
+    backup_dir: Option<&Path>,
+    font_cache: &Path,
+    report: &mut Report,
+) {
     let target = install.content().join("fonts");
     if *source == payload::FontSource::Original {
         let Some(dir) = backup_dir else { return };
@@ -1096,7 +1267,9 @@ fn install_fonts_with(install: &Install, source: &payload::FontSource, backup_di
         }
         let mut restored = 0u32;
         for slot in payload::FONT_SLOTS {
-            let Ok(orig) = fs::read(backup.join(slot)) else { continue };
+            let Ok(orig) = fs::read(backup.join(slot)) else {
+                continue;
+            };
             let want = fitted_font(orig);
             let path = target.join(slot);
             if fs::read(&path).ok().as_deref() == Some(want.as_slice()) {
@@ -1120,14 +1293,19 @@ fn install_fonts_with(install: &Install, source: &payload::FontSource, backup_di
         wants.push(font_bytes_for(install, source, i, backup_dir, font_cache));
     }
     if wants.iter().any(|w| w.is_none()) {
-        report.note(format!("The {} font is missing from this Roblox install; Roblox's own font stays", source.name()));
+        report.note(format!(
+            "The {} font is missing from this Roblox install; Roblox's own font stays",
+            source.name()
+        ));
         return;
     }
     let _ = fs::create_dir_all(&target);
     let mut changed = 0u32;
     let mut failed = false;
     for (i, slot) in payload::FONT_SLOTS.iter().enumerate() {
-        let Some(want) = wants[i].as_deref() else { continue };
+        let Some(want) = wants[i].as_deref() else {
+            continue;
+        };
         let path = target.join(slot);
         if fs::read(&path).ok().as_deref() == Some(want) {
             continue;
@@ -1152,7 +1330,10 @@ fn install_fonts_with(install: &Install, source: &payload::FontSource, backup_di
     if failed {
         report.note("Could not write the font; run Miden as administrator");
     } else if changed > 0 {
-        report.step(format!("Installed the {} font for Roblox UI", source.name()));
+        report.step(format!(
+            "Installed the {} font for Roblox UI",
+            source.name()
+        ));
     }
 }
 
@@ -1160,7 +1341,9 @@ fn install_client_settings(install: &Install, report: &mut Report) {
     if !settings_match(install) {
         let target = install.settings.join("ClientAppSettings.json");
         clear_readonly(&target);
-        if fs::create_dir_all(&install.settings).is_ok() && fs::write(&target, payload::settings_bytes()).is_ok() {
+        if fs::create_dir_all(&install.settings).is_ok()
+            && fs::write(&target, payload::settings_bytes()).is_ok()
+        {
             report.step("Installed ClientSettings");
         } else {
             report.note("Could not write ClientSettings; run Miden as administrator");
@@ -1229,7 +1412,9 @@ fn face_path(install: &Install) -> PathBuf {
 
 /// True when Roblox's default face texture is Miden's Green Galaxy Gaze decal.
 pub fn face_match(install: &Install) -> bool {
-    fs::read(face_path(install)).map(|data| data == assets::FACE_PNG).unwrap_or(false)
+    fs::read(face_path(install))
+        .map(|data| data == assets::FACE_PNG)
+        .unwrap_or(false)
 }
 
 /// Swap `content/textures/face.png` for the Green Galaxy Gaze face. Roblox's
@@ -1287,7 +1472,9 @@ fn install_logos(install: &Install, backup_dir: Option<&Path>, report: &mut Repo
     let mut failed = false;
     for rel in rules::LOGO_TEXTURES {
         let path = logo_path(install, rel);
-        let Ok(current) = fs::read(&path) else { continue };
+        let Ok(current) = fs::read(&path) else {
+            continue;
+        };
         if current == assets::LOGO_PNG {
             continue;
         }
@@ -1309,7 +1496,9 @@ fn install_logos(install: &Install, backup_dir: Option<&Path>, report: &mut Repo
     if failed {
         report.note("Could not replace some Roblox logo textures; run Miden as administrator");
     } else if replaced > 0 {
-        report.step(format!("Replaced {replaced} Roblox logo textures with the Miden logo"));
+        report.step(format!(
+            "Replaced {replaced} Roblox logo textures with the Miden logo"
+        ));
     }
 }
 
@@ -1320,7 +1509,13 @@ fn install_logos(install: &Install, backup_dir: Option<&Path>, report: &mut Repo
 /// drawn.
 fn clear_png() -> &'static [u8] {
     static PNG: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    PNG.get_or_init(|| crate::png::encode(&crate::png::Image { w: 1, h: 1, rgba: vec![0, 0, 0, 0] }))
+    PNG.get_or_init(|| {
+        crate::png::encode(&crate::png::Image {
+            w: 1,
+            h: 1,
+            rgba: vec![0, 0, 0, 0],
+        })
+    })
 }
 
 fn clear_backup_name(rel: &str) -> String {
@@ -1328,11 +1523,15 @@ fn clear_backup_name(rel: &str) -> String {
 }
 
 fn is_png_path(path: &Path) -> bool {
-    path.extension().map(|e| e.eq_ignore_ascii_case("png")).unwrap_or(false)
+    path.extension()
+        .map(|e| e.eq_ignore_ascii_case("png"))
+        .unwrap_or(false)
 }
 
 fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -1357,7 +1556,11 @@ fn clear_targets(textures: &Path) -> Vec<(PathBuf, String)> {
             if !is_png_path(&path) {
                 continue;
             }
-            let sub = path.strip_prefix(textures).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            let sub = path
+                .strip_prefix(textures)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
             out.push((path, sub));
         }
     }
@@ -1368,7 +1571,9 @@ fn clear_targets(textures: &Path) -> Vec<(PathBuf, String)> {
 pub fn clear_textures_match(install: &Install) -> bool {
     let textures = install.content().join("textures");
     let clear = clear_png();
-    clear_targets(&textures).into_iter().all(|(path, _)| !path.is_file() || fs::read(&path).ok().as_deref() == Some(clear))
+    clear_targets(&textures)
+        .into_iter()
+        .all(|(path, _)| !path.is_file() || fs::read(&path).ok().as_deref() == Some(clear))
 }
 
 /// Replace every bloated particle sheet and obsolete UI texture with the 1x1
@@ -1382,7 +1587,9 @@ fn clear_bloat_textures(install: &Install, backup_dir: Option<&Path>, report: &m
     let mut saved = 0u64;
     let mut failed = false;
     for (path, rel) in clear_targets(&textures) {
-        let Ok(current) = fs::read(&path) else { continue };
+        let Ok(current) = fs::read(&path) else {
+            continue;
+        };
         if current == clear {
             continue;
         }
@@ -1406,7 +1613,10 @@ fn clear_bloat_textures(install: &Install, backup_dir: Option<&Path>, report: &m
     if failed {
         report.note("Could not clear some bloated textures; run Miden as administrator");
     } else if replaced > 0 {
-        report.step(format!("Cleared {replaced} bloated textures to transparent ({})", human_bytes(saved)));
+        report.step(format!(
+            "Cleared {replaced} bloated textures to transparent ({})",
+            human_bytes(saved)
+        ));
     }
 }
 
@@ -1456,7 +1666,11 @@ fn install_custom_textures(install: &Install, backup_dir: Option<&Path>, report:
     for spec in crate::custom::EMOTE_SPECS {
         let target = emote_root.join(spec.rel);
         let current = fs::read(&target).ok();
-        if current.as_deref().map(crate::custom::has_emote_marker).unwrap_or(false) {
+        if current
+            .as_deref()
+            .map(crate::custom::has_emote_marker)
+            .unwrap_or(false)
+        {
             continue;
         }
         let png = crate::custom::render_emote(spec.kind, spec.w, spec.h, current.as_deref());
@@ -1498,9 +1712,14 @@ fn install_custom_textures(install: &Install, backup_dir: Option<&Path>, report:
         }
     }
     if failed {
-        report.note("Could not write some Miden emote or spawn bubble textures; run Miden as administrator");
+        report.note(
+            "Could not write some Miden emote or spawn bubble textures; run Miden as administrator",
+        );
     } else if written > 0 {
-        report.step(format!("Styled {written} emote wheel and spawn bubble textures ({})", human_bytes(bytes_out)));
+        report.step(format!(
+            "Styled {written} emote wheel and spawn bubble textures ({})",
+            human_bytes(bytes_out)
+        ));
     }
 }
 
@@ -1527,16 +1746,26 @@ fn ui_targets(textures: &Path) -> Vec<(PathBuf, String)> {
         .into_iter()
         .filter(|p| is_png_path(p))
         .filter_map(|path| {
-            let rel = path.strip_prefix(textures).ok()?.to_string_lossy().replace('\\', "/");
+            let rel = path
+                .strip_prefix(textures)
+                .ok()?
+                .to_string_lossy()
+                .replace('\\', "/");
             if let Some(spec_rel) = rel.strip_prefix("ui/Emotes/") {
                 if crate::custom::EMOTE_SPECS.iter().any(|s| s.rel == spec_rel) {
                     return None;
                 }
-                if crate::custom::EMOTE_JUNK_SUBDIRS.iter().any(|d| spec_rel == *d || spec_rel.starts_with(&format!("{d}/"))) {
+                if crate::custom::EMOTE_JUNK_SUBDIRS
+                    .iter()
+                    .any(|d| spec_rel == *d || spec_rel.starts_with(&format!("{d}/")))
+                {
                     return None;
                 }
             }
-            if rules::TRANSPARENT_TEXTURE_DIRS.iter().any(|d| rel == *d || rel.starts_with(&format!("{d}/"))) {
+            if rules::TRANSPARENT_TEXTURE_DIRS
+                .iter()
+                .any(|d| rel == *d || rel.starts_with(&format!("{d}/")))
+            {
                 return None;
             }
             if rules::LOGO_TEXTURES.contains(&rel.as_str()) {
@@ -1583,14 +1812,18 @@ fn install_ui_style(install: &Install, backup_dir: Option<&Path>, report: &mut R
     let mut bytes_out = 0u64;
     let mut failed = false;
     for (path, rel) in ui_targets(&textures) {
-        let Ok(current) = fs::read(&path) else { continue };
+        let Ok(current) = fs::read(&path) else {
+            continue;
+        };
         if crate::custom::has_ui_marker(&current) || crate::custom::has_emote_marker(&current) {
             continue;
         }
         if current == clear || current == assets::LOGO_PNG {
             continue;
         }
-        let Some(styled_png) = crate::custom::style_ui_png(&current) else { continue };
+        let Some(styled_png) = crate::custom::style_ui_png(&current) else {
+            continue;
+        };
         if let Some(root) = &backup_root {
             save_backup_once(&root.join(&rel), &current);
         }
@@ -1610,9 +1843,14 @@ fn install_ui_style(install: &Install, backup_dir: Option<&Path>, report: &mut R
         let delta = if bytes_out <= bytes_in {
             format!("{} saved", human_bytes(bytes_in - bytes_out))
         } else {
-            format!("{} larger for sharper icons", human_bytes(bytes_out - bytes_in))
+            format!(
+                "{} larger for sharper icons",
+                human_bytes(bytes_out - bytes_in)
+            )
         };
-        report.step(format!("Styled {styled} UI textures to the translucent Miden look ({delta})"));
+        report.step(format!(
+            "Styled {styled} UI textures to the translucent Miden look ({delta})"
+        ));
     }
 }
 
@@ -1620,14 +1858,19 @@ fn install_ui_style(install: &Install, backup_dir: Option<&Path>, report: &mut R
 
 fn logs_dir(platform: Platform) -> Option<PathBuf> {
     match platform {
-        Platform::Windows => std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox").join("logs")),
-        Platform::MacOs => std::env::var_os("HOME").map(|v| PathBuf::from(v).join("Library").join("Logs").join("Roblox")),
+        Platform::Windows => {
+            std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox").join("logs"))
+        }
+        Platform::MacOs => std::env::var_os("HOME")
+            .map(|v| PathBuf::from(v).join("Library").join("Logs").join("Roblox")),
         Platform::Linux => None,
     }
 }
 
 fn clean_logs(platform: Platform, report: &mut Report) {
-    let Some(dir) = logs_dir(platform) else { return };
+    let Some(dir) = logs_dir(platform) else {
+        return;
+    };
     let mut bytes = 0u64;
     let mut items = 0u64;
     if let Ok(entries) = fs::read_dir(&dir) {
@@ -1642,7 +1885,10 @@ fn clean_logs(platform: Platform, report: &mut Report) {
     if items > 0 {
         report.removed_bytes += bytes;
         report.removed_items += items;
-        report.step(format!("Erased Roblox logs and crash dumps ({items} items, {})", human_bytes(bytes)));
+        report.step(format!(
+            "Erased Roblox logs and crash dumps ({items} items, {})",
+            human_bytes(bytes)
+        ));
     }
 }
 
@@ -1654,7 +1900,9 @@ fn clean_logs(platform: Platform, report: &mut Report) {
 pub fn clean_post_play(report: &mut Report) {
     #[cfg(windows)]
     {
-        if let Some(base) = std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox")) {
+        if let Some(base) =
+            std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("Roblox"))
+        {
             clean_post_play_in(&base, report);
         }
         if let Some(temp) = std::env::var_os("TEMP").map(PathBuf::from) {
@@ -1684,11 +1932,24 @@ fn clean_post_play_in(base: &Path, report: &mut Report) {
     }
     // GPU and shader caches live next to the user profile (Miden never wipes
     // them while a game runs: the rebuild causes stutter).
-    for rel in ["GPUCache", "ShaderCache", "GrShaderCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache"] {
+    for rel in [
+        "GPUCache",
+        "ShaderCache",
+        "GrShaderCache",
+        "DawnCache",
+        "DawnGraphiteCache",
+        "DawnWebGPUCache",
+    ] {
         batch.purge(&base.join(rel));
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        for rel in ["D3DSCache", "Microsoft/DirectX Shader Cache", "NVIDIA/DXCache", "NVIDIA/ComputeCache", "Microsoft/Edge/User Data/ShaderCache"] {
+        for rel in [
+            "D3DSCache",
+            "Microsoft/DirectX Shader Cache",
+            "NVIDIA/DXCache",
+            "NVIDIA/ComputeCache",
+            "Microsoft/Edge/User Data/ShaderCache",
+        ] {
             let dir = local.join(rel);
             if dir.is_dir() {
                 for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -1765,8 +2026,12 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     }
 
     // Roblox needs its crash handler to start. Flag installs that lost it.
-    if install.platform == Platform::Windows && !install.root.join("RobloxCrashHandler.exe").is_file() {
-        report.note("RobloxCrashHandler.exe is missing; update or reinstall Roblox Player so it can launch");
+    if install.platform == Platform::Windows
+        && !install.root.join("RobloxCrashHandler.exe").is_file()
+    {
+        report.note(
+            "RobloxCrashHandler.exe is missing; update or reinstall Roblox Player so it can launch",
+        );
     }
 
     clean_ssl(install, &mut report);
@@ -1776,7 +2041,10 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     clean_content(install, &mut report);
     compact_configs(install, &mut report);
     clean_avatar(install, &mut report);
-    let font_cache = opts.font_cache.map(Path::to_path_buf).unwrap_or_else(payload::roblox_fonts_dir);
+    let font_cache = opts
+        .font_cache
+        .map(Path::to_path_buf)
+        .unwrap_or_else(payload::roblox_fonts_dir);
     clean_content_fonts(install, &font_cache, &mut report);
     ensure_font_families(install, &mut report);
     clean_root_junk(install, &mut report);
@@ -1786,7 +2054,13 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
     install_client_settings(install, &mut report);
     install_cursors(install, opts.backup_dir, &mut report);
     install_face(install, opts.backup_dir, &mut report);
-    install_fonts_with(install, &active_font(), opts.backup_dir, &font_cache, &mut report);
+    install_fonts_with(
+        install,
+        &active_font(),
+        opts.backup_dir,
+        &font_cache,
+        &mut report,
+    );
     install_logos(install, opts.backup_dir, &mut report);
     clear_bloat_textures(install, opts.backup_dir, &mut report);
     install_custom_textures(install, opts.backup_dir, &mut report);
@@ -1816,20 +2090,31 @@ pub fn optimize(install: &Install, opts: &OptimizeOptions) -> Report {
                 // Roblox's own settings: clean performance-first defaults first,
                 // then the FPS cap and Text Size keys on top of that file.
                 match crate::roblox_settings::apply() {
-                    crate::roblox_settings::Outcome::Applied => report.step("Applied the clean-start Roblox settings (config stays writable)"),
-                    crate::roblox_settings::Outcome::Failed => report.note("Could not write Roblox's clean-start settings"),
+                    crate::roblox_settings::Outcome::Applied => report
+                        .step("Applied the clean-start Roblox settings (config stays writable)"),
+                    crate::roblox_settings::Outcome::Failed => {
+                        report.note("Could not write Roblox's clean-start settings")
+                    }
                     _ => {}
                 }
                 // Roblox's own settings file holds the FPS cap (1004 = uncapped).
                 match crate::fps::apply() {
-                    crate::fps::Outcome::Applied => report.step(format!("Set Roblox FPS cap to {}", payload::app_fps())),
-                    crate::fps::Outcome::Failed => report.note("Could not write the FPS cap to Roblox's GlobalBasicSettings_13.xml"),
+                    crate::fps::Outcome::Applied => {
+                        report.step(format!("Set Roblox FPS cap to {}", payload::app_fps()))
+                    }
+                    crate::fps::Outcome::Failed => report
+                        .note("Could not write the FPS cap to Roblox's GlobalBasicSettings_13.xml"),
                     _ => {}
                 }
                 // Roblox's own Text Size, only when the user moved the slider.
                 match crate::textsize::apply() {
-                    crate::fps::Outcome::Applied => report.step(format!("Set Roblox text size to {}", payload::text_size_name(payload::app_text_size()))),
-                    crate::fps::Outcome::Failed => report.note("Could not write the text size to Roblox's GlobalBasicSettings_13.xml"),
+                    crate::fps::Outcome::Applied => report.step(format!(
+                        "Set Roblox text size to {}",
+                        payload::text_size_name(payload::app_text_size())
+                    )),
+                    crate::fps::Outcome::Failed => report.note(
+                        "Could not write the text size to Roblox's GlobalBasicSettings_13.xml",
+                    ),
                     _ => {}
                 }
             }
@@ -1865,7 +2150,15 @@ pub fn verify(install: &Install) -> Status {
     };
     let mut ssl_dirs = vec![install.ssl()];
     if install.platform == Platform::MacOs {
-        ssl_dirs.push(install.root.join("MacOS").join("RobloxPlayerInstaller.app").join("Contents").join("Resources").join("ssl"));
+        ssl_dirs.push(
+            install
+                .root
+                .join("MacOS")
+                .join("RobloxPlayerInstaller.app")
+                .join("Contents")
+                .join("Resources")
+                .join("ssl"),
+        );
     }
     // The ssl folder must be gone entirely; its presence is bloat.
     for dir in &ssl_dirs {
@@ -1890,7 +2183,10 @@ pub fn verify(install: &Install) -> Status {
     for (dir, keep) in [
         (extra.join("LuaPackages"), &["Packages"][..]),
         (extra.join("LuaPackages").join("Packages"), &["_Index"][..]),
-        (extra.join("LuaPackages").join("Packages").join("_Index"), rules::EXTRA_LUAPACKAGE_KEEP),
+        (
+            extra.join("LuaPackages").join("Packages").join("_Index"),
+            rules::EXTRA_LUAPACKAGE_KEEP,
+        ),
     ] {
         if let Ok(entries) = fs::read_dir(&dir) {
             for entry in entries.flatten() {
@@ -1905,7 +2201,10 @@ pub fn verify(install: &Install) -> Status {
     let mut shader = String::from("none");
     let shaders = install.shaders();
     if let Ok(entries) = fs::read_dir(&shaders) {
-        let all: Vec<(String, PathBuf)> = entries.flatten().map(|e| (e.file_name().to_string_lossy().to_string(), e.path())).collect();
+        let all: Vec<(String, PathBuf)> = entries
+            .flatten()
+            .map(|e| (e.file_name().to_string_lossy().to_string(), e.path()))
+            .collect();
         let names: Vec<String> = all.iter().map(|(n, _)| n.clone()).collect();
         let plan = rules::choose_shaders(install.platform, &names);
         shader = plan.active.to_string();
@@ -1918,7 +2217,10 @@ pub fn verify(install: &Install) -> Status {
 
     let content = install.content();
     let textures = content.join("textures");
-    for name in rules::STUDIO_TEXTURE_DIRS.iter().chain(rules::TEXTURE_JUNK_DIRS) {
+    for name in rules::STUDIO_TEXTURE_DIRS
+        .iter()
+        .chain(rules::TEXTURE_JUNK_DIRS)
+    {
         add(&textures.join(name), &mut bytes, &mut items);
     }
     for name in rules::STUDIO_TEXTURE_FILES {
@@ -1937,7 +2239,11 @@ pub fn verify(install: &Install) -> Status {
         add(&avatar.join(rel), &mut bytes, &mut items);
     }
     for rel in rules::COMPOSITING_ERASE_FILES {
-        add(&avatar.join("compositing").join(rel), &mut bytes, &mut items);
+        add(
+            &avatar.join("compositing").join(rel),
+            &mut bytes,
+            &mut items,
+        );
     }
     for name in rules::ROOT_JUNK_DIRS {
         add(&install.root.join(name), &mut bytes, &mut items);
@@ -2008,7 +2314,9 @@ pub fn verify(install: &Install) -> Status {
     }
     items += custom_items;
     bytes += custom_bytes;
-    if install.platform == Platform::Windows && !install.root.join("RobloxCrashHandler.exe").is_file() {
+    if install.platform == Platform::Windows
+        && !install.root.join("RobloxCrashHandler.exe").is_file()
+    {
         items += 1;
     }
     if install.platform == Platform::Windows {
@@ -2043,7 +2351,12 @@ pub fn verify(install: &Install) -> Status {
     }
     let mut font_bytes = 0u64;
     let mut font_items = 0u64;
-    font_junk_in(&install.content().join("fonts"), "", &mut font_bytes, &mut font_items);
+    font_junk_in(
+        &install.content().join("fonts"),
+        "",
+        &mut font_bytes,
+        &mut font_items,
+    );
     bytes += font_bytes;
     items += font_items;
     if !logos_match(install) {
@@ -2062,7 +2375,12 @@ pub fn verify(install: &Install) -> Status {
     }
     {
         let backup = crate::ops::exe_backup_dir();
-        if !fonts_match_with(install, &active_font(), backup.as_deref(), &payload::roblox_fonts_dir()) {
+        if !fonts_match_with(
+            install,
+            &active_font(),
+            backup.as_deref(),
+            &payload::roblox_fonts_dir(),
+        ) {
             items += 1;
         }
     }
@@ -2094,7 +2412,9 @@ pub fn restore(install: &Install) -> Report {
     let mut report = Report::default();
     let unlocked = release_locks(install);
     if unlocked > 0 {
-        report.step(format!("Unlocked {unlocked} Roblox folders so Roblox can update again"));
+        report.step(format!(
+            "Unlocked {unlocked} Roblox folders so Roblox can update again"
+        ));
     }
     report
 }
@@ -2111,7 +2431,13 @@ pub fn apply_payload(install: &Install, backup_dir: Option<&Path>) -> Report {
     compact_configs(install, &mut report);
     install_cursors(install, backup_dir, &mut report);
     install_face(install, backup_dir, &mut report);
-    install_fonts_with(install, &active_font(), backup_dir, &payload::roblox_fonts_dir(), &mut report);
+    install_fonts_with(
+        install,
+        &active_font(),
+        backup_dir,
+        &payload::roblox_fonts_dir(),
+        &mut report,
+    );
     ensure_font_families(install, &mut report);
     install_logos(install, backup_dir, &mut report);
     install_builder_icons(install, &mut report);
@@ -2120,13 +2446,22 @@ pub fn apply_payload(install: &Install, backup_dir: Option<&Path>) -> Report {
     #[cfg(windows)]
     if install.platform == Platform::Windows {
         match crate::fps::apply() {
-            crate::fps::Outcome::Applied => report.step(format!("Set Roblox FPS cap to {}", payload::app_fps())),
-            crate::fps::Outcome::Failed => report.note("Could not write the FPS cap to Roblox's GlobalBasicSettings_13.xml"),
+            crate::fps::Outcome::Applied => {
+                report.step(format!("Set Roblox FPS cap to {}", payload::app_fps()))
+            }
+            crate::fps::Outcome::Failed => {
+                report.note("Could not write the FPS cap to Roblox's GlobalBasicSettings_13.xml")
+            }
             _ => {}
         }
         match crate::textsize::apply() {
-            crate::fps::Outcome::Applied => report.step(format!("Set Roblox text size to {}", payload::text_size_name(payload::app_text_size()))),
-            crate::fps::Outcome::Failed => report.note("Could not write the text size to Roblox's GlobalBasicSettings_13.xml"),
+            crate::fps::Outcome::Applied => report.step(format!(
+                "Set Roblox text size to {}",
+                payload::text_size_name(payload::app_text_size())
+            )),
+            crate::fps::Outcome::Failed => {
+                report.note("Could not write the text size to Roblox's GlobalBasicSettings_13.xml")
+            }
             _ => {}
         }
     }
@@ -2144,7 +2479,13 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
         report.step(format!("Unlocked {unlocked} Roblox folders"));
     }
     if settings_match(install) {
-        for dir in [install.content(), install.settings.clone(), install.extra_content(), install.platform_content(), install.shaders()] {
+        for dir in [
+            install.content(),
+            install.settings.clone(),
+            install.extra_content(),
+            install.platform_content(),
+            install.shaders(),
+        ] {
             lock::prepare_modify(&dir);
         }
         let path = install.settings.join("ClientAppSettings.json");
@@ -2188,7 +2529,9 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
             // Restore only the single Builder Sans Regular slot. Anything else
             // in the backup (such as the erased bold weights) must never come back.
             for slot in payload::FONT_SLOTS {
-                let Ok(orig) = fs::read(font_backup.join(slot)) else { continue };
+                let Ok(orig) = fs::read(font_backup.join(slot)) else {
+                    continue;
+                };
                 let path = target.join(slot);
                 clear_readonly(&path);
                 if fs::write(&path, &orig).is_ok() {
@@ -2204,7 +2547,9 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
             lock::prepare_modify(&install.content());
             let mut restored = 0u32;
             for rel in rules::LOGO_TEXTURES {
-                let Ok(orig) = fs::read(logo_backup.join(logo_backup_name(rel))) else { continue };
+                let Ok(orig) = fs::read(logo_backup.join(logo_backup_name(rel))) else {
+                    continue;
+                };
                 let target = logo_path(install, rel);
                 if let Some(parent) = target.parent() {
                     let _ = fs::create_dir_all(parent);
@@ -2223,7 +2568,9 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
             lock::prepare_modify(&install.content());
             let mut restored = 0u32;
             for (target, rel) in clear_targets(&install.content().join("textures")) {
-                let Ok(orig) = fs::read(clear_backup.join(clear_backup_name(&rel))) else { continue };
+                let Ok(orig) = fs::read(clear_backup.join(clear_backup_name(&rel))) else {
+                    continue;
+                };
                 clear_readonly(&target);
                 if fs::write(&target, orig).is_ok() {
                     restored += 1;
@@ -2256,13 +2603,19 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
         let mut restored = 0u32;
         for &(name, ref current) in crate::custom::forcefield_files() {
             let target = particles.join(name);
-            let backup = fs::read(dir.join("Particles").join(name)).ok().filter(|d| !is_generated_forcefield(d));
+            let backup = fs::read(dir.join("Particles").join(name))
+                .ok()
+                .filter(|d| !is_generated_forcefield(d));
             if let Some(orig) = backup {
                 clear_readonly(&target);
                 if fs::write(&target, &orig).is_ok() {
                     restored += 1;
                 }
-            } else if fs::read(&target).map(|d| is_generated_forcefield(&d) || &d == current).unwrap_or(false) && remove_path(&target).is_some() {
+            } else if fs::read(&target)
+                .map(|d| is_generated_forcefield(&d) || &d == current)
+                .unwrap_or(false)
+                && remove_path(&target).is_some()
+            {
                 restored += 1;
             }
         }
@@ -2274,7 +2627,9 @@ pub fn revert(install: &Install, backup_dir: Option<&Path>) -> Report {
             lock::prepare_modify(&install.content());
             let mut restored = 0u32;
             for (target, rel) in ui_targets(&install.content().join("textures")) {
-                let Ok(orig) = fs::read(ui_backup.join(&rel)) else { continue };
+                let Ok(orig) = fs::read(ui_backup.join(&rel)) else {
+                    continue;
+                };
                 clear_readonly(&target);
                 if fs::write(&target, orig).is_ok() {
                     restored += 1;
@@ -2352,26 +2707,55 @@ mod tests {
         ] {
             fs::create_dir_all(version.join(dir)).unwrap();
         }
-        fs::write(version.join("RobloxPlayerBeta.exe.WebView2/EBWebView/Cache.bin"), vec![3u8; 1024]).unwrap();
+        fs::write(
+            version.join("RobloxPlayerBeta.exe.WebView2/EBWebView/Cache.bin"),
+            vec![3u8; 1024],
+        )
+        .unwrap();
         fs::write(base.join("RobloxStudioInstaller.exe"), vec![4u8; 1024]).unwrap();
         fs::write(version.join("RobloxPlayerBeta.exe"), b"player").unwrap();
         fs::write(version.join("RobloxCrashHandler.exe"), vec![0u8; 1024]).unwrap();
         fs::write(version.join("ssl/cacert.pem"), b"cert").unwrap();
-        fs::write(version.join("PlatformContent/pc/textures/a.tex"), vec![1u8; 2048]).unwrap();
+        fs::write(
+            version.join("PlatformContent/pc/textures/a.tex"),
+            vec![1u8; 2048],
+        )
+        .unwrap();
         fs::write(version.join("PlatformContent/pc/terrain/b.tex"), b"terrain").unwrap();
-        fs::write(version.join("ExtraContent/textures/big.tex"), vec![2u8; 4096]).unwrap();
+        fs::write(
+            version.join("ExtraContent/textures/big.tex"),
+            vec![2u8; 4096],
+        )
+        .unwrap();
         fs::write(version.join("ExtraContent/texture/old.tex"), b"x").unwrap();
-        fs::write(version.join("ExtraContent/translations/CoreScriptLocalization.csv"), b"loc").unwrap();
-        fs::write(version.join("ExtraContent/places/AbuseReportingTest.rbxl"), b"t").unwrap();
+        fs::write(
+            version.join("ExtraContent/translations/CoreScriptLocalization.csv"),
+            b"loc",
+        )
+        .unwrap();
+        fs::write(
+            version.join("ExtraContent/places/AbuseReportingTest.rbxl"),
+            b"t",
+        )
+        .unwrap();
         fs::write(version.join("ExtraContent/places/VRFTUX.rbxl"), b"v").unwrap();
         fs::write(version.join("ExtraContent/places/Maquettes.rbxl"), b"m").unwrap();
         fs::write(version.join("ExtraContent/places/Mobile.rbxl"), b"mb").unwrap();
-        fs::write(version.join("ExtraContent/places/MobileChatPlace.rbxl"), b"mc").unwrap();
+        fs::write(
+            version.join("ExtraContent/places/MobileChatPlace.rbxl"),
+            b"mc",
+        )
+        .unwrap();
         fs::write(version.join("ExtraContent/LuaPackages/keep.lua"), b"k").unwrap();
-        fs::write(version.join("ExtraContent/LuaPackages/Packages/_Index/FoundationImages/img.png"), b"img").unwrap();
+        fs::write(
+            version.join("ExtraContent/LuaPackages/Packages/_Index/FoundationImages/img.png"),
+            b"img",
+        )
+        .unwrap();
         fs::create_dir_all(version.join("ExtraContent/LuaPackages/Packages/_Index/FoundationImages/FoundationImages/SpriteSheets")).unwrap();
         fs::write(version.join("ExtraContent/LuaPackages/Packages/_Index/FoundationImages/FoundationImages/SpriteSheets/img_set_1x_1.png"), b"sprite").unwrap();
-        let icon_fonts = version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font");
+        let icon_fonts =
+            version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font");
         fs::create_dir_all(&icon_fonts).unwrap();
         fs::write(icon_fonts.join("BuilderIcons-Regular.ttf"), b"regular").unwrap();
         for rel in [
@@ -2383,22 +2767,64 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, b"app-texture").unwrap();
         }
-        fs::write(version.join("ExtraContent/models/UniversalApp/boot.json"), b"u").unwrap();
-        fs::write(version.join("ExtraContent/models/UniversalApp/UniversalApp.rbxm"), b"ua").unwrap();
-        fs::write(version.join("ExtraContent/models/InExperience/ui.bin"), b"i").unwrap();
-        fs::write(version.join("ExtraContent/models/InExperience/InExperience.rbxm"), b"ie").unwrap();
-        fs::write(version.join("ExtraContent/models/Licenses/license.txt"), b"l").unwrap();
-        fs::write(version.join("ExtraContent/models/AvatarContextMenu/AvatarContextArrow.rbxm"), b"a").unwrap();
-        fs::write(version.join("ExtraContent/models/AccessoryAdjustment/Ring.rbxm"), b"r").unwrap();
-        for pack in ["shaders_d3d10.pack", "shaders_d3d10_1.pack", "shaders_d3d11.pack", "shaders_glsl3.pack", "shaders_vulkan_desktop.pack"] {
+        fs::write(
+            version.join("ExtraContent/models/UniversalApp/boot.json"),
+            b"u",
+        )
+        .unwrap();
+        fs::write(
+            version.join("ExtraContent/models/UniversalApp/UniversalApp.rbxm"),
+            b"ua",
+        )
+        .unwrap();
+        fs::write(
+            version.join("ExtraContent/models/InExperience/ui.bin"),
+            b"i",
+        )
+        .unwrap();
+        fs::write(
+            version.join("ExtraContent/models/InExperience/InExperience.rbxm"),
+            b"ie",
+        )
+        .unwrap();
+        fs::write(
+            version.join("ExtraContent/models/Licenses/license.txt"),
+            b"l",
+        )
+        .unwrap();
+        fs::write(
+            version.join("ExtraContent/models/AvatarContextMenu/AvatarContextArrow.rbxm"),
+            b"a",
+        )
+        .unwrap();
+        fs::write(
+            version.join("ExtraContent/models/AccessoryAdjustment/Ring.rbxm"),
+            b"r",
+        )
+        .unwrap();
+        for pack in [
+            "shaders_d3d10.pack",
+            "shaders_d3d10_1.pack",
+            "shaders_d3d11.pack",
+            "shaders_glsl3.pack",
+            "shaders_vulkan_desktop.pack",
+        ] {
             fs::write(version.join("shaders").join(pack), b"pack").unwrap();
         }
         fs::write(version.join("content/textures/StudioSharedUI/x.png"), b"s").unwrap();
-        fs::write(version.join("content/textures/DevConsole/console.png"), b"d").unwrap();
+        fs::write(
+            version.join("content/textures/DevConsole/console.png"),
+            b"d",
+        )
+        .unwrap();
         fs::write(version.join("content/textures/VRStatus/vr.png"), b"v").unwrap();
         fs::write(version.join("content/textures/SelfView/cam.png"), b"c").unwrap();
         fs::write(version.join("content/textures/face.png"), b"orig-face").unwrap();
-        fs::write(version.join("content/textures/AvatarEditorImages/AvatarEditor.png"), b"editor").unwrap();
+        fs::write(
+            version.join("content/textures/AvatarEditorImages/AvatarEditor.png"),
+            b"editor",
+        )
+        .unwrap();
         for rel in [
             "content/textures/sky/sky512_up.tex",
             "content/textures/plastic/diffuse.dds",
@@ -2412,7 +2838,11 @@ mod tests {
             fs::write(path, b"runtime-texture").unwrap();
         }
         let ui_png = |rgba: Vec<u8>| crate::png::encode(&crate::png::Image { w: 1, h: 1, rgba });
-        fs::write(version.join("content/textures/ui/health.png"), ui_png(vec![240, 250, 245, 255])).unwrap();
+        fs::write(
+            version.join("content/textures/ui/health.png"),
+            ui_png(vec![240, 250, 245, 255]),
+        )
+        .unwrap();
         for rel in [
             "content/textures/ScreenshotHud_keep.png",
             "content/textures/ui/Settings/panel.png",
@@ -2429,11 +2859,23 @@ mod tests {
         }
         fs::write(version.join("content/textures/ArrowCursor.png"), b"keep").unwrap();
         fs::write(version.join("content/textures/ClassImages.PNG"), b"studio").unwrap();
-        fs::write(version.join("content/textures/Cursors/ArrowCursor.png"), b"old-cursor").unwrap();
-        fs::write(version.join("content/models/AssetImporter/preview.mesh"), b"p").unwrap();
+        fs::write(
+            version.join("content/textures/Cursors/ArrowCursor.png"),
+            b"old-cursor",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/models/AssetImporter/preview.mesh"),
+            b"p",
+        )
+        .unwrap();
         fs::write(version.join("content/models/Thumbnails/scene.rbxl"), b"t").unwrap();
         fs::create_dir_all(version.join("content/models/Thumbnails/Mannequins")).unwrap();
-        fs::write(version.join("content/models/Thumbnails/Mannequins/R15.rbxm"), b"mannequin").unwrap();
+        fs::write(
+            version.join("content/models/Thumbnails/Mannequins/R15.rbxm"),
+            b"mannequin",
+        )
+        .unwrap();
         fs::create_dir_all(version.join("content/configs/ReflectionLoggerConfig")).unwrap();
         for rel in [
             "content/configs/CrossExpVoicePatchConfig/CrossExpVoicePatchConfig.json",
@@ -2446,27 +2888,63 @@ mod tests {
         ] {
             fs::write(version.join(rel), b"patch").unwrap();
         }
-        fs::write(version.join("content/configs/ReflectionLoggerConfig/EphemeralCounterWhitelistMock.json"), b"mock").unwrap();
-        fs::write(version.join("content/textures/particles/old_particle.dds"), b"particle").unwrap();
-        fs::write(version.join("content/textures/ui/Emotes/TenFoot/CircleBackground.png"), b"tenfoot").unwrap();
-        fs::write(version.join("content/textures/ui/Emotes/Editor/TenFoot/Wheel.png"), b"tenfoot").unwrap();
+        fs::write(
+            version
+                .join("content/configs/ReflectionLoggerConfig/EphemeralCounterWhitelistMock.json"),
+            b"mock",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/textures/particles/old_particle.dds"),
+            b"particle",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/textures/ui/Emotes/TenFoot/CircleBackground.png"),
+            b"tenfoot",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/textures/ui/Emotes/Editor/TenFoot/Wheel.png"),
+            b"tenfoot",
+        )
+        .unwrap();
         for spec in crate::custom::EMOTE_SPECS {
             let path = version.join("content/textures/ui/Emotes").join(spec.rel);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, b"orig-emote").unwrap();
         }
         fs::write(version.join("content/avatar/scripts/humanoid.lua"), b"run").unwrap();
-        fs::write(version.join("content/avatar/scripts/humanoidAnimateR15.lua"), b"run-r15").unwrap();
-        fs::write(version.join("content/avatar/scripts/humanoid_DEPRECATED_20260101.lua"), b"dead").unwrap();
-        fs::write(version.join("content/avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm"), b"dead").unwrap();
-        fs::write(version.join("content/avatar/animations/humanoidR15.rbxm"), b"keep").unwrap();
+        fs::write(
+            version.join("content/avatar/scripts/humanoidAnimateR15.lua"),
+            b"run-r15",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/avatar/scripts/humanoid_DEPRECATED_20260101.lua"),
+            b"dead",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/avatar/animations/humanoidR15_DEPRECATED_20260902.rbxm"),
+            b"dead",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/avatar/animations/humanoidR15.rbxm"),
+            b"keep",
+        )
+        .unwrap();
         // Only dynamic-head marker files go; the deprecated animation and
         // T-shirt compositing mesh stay because the engine still reads them.
         fs::create_dir_all(version.join("content/avatar/compositing")).unwrap();
         for rel in ["characterR15DynamicHeadV2.rbxm", "defaultDynamicHead.rbxm"] {
             fs::write(version.join("content/avatar").join(rel), b"dynamic-head").unwrap();
         }
-        for rel in ["animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm", "compositing/CompositTShirt.mesh"] {
+        for rel in [
+            "animations/humanoidR15AnimateChildren_DEPRECATED_20260902.rbxm",
+            "compositing/CompositTShirt.mesh",
+        ] {
             fs::write(version.join("content/avatar").join(rel), b"runtime-extra").unwrap();
         }
         for rel in [
@@ -2475,28 +2953,82 @@ mod tests {
         ] {
             fs::write(version.join("content/avatar").join(rel), b"atlas").unwrap();
         }
-        fs::write(version.join("content/avatar/animations/humanoidR15AnimateChildren.rbxm"), b"keep").unwrap();
-        fs::write(version.join("content/avatar/compositing/CompositQuad.mesh"), b"keep").unwrap();
-        fs::write(version.join("content/avatar/compositing/CompositPantsTemplate.mesh"), b"keep-pants").unwrap();
-        fs::write(version.join("content/avatar/compositing/R15CompositTorsoBase.mesh"), b"keep-r15").unwrap();
+        fs::write(
+            version.join("content/avatar/animations/humanoidR15AnimateChildren.rbxm"),
+            b"keep",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/avatar/compositing/CompositQuad.mesh"),
+            b"keep",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/avatar/compositing/CompositPantsTemplate.mesh"),
+            b"keep-pants",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/avatar/compositing/R15CompositTorsoBase.mesh"),
+            b"keep-r15",
+        )
+        .unwrap();
         fs::write(version.join("content/avatar/ugcValidation/rig.rbxm"), b"u").unwrap();
         for dir in ["unification", "abilities"] {
-            fs::write(version.join("content/avatar").join(dir).join("data.rbxm"), b"old").unwrap();
+            fs::write(
+                version.join("content/avatar").join(dir).join("data.rbxm"),
+                b"old",
+            )
+            .unwrap();
         }
-        fs::write(version.join("content/avatar/unification/AdapterReference.rbxm"), b"adapter").unwrap();
+        fs::write(
+            version.join("content/avatar/unification/AdapterReference.rbxm"),
+            b"adapter",
+        )
+        .unwrap();
         // Player heads stay: the engine reads content/avatar/heads in game.
         fs::write(version.join("content/avatar/heads/head.mesh"), b"head").unwrap();
         fs::write(version.join("content/avatar/heads/headA.mesh"), b"head-a").unwrap();
-        for dir in ["DateTimeLocaleConfigs", "PerformanceConfigs", "GameControllerConfigs"] {
-            fs::write(version.join("content/configs").join(dir).join("cfg.json"), b"cfg").unwrap();
+        for dir in [
+            "DateTimeLocaleConfigs",
+            "PerformanceConfigs",
+            "GameControllerConfigs",
+        ] {
+            fs::write(
+                version.join("content/configs").join(dir).join("cfg.json"),
+                b"cfg",
+            )
+            .unwrap();
         }
-        fs::write(version.join("content/configs/DateTimeLocaleConfigs/en-us.json"), b"{}").unwrap();
-        fs::write(version.join("content/configs/GameControllerConfigs/gamecontrollerdb.txt"), b"db").unwrap();
-        fs::write(version.join("content/avatar/scripts/R15MoodsV2.rbxm"), b"moods").unwrap();
+        fs::write(
+            version.join("content/configs/DateTimeLocaleConfigs/en-us.json"),
+            b"{}",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/configs/GameControllerConfigs/gamecontrollerdb.txt"),
+            b"db",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/avatar/scripts/R15MoodsV2.rbxm"),
+            b"moods",
+        )
+        .unwrap();
         fs::write(version.join("content/avatar/morpherEditorR15.rbxmx"), b"u").unwrap();
         fs::write(version.join("content/avatar/character.rbxm"), b"keep").unwrap();
-        fs::write(version.join("content/avatar/characterR15.rbxm"), b"keep-r15").unwrap();
-        for rel in ["characterR6NoFace.rbxm", "defaultPants.rbxm", "defaultShirt.rbxm", "morpherEditorR6.rbxmx", "meshes/torso.mesh"] {
+        fs::write(
+            version.join("content/avatar/characterR15.rbxm"),
+            b"keep-r15",
+        )
+        .unwrap();
+        for rel in [
+            "characterR6NoFace.rbxm",
+            "defaultPants.rbxm",
+            "defaultShirt.rbxm",
+            "morpherEditorR6.rbxmx",
+            "meshes/torso.mesh",
+        ] {
             let path = version.join("content/avatar").join(rel);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, b"keep-unlisted").unwrap();
@@ -2506,17 +3038,38 @@ mod tests {
         fs::write(version.join("content/sky/moon.jpg"), b"moon").unwrap();
         fs::write(version.join("content/fonts/Roboto-Regular.ttf"), b"font").unwrap();
         fs::write(version.join("content/fonts/Roboto-Bold.ttf"), b"bold").unwrap();
-        fs::write(version.join("content/fonts/Montserrat-Regular.ttf"), b"mont").unwrap();
-        fs::write(version.join("content/fonts/families/BuilderSans.json"), b"{\"name\":\"Builder Sans\"}").unwrap();
-        fs::write(version.join("content/fonts/families/Roboto.json"), b"{\"name\":\"Roboto\"}").unwrap();
+        fs::write(
+            version.join("content/fonts/Montserrat-Regular.ttf"),
+            b"mont",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/fonts/families/BuilderSans.json"),
+            b"{\"name\":\"Builder Sans\"}",
+        )
+        .unwrap();
+        fs::write(
+            version.join("content/fonts/families/Roboto.json"),
+            b"{\"name\":\"Roboto\"}",
+        )
+        .unwrap();
         fs::write(version.join("content/fonts/families/Junk.json"), b"{}").unwrap();
         for slot in payload::FONT_SLOTS {
             fs::write(version.join("content/fonts").join(slot), b"orig-font").unwrap();
         }
-        for extra in ["BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf", "BuilderSans-Medium.otf"] {
+        for extra in [
+            "BuilderSans-Bold.otf",
+            "BuilderSans-ExtraBold.otf",
+            "BuilderSans-Medium.otf",
+        ] {
             fs::write(version.join("content/fonts").join(extra), b"orig-extra").unwrap();
         }
-        for rel in ["icon_ROBUX.png", "loading/robloxlogo.png", "ui/TopBar/coloredlogo.png", "ui/RobloxNameIcon.png"] {
+        for rel in [
+            "icon_ROBUX.png",
+            "loading/robloxlogo.png",
+            "ui/TopBar/coloredlogo.png",
+            "ui/RobloxNameIcon.png",
+        ] {
             let path = version.join("content/textures").join(rel);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, b"roblox-logo").unwrap();
@@ -2524,16 +3077,30 @@ mod tests {
         // Bloated particle sheets and obsolete UI textures become transparent;
         // non-PNG files and UI outside the lists stay untouched (UI PNGs are
         // restyled later, so their pixels are valid PNGs).
-        for rel in ["explosion.png", "glow.png", "ui/LegacyRbxGui/old.png", "ui/Moments/big_heart.png", "ui/VR/button.png", "ui/Moments/readme.txt"] {
+        for rel in [
+            "explosion.png",
+            "glow.png",
+            "ui/LegacyRbxGui/old.png",
+            "ui/Moments/big_heart.png",
+            "ui/VR/button.png",
+            "ui/Moments/readme.txt",
+        ] {
             let path = version.join("content/textures").join(rel);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            let data: &[u8] = if rel.ends_with(".txt") { b"keep" } else { b"bloated-texture-bytes" };
+            let data: &[u8] = if rel.ends_with(".txt") {
+                b"keep"
+            } else {
+                b"bloated-texture-bytes"
+            };
             fs::write(path, data).unwrap();
         }
         let icon_menu = version.join("content/textures/ui/TopBar/icon_menu.png");
         fs::create_dir_all(icon_menu.parent().unwrap()).unwrap();
         fs::write(&icon_menu, ui_png(vec![250, 250, 250, 255])).unwrap();
-        fs::create_dir_all(version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons")).unwrap();
+        fs::create_dir_all(
+            version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons"),
+        )
+        .unwrap();
         fs::write(
             version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json"),
             "{\n  \"name\": \"Builder Icons\"\n}",
@@ -2542,8 +3109,16 @@ mod tests {
         fs::write(version.join("content/sounds/jump.mp3"), b"snd").unwrap();
         fs::write(version.join("content/sounds/action_jump.mp3"), b"jump").unwrap();
         fs::write(version.join("ClientSettings/ClientAppSettings.json"), b"{}").unwrap();
-        fs::write(version.join("ClientSettings/ClientAppSettings.json.bak"), b"{}").unwrap();
-        fs::write(version.join("WebView2RuntimeInstaller/setup.exe"), vec![0u8; 512]).unwrap();
+        fs::write(
+            version.join("ClientSettings/ClientAppSettings.json.bak"),
+            b"{}",
+        )
+        .unwrap();
+        fs::write(
+            version.join("WebView2RuntimeInstaller/setup.exe"),
+            vec![0u8; 512],
+        )
+        .unwrap();
         fs::write(version.join("RobloxPlayerInstaller.exe"), vec![0u8; 512]).unwrap();
         fs::write(version.join("AppSettings.xml"), b"<Settings/>").unwrap();
 
@@ -2567,13 +3142,22 @@ mod tests {
         let avatar = install.content().join("avatar");
         assert!(report.removed_items > 0);
         for dir in rules::AVATAR_JUNK_DIRS {
-            assert!(!avatar.join(dir).exists(), "avatar/{dir} is named in eraseremove.zip and must be erased");
+            assert!(
+                !avatar.join(dir).exists(),
+                "avatar/{dir} is named in eraseremove.zip and must be erased"
+            );
         }
         for rel in rules::AVATAR_JUNK_FILES {
-            assert!(!avatar.join(rel).exists(), "avatar/{rel} is named in eraseremove.zip and must be erased");
+            assert!(
+                !avatar.join(rel).exists(),
+                "avatar/{rel} is named in eraseremove.zip and must be erased"
+            );
         }
         for rel in rules::COMPOSITING_ERASE_FILES {
-            assert!(!avatar.join("compositing").join(rel).exists(), "compositing/{rel} must be erased");
+            assert!(
+                !avatar.join("compositing").join(rel).exists(),
+                "compositing/{rel} must be erased"
+            );
         }
         // Every avatar file not named in eraseremove.zip stays.
         for (rel, want) in [
@@ -2594,7 +3178,11 @@ mod tests {
             ("morpherEditorR15.rbxmx", b"u"),
             ("morpherEditorR6.rbxmx", b"keep-unlisted"),
         ] {
-            assert_eq!(fs::read(avatar.join(rel)).unwrap(), want, "avatar/{rel} is not in eraseremove.zip and must stay");
+            assert_eq!(
+                fs::read(avatar.join(rel)).unwrap(),
+                want,
+                "avatar/{rel} is not in eraseremove.zip and must stay"
+            );
         }
         let _ = fs::remove_dir_all(&base);
     }
@@ -2612,13 +3200,20 @@ mod tests {
         let out = compact_json_ws(raw).expect("pretty JSON compacts");
         assert_eq!(String::from_utf8(out.clone()).unwrap(), want);
         assert!(compact_json_ws(&out).is_none(), "compact JSON is untouched");
-        assert!(compact_json_ws(br#"{"x":" a "}"#).is_none(), "spaces inside strings alone are not bloat");
+        assert!(
+            compact_json_ws(br#"{"x":" a "}"#).is_none(),
+            "spaces inside strings alone are not bloat"
+        );
     }
 
     #[test]
     fn runtime_anchors_are_launch_files_only_and_repair_never_restores_erased_paths() {
         let (base, install) = sandbox("runtimecheck");
-        assert!(avatar_runtime_missing(&install).is_empty(), "{:?}", avatar_runtime_missing(&install));
+        assert!(
+            avatar_runtime_missing(&install).is_empty(),
+            "{:?}",
+            avatar_runtime_missing(&install)
+        );
         // Erased zip folders and files must never be runtime anchors.
         for forbidden in [
             "content/avatar/",
@@ -2638,28 +3233,57 @@ mod tests {
             );
         }
         for rel in AVATAR_RUNTIME_FILES {
-            assert!(install.root.join(rel).is_file(), "fixture must provide anchor {rel}");
+            assert!(
+                install.root.join(rel).is_file(),
+                "fixture must provide anchor {rel}"
+            );
         }
         #[cfg(windows)]
         {
             for rel in AVATAR_RUNTIME_FILES {
-                assert!(anchor_package(rel).is_some(), "anchor {rel} must map to an official package");
+                assert!(
+                    anchor_package(rel).is_some(),
+                    "anchor {rel} must map to an official package"
+                );
             }
-            assert_eq!(anchor_package("content/configs/OtaPatchConfigs/DiscoveryOtaPatchConfig.json"), Some("content-configs"));
-            assert_eq!(anchor_package("ExtraContent/places/Mobile.rbxl"), Some("extracontent-places"));
-            assert_eq!(anchor_package("ExtraContent/models/InExperience/InExperience.rbxm"), Some("extracontent-models"));
-            assert_eq!(anchor_package("content/avatar/compositing/CompositQuad.mesh"), None);
+            assert_eq!(
+                anchor_package("content/configs/OtaPatchConfigs/DiscoveryOtaPatchConfig.json"),
+                Some("content-configs")
+            );
+            assert_eq!(
+                anchor_package("ExtraContent/places/Mobile.rbxl"),
+                Some("extracontent-places")
+            );
+            assert_eq!(
+                anchor_package("ExtraContent/models/InExperience/InExperience.rbxm"),
+                Some("extracontent-models")
+            );
+            assert_eq!(
+                anchor_package("content/avatar/compositing/CompositQuad.mesh"),
+                None
+            );
             assert_eq!(anchor_package("unmapped/file.bin"), None);
         }
         // Removing anchors is detected; marking one absent skips only that one.
         fs::remove_file(install.extra_content().join("places/Mobile.rbxl")).unwrap();
-        fs::remove_file(install.extra_content().join("models/InExperience/InExperience.rbxm")).unwrap();
+        fs::remove_file(
+            install
+                .extra_content()
+                .join("models/InExperience/InExperience.rbxm"),
+        )
+        .unwrap();
         assert_eq!(
             avatar_runtime_missing(&install),
-            vec!["ExtraContent/places/Mobile.rbxl", "ExtraContent/models/InExperience/InExperience.rbxm"]
+            vec![
+                "ExtraContent/places/Mobile.rbxl",
+                "ExtraContent/models/InExperience/InExperience.rbxm"
+            ]
         );
         let absent = vec!["ExtraContent/places/Mobile.rbxl".to_string()];
-        assert_eq!(runtime_missing_except(&install, &absent), vec!["ExtraContent/models/InExperience/InExperience.rbxm"]);
+        assert_eq!(
+            runtime_missing_except(&install, &absent),
+            vec!["ExtraContent/models/InExperience/InExperience.rbxm"]
+        );
         // The copy helpers only add missing files and never overwrite.
         #[cfg(windows)]
         {
@@ -2670,12 +3294,22 @@ mod tests {
             let dst = base.join("dst");
             fs::create_dir_all(&dst).unwrap();
             fs::write(dst.join("Mobile.rbxl"), b"existing").unwrap();
-            assert_eq!(copy_missing_tree(&src.join("places"), &dst), 1, "existing file stays, missing one is copied");
+            assert_eq!(
+                copy_missing_tree(&src.join("places"), &dst),
+                1,
+                "existing file stays, missing one is copied"
+            );
             assert_eq!(fs::read(dst.join("Mobile.rbxl")).unwrap(), b"existing");
-            assert_eq!(find_file(&src, "Mobile.rbxl", 3).unwrap(), src.join("places/Mobile.rbxl"));
+            assert_eq!(
+                find_file(&src, "Mobile.rbxl", 3).unwrap(),
+                src.join("places/Mobile.rbxl")
+            );
         }
         assert!(version_hash("version-52ce6b53b208434f").is_some());
-        assert!(version_hash("version-test0001").is_none(), "test folders skip the CDN repair");
+        assert!(
+            version_hash("version-test0001").is_none(),
+            "test folders skip the CDN repair"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -2689,7 +3323,10 @@ mod tests {
         fs::write(base.join("keep.txt"), b"keep").unwrap();
         let mut report = Report::default();
         clean_temp_junk_in(&base, &mut report);
-        assert!(!base.join("Roblox").exists(), "the Roblox temp cache is erased");
+        assert!(
+            !base.join("Roblox").exists(),
+            "the Roblox temp cache is erased"
+        );
         assert!(base.join("keep.txt").is_file(), "other temp files stay");
         assert!(report.changed && report.removed_items == 1);
         let mut clean = Report::default();
@@ -2716,7 +3353,10 @@ mod tests {
         assert!(!base.join("frm.cfg").exists());
         assert!(!base.join("LocalStorage/memProfStorage1804.json").exists());
         assert!(!base.join("LocalStorage/memProfStorage99.json").exists());
-        assert!(base.join("LocalStorage/keep.db").exists(), "other LocalStorage data stays");
+        assert!(
+            base.join("LocalStorage/keep.db").exists(),
+            "other LocalStorage data stays"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -2731,31 +3371,104 @@ mod tests {
         let report = optimize(&install, &opts);
         assert!(report.changed);
         assert!(report.removed_items > 0);
-        assert_eq!(report.locked, 7, "all seven folders should be locked: {:?}", report.notes);
-        assert!(!install.root.join("RobloxPlayerBeta.exe.WebView2").exists(), "WebView2 cache is erased");
-        assert!(!base.join("RobloxStudioInstaller.exe").exists(), "the Studio installer next to the version folder is erased");
+        assert_eq!(
+            report.locked, 7,
+            "all seven folders should be locked: {:?}",
+            report.notes
+        );
+        assert!(
+            !install.root.join("RobloxPlayerBeta.exe.WebView2").exists(),
+            "WebView2 cache is erased"
+        );
+        assert!(
+            !base.join("RobloxStudioInstaller.exe").exists(),
+            "the Studio installer next to the version folder is erased"
+        );
 
         // Removed.
-        assert!(!install.ssl().exists(), "the whole ssl folder must be erased");
-        assert!(fs::read_dir(install.platform_content().join("pc")).unwrap().next().is_none());
-        assert!(!install.extra_content().join("textures").exists(), "ExtraContent textures are erased");
-        assert!(!install.extra_content().join("LuaPackages/Packages/_Index/FoundationImages").exists(), "FoundationImages are erased");
+        assert!(
+            !install.ssl().exists(),
+            "the whole ssl folder must be erased"
+        );
+        assert!(fs::read_dir(install.platform_content().join("pc"))
+            .unwrap()
+            .next()
+            .is_none());
+        assert!(
+            !install.extra_content().join("textures").exists(),
+            "ExtraContent textures are erased"
+        );
+        assert!(
+            !install
+                .extra_content()
+                .join("LuaPackages/Packages/_Index/FoundationImages")
+                .exists(),
+            "FoundationImages are erased"
+        );
         assert!(!install.extra_content().join("translations").exists());
         assert!(install.extra_content().join("LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf").is_file());
-        assert!(!install.extra_content().join("LuaPackages/keep.lua").exists(), "loose LuaPackages files go");
+        assert!(
+            !install
+                .extra_content()
+                .join("LuaPackages/keep.lua")
+                .exists(),
+            "loose LuaPackages files go"
+        );
         assert!(!install.extra_content().join("models/Licenses").exists());
-        assert!(!install.extra_content().join("models/AvatarContextMenu").exists(), "AvatarContextMenu is erased");
-        assert!(!install.extra_content().join("models/AccessoryAdjustment").exists(), "AccessoryAdjustment is erased");
-        assert!(install.extra_content().join("models/UniversalApp/boot.json").exists());
-        assert!(install.extra_content().join("models/InExperience/ui.bin").exists());
-        assert!(!install.extra_content().join("places/AbuseReportingTest.rbxl").exists());
+        assert!(
+            !install
+                .extra_content()
+                .join("models/AvatarContextMenu")
+                .exists(),
+            "AvatarContextMenu is erased"
+        );
+        assert!(
+            !install
+                .extra_content()
+                .join("models/AccessoryAdjustment")
+                .exists(),
+            "AccessoryAdjustment is erased"
+        );
+        assert!(install
+            .extra_content()
+            .join("models/UniversalApp/boot.json")
+            .exists());
+        assert!(install
+            .extra_content()
+            .join("models/InExperience/ui.bin")
+            .exists());
+        assert!(!install
+            .extra_content()
+            .join("places/AbuseReportingTest.rbxl")
+            .exists());
         assert!(!install.extra_content().join("places/VRFTUX.rbxl").exists());
-        assert!(!install.extra_content().join("places/Maquettes.rbxl").exists(), "Maquettes is erased");
+        assert!(
+            !install
+                .extra_content()
+                .join("places/Maquettes.rbxl")
+                .exists(),
+            "Maquettes is erased"
+        );
         assert!(install.extra_content().join("places/Mobile.rbxl").exists());
-        assert!(install.extra_content().join("places/MobileChatPlace.rbxl").exists());
-        assert!(!install.content().join("models").exists(), "thumbnail scenes go");
-        assert!(install.content().join("configs/ReflectionLoggerConfig/EphemeralCounterWhitelist.json").exists());
-        assert!(!install.content().join("configs/ReflectionLoggerConfig/EphemeralCounterWhitelistMock.json").exists(), "unused mock config goes");
+        assert!(install
+            .extra_content()
+            .join("places/MobileChatPlace.rbxl")
+            .exists());
+        assert!(
+            !install.content().join("models").exists(),
+            "thumbnail scenes go"
+        );
+        assert!(install
+            .content()
+            .join("configs/ReflectionLoggerConfig/EphemeralCounterWhitelist.json")
+            .exists());
+        assert!(
+            !install
+                .content()
+                .join("configs/ReflectionLoggerConfig/EphemeralCounterWhitelistMock.json")
+                .exists(),
+            "unused mock config goes"
+        );
         assert!(!install.root.join("WebView2RuntimeInstaller").exists());
         assert!(!install.root.join("RobloxPlayerInstaller.exe").exists());
         assert!(!install.content().join("textures/StudioSharedUI").exists());
@@ -2764,29 +3477,67 @@ mod tests {
         assert!(!install.content().join("textures/SelfView").exists());
         assert!(!install.content().join("textures/ClassImages.PNG").exists());
         assert!(!install.content().join("sky").exists(), "sky files go");
-        assert!(!install.content().join("sounds").exists(), "default sounds go");
-        assert!(!install.content().join("textures/particles/old_particle.dds").exists(), "default particle sheets go");
+        assert!(
+            !install.content().join("sounds").exists(),
+            "default sounds go"
+        );
+        assert!(
+            !install
+                .content()
+                .join("textures/particles/old_particle.dds")
+                .exists(),
+            "default particle sheets go"
+        );
         let forcefield = install.content().join("textures/particles");
         for &(name, ref data) in crate::custom::forcefield_files() {
             assert_eq!(&fs::read(forcefield.join(name)).unwrap(), data, "{name}");
         }
-        assert!(!install.content().join("textures/ui/Emotes/TenFoot").exists());
-        assert!(!install.content().join("textures/ui/Emotes/Editor/TenFoot").exists());
+        assert!(!install
+            .content()
+            .join("textures/ui/Emotes/TenFoot")
+            .exists());
+        assert!(!install
+            .content()
+            .join("textures/ui/Emotes/Editor/TenFoot")
+            .exists());
         for spec in crate::custom::EMOTE_SPECS {
-            let data = fs::read(install.content().join("textures/ui/Emotes").join(spec.rel)).unwrap();
-            assert!(crate::custom::has_emote_marker(&data), "{} carries the Miden marker", spec.rel);
-            assert_eq!(fs::read(backup.join("Emotes").join(spec.rel)).unwrap(), b"orig-emote", "{} original backed up", spec.rel);
+            let data =
+                fs::read(install.content().join("textures/ui/Emotes").join(spec.rel)).unwrap();
+            assert!(
+                crate::custom::has_emote_marker(&data),
+                "{} carries the Miden marker",
+                spec.rel
+            );
+            assert_eq!(
+                fs::read(backup.join("Emotes").join(spec.rel)).unwrap(),
+                b"orig-emote",
+                "{} original backed up",
+                spec.rel
+            );
         }
         // Only the avatar folders and files named in eraseremove.zip go; every
         // other shipped avatar file stays.
         for dir in rules::AVATAR_JUNK_DIRS {
-            assert!(!install.content().join("avatar").join(dir).exists(), "avatar/{dir} must be erased");
+            assert!(
+                !install.content().join("avatar").join(dir).exists(),
+                "avatar/{dir} must be erased"
+            );
         }
         for rel in rules::AVATAR_JUNK_FILES {
-            assert!(!install.content().join("avatar").join(rel).exists(), "avatar/{rel} must be erased");
+            assert!(
+                !install.content().join("avatar").join(rel).exists(),
+                "avatar/{rel} must be erased"
+            );
         }
         for rel in rules::COMPOSITING_ERASE_FILES {
-            assert!(!install.content().join("avatar/compositing").join(rel).exists(), "compositing/{rel} must be erased");
+            assert!(
+                !install
+                    .content()
+                    .join("avatar/compositing")
+                    .join(rel)
+                    .exists(),
+                "compositing/{rel} must be erased"
+            );
         }
         for (rel, want) in [
             ("compositing/CompositQuad.mesh", b"keep".as_slice()),
@@ -2798,34 +3549,85 @@ mod tests {
             ("heads/head.mesh", b"head"),
             ("morpherEditorR15.rbxmx", b"u"),
         ] {
-            assert_eq!(fs::read(install.content().join("avatar").join(rel)).unwrap(), want, "avatar/{rel} stays");
+            assert_eq!(
+                fs::read(install.content().join("avatar").join(rel)).unwrap(),
+                want,
+                "avatar/{rel} stays"
+            );
         }
-        assert!(!install.content().join("textures/AvatarEditorImages").exists(), "AvatarEditorImages is erased");
-        assert!(!install.content().join("textures/plastic").exists(), "plastic textures are erased");
+        assert!(
+            !install
+                .content()
+                .join("textures/AvatarEditorImages")
+                .exists(),
+            "AvatarEditorImages is erased"
+        );
+        assert!(
+            !install.content().join("textures/plastic").exists(),
+            "plastic textures are erased"
+        );
         for rel in rules::TEXTURE_JUNK_FILES {
-            assert!(!install.content().join("textures").join(rel).exists(), "textures/{rel} is erased");
+            assert!(
+                !install.content().join("textures").join(rel).exists(),
+                "textures/{rel} is erased"
+            );
         }
-        for dir in ["DateTimeLocaleConfigs", "PerformanceConfigs", "GameControllerConfigs"] {
-            assert!(!install.content().join("configs").join(dir).exists(), "configs/{dir} is bloat");
+        for dir in [
+            "DateTimeLocaleConfigs",
+            "PerformanceConfigs",
+            "GameControllerConfigs",
+        ] {
+            assert!(
+                !install.content().join("configs").join(dir).exists(),
+                "configs/{dir} is bloat"
+            );
         }
         for dir in rules::CONFIG_KEEP {
-            assert!(install.content().join("configs").join(dir).is_dir(), "configs/{dir} stays for app start");
+            assert!(
+                install.content().join("configs").join(dir).is_dir(),
+                "configs/{dir} stays for app start"
+            );
         }
         assert!(!install.settings.join("ClientAppSettings.json.bak").exists());
         // Face decal swapped for Green Galaxy Gaze; the original is backed up.
-        assert_eq!(fs::read(install.content().join("textures/face.png")).unwrap(), assets::FACE_PNG);
-        assert_eq!(fs::read(backup.join("Face/face.png")).unwrap(), b"orig-face");
+        assert_eq!(
+            fs::read(install.content().join("textures/face.png")).unwrap(),
+            assets::FACE_PNG
+        );
+        assert_eq!(
+            fs::read(backup.join("Face/face.png")).unwrap(),
+            b"orig-face"
+        );
 
         // Kept: the crash handler is required for the player to start.
         assert!(install.root.join("RobloxCrashHandler.exe").is_file());
         assert!(install.content().join("textures/ArrowCursor.png").exists());
         // Bloated textures are now 1x1 transparent PNGs; originals are backed up.
-        for rel in ["explosion.png", "glow.png", "ui/LegacyRbxGui/old.png", "ui/Moments/big_heart.png", "ui/VR/button.png"] {
-            assert_eq!(fs::read(install.content().join("textures").join(rel)).unwrap(), clear_png(), "{rel} is transparent");
+        for rel in [
+            "explosion.png",
+            "glow.png",
+            "ui/LegacyRbxGui/old.png",
+            "ui/Moments/big_heart.png",
+            "ui/VR/button.png",
+        ] {
+            assert_eq!(
+                fs::read(install.content().join("textures").join(rel)).unwrap(),
+                clear_png(),
+                "{rel} is transparent"
+            );
         }
-        assert_eq!(fs::read(install.content().join("textures/ui/Moments/readme.txt")).unwrap(), b"keep");
-        assert_eq!(fs::read(backup.join("ClearTextures/explosion.png")).unwrap(), b"bloated-texture-bytes");
-        assert_eq!(fs::read(backup.join("ClearTextures/ui_Moments_big_heart.png")).unwrap(), b"bloated-texture-bytes");
+        assert_eq!(
+            fs::read(install.content().join("textures/ui/Moments/readme.txt")).unwrap(),
+            b"keep"
+        );
+        assert_eq!(
+            fs::read(backup.join("ClearTextures/explosion.png")).unwrap(),
+            b"bloated-texture-bytes"
+        );
+        assert_eq!(
+            fs::read(backup.join("ClearTextures/ui_Moments_big_heart.png")).unwrap(),
+            b"bloated-texture-bytes"
+        );
         assert!(clear_textures_match(&install));
         // Every UI PNG is restyled to the translucent Miden look; originals
         // are backed up under backup/UI. The Miden logo slots are not restyled.
@@ -2841,9 +3643,14 @@ mod tests {
         ] {
             let data = fs::read(install.content().join("textures").join(rel)).unwrap();
             assert!(crate::custom::has_ui_marker(&data), "{rel} is Miden-styled");
-            assert!(backup.join("UI").join(rel).is_file(), "{rel} original is backed up");
+            assert!(
+                backup.join("UI").join(rel).is_file(),
+                "{rel} original is backed up"
+            );
         }
-        assert!(!crate::custom::has_ui_marker(&fs::read(install.content().join("textures/ui/TopBar/coloredlogo.png")).unwrap()));
+        assert!(!crate::custom::has_ui_marker(
+            &fs::read(install.content().join("textures/ui/TopBar/coloredlogo.png")).unwrap()
+        ));
         assert_eq!(ui_style_gap(&install), (0, 0));
         assert!(install.root.join("AppSettings.xml").exists());
 
@@ -2853,39 +3660,103 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
             .collect();
-        assert!(!font_files.iter().any(|n| n == "Roboto-Regular.ttf" || n == "Roboto-Bold.ttf" || n == "Montserrat-Regular.ttf"), "unused fonts are erased: {font_files:?}");
-        assert!(!font_files.iter().any(|n| n == "BuilderSans-Bold.otf" || n == "BuilderSans-ExtraBold.otf" || n == "BuilderSans-Medium.otf"), "extra Builder Sans slots are erased: {font_files:?}");
+        assert!(
+            !font_files.iter().any(|n| n == "Roboto-Regular.ttf"
+                || n == "Roboto-Bold.ttf"
+                || n == "Montserrat-Regular.ttf"),
+            "unused fonts are erased: {font_files:?}"
+        );
+        assert!(
+            !font_files.iter().any(|n| n == "BuilderSans-Bold.otf"
+                || n == "BuilderSans-ExtraBold.otf"
+                || n == "BuilderSans-Medium.otf"),
+            "extra Builder Sans slots are erased: {font_files:?}"
+        );
         assert!(font_files.iter().any(|n| n == "BuilderSans-Regular.otf"));
-        assert_eq!(fs::read_to_string(install.content().join("fonts/families/BuilderSans.json")).unwrap(), "{\"name\":\"Builder Sans\"}");
-        assert_eq!(fs::read_to_string(install.content().join("fonts/families/Roboto.json")).unwrap(), payload::mapped_family_json("Roboto"));
-        assert!(!install.content().join("fonts/families/Junk.json").exists(), "unknown family files are erased");
-        assert!(families_match(&install), "every mapped family file is written");
+        assert_eq!(
+            fs::read_to_string(install.content().join("fonts/families/BuilderSans.json")).unwrap(),
+            "{\"name\":\"Builder Sans\"}"
+        );
+        assert_eq!(
+            fs::read_to_string(install.content().join("fonts/families/Roboto.json")).unwrap(),
+            payload::mapped_family_json("Roboto")
+        );
+        assert!(
+            !install.content().join("fonts/families/Junk.json").exists(),
+            "unknown family files are erased"
+        );
+        assert!(
+            families_match(&install),
+            "every mapped family file is written"
+        );
         assert_eq!(fs::read(cache.join("Roboto-Regular.ttf")).unwrap(), b"font");
-        assert_eq!(fs::read(cache.join("Montserrat-Regular.ttf")).unwrap(), b"mont");
-        assert!(report.steps.iter().any(|s| s.contains("Erased unused Roblox fonts")), "{:?}", report.steps);
+        assert_eq!(
+            fs::read(cache.join("Montserrat-Regular.ttf")).unwrap(),
+            b"mont"
+        );
+        assert!(
+            report
+                .steps
+                .iter()
+                .any(|s| s.contains("Erased unused Roblox fonts")),
+            "{:?}",
+            report.steps
+        );
 
         // Roblox logos are the transparent Miden mark; originals are backed up.
-        for rel in ["icon_ROBUX.png", "loading/robloxlogo.png", "ui/TopBar/coloredlogo.png", "ui/RobloxNameIcon.png"] {
-            assert_eq!(fs::read(install.content().join("textures").join(rel)).unwrap(), assets::LOGO_PNG, "{rel}");
-            assert_eq!(fs::read(backup.join("Logos").join(rel.replace('/', "_"))).unwrap(), b"roblox-logo");
+        for rel in [
+            "icon_ROBUX.png",
+            "loading/robloxlogo.png",
+            "ui/TopBar/coloredlogo.png",
+            "ui/RobloxNameIcon.png",
+        ] {
+            assert_eq!(
+                fs::read(install.content().join("textures").join(rel)).unwrap(),
+                assets::LOGO_PNG,
+                "{rel}"
+            );
+            assert_eq!(
+                fs::read(backup.join("Logos").join(rel.replace('/', "_"))).unwrap(),
+                b"roblox-logo"
+            );
         }
         assert!(logos_match(&install));
 
         // Shaders: Windows keeps D3D11 only.
-        let shaders: Vec<String> = fs::read_dir(install.shaders()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        let shaders: Vec<String> = fs::read_dir(install.shaders())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
         assert_eq!(shaders, vec!["shaders_d3d11.pack"]);
 
         // ClientSettings payload installed byte for byte.
-        assert_eq!(fs::read_to_string(install.settings.join("ClientAppSettings.json")).unwrap(), assets::CLIENT_APP_SETTINGS);
+        assert_eq!(
+            fs::read_to_string(install.settings.join("ClientAppSettings.json")).unwrap(),
+            assets::CLIENT_APP_SETTINGS
+        );
 
         // Default font: bundled Outfit fills the single Builder Sans
         // slot; Roblox's original is backed up. BuilderIcons.json is compacted.
         for slot in payload::FONT_SLOTS {
-            assert_eq!(fs::read(install.content().join("fonts").join(slot)).unwrap(), assets::FONT_OUTFIT);
-            assert_eq!(fs::read(backup.join("Fonts").join(slot)).unwrap(), b"orig-font");
+            assert_eq!(
+                fs::read(install.content().join("fonts").join(slot)).unwrap(),
+                assets::FONT_OUTFIT
+            );
+            assert_eq!(
+                fs::read(backup.join("Fonts").join(slot)).unwrap(),
+                b"orig-font"
+            );
         }
-        assert_eq!(fs::read_to_string(builder_icons_path(&install)).unwrap(), assets::BUILDER_ICONS);
-        assert!(fonts_match_with(&install, &payload::FontSource::Outfit, Some(&backup), &cache));
+        assert_eq!(
+            fs::read_to_string(builder_icons_path(&install)).unwrap(),
+            assets::BUILDER_ICONS
+        );
+        assert!(fonts_match_with(
+            &install,
+            &payload::FontSource::Outfit,
+            Some(&backup),
+            &cache
+        ));
         assert!(builder_icons_match(&install));
         assert!(face_match(&install));
 
@@ -2902,7 +3773,11 @@ mod tests {
 
         // Second run changes nothing.
         let second = optimize(&install, &opts);
-        assert!(!second.changed, "second pass should be a no-op: {:?}", second.steps);
+        assert!(
+            !second.changed,
+            "second pass should be a no-op: {:?}",
+            second.steps
+        );
         assert_eq!(second.locked, 7);
 
         // Unlock for cleanup so temp files can be removed.
@@ -2928,13 +3803,22 @@ mod tests {
         let texture_dirty = verify(&install);
         assert!(!texture_dirty.optimized);
         optimize(&install, &opts);
-        assert_eq!(fs::read(install.content().join("textures/glow.png")).unwrap(), clear_png());
+        assert_eq!(
+            fs::read(install.content().join("textures/glow.png")).unwrap(),
+            clear_png()
+        );
         assert!(verify(&install).optimized);
 
         // Simulate Roblox restoring something after unlocking.
         release_locks(&install);
         fs::create_dir_all(install.extra_content().join("translations")).unwrap();
-        fs::write(install.extra_content().join("translations/CoreScriptLocalization.csv"), vec![0u8; 100]).unwrap();
+        fs::write(
+            install
+                .extra_content()
+                .join("translations/CoreScriptLocalization.csv"),
+            vec![0u8; 100],
+        )
+        .unwrap();
         let dirty = verify(&install);
         assert!(!dirty.optimized);
         assert!(dirty.bloat_bytes >= 100);
@@ -2947,32 +3831,64 @@ mod tests {
         // A restored WebView2 cache and Studio installer count as bloat too.
         release_locks(&install);
         fs::create_dir_all(install.root.join("RobloxPlayerBeta.exe.WebView2/EBWebView")).unwrap();
-        fs::write(install.root.join("RobloxPlayerBeta.exe.WebView2/EBWebView/Cache.bin"), vec![9u8; 64]).unwrap();
+        fs::write(
+            install
+                .root
+                .join("RobloxPlayerBeta.exe.WebView2/EBWebView/Cache.bin"),
+            vec![9u8; 64],
+        )
+        .unwrap();
         fs::write(base.join("RobloxStudioInstaller.exe"), vec![9u8; 64]).unwrap();
         let runtime_dirty = verify(&install);
         assert!(!runtime_dirty.optimized);
         assert!(runtime_dirty.bloat_items >= 2, "{runtime_dirty:?}");
         optimize(&install, &opts);
-        assert!(!install.root.join("RobloxPlayerBeta.exe.WebView2").exists(), "WebView2 junk is erased again");
-        assert!(!base.join("RobloxStudioInstaller.exe").exists(), "Studio installer is erased again");
+        assert!(
+            !install.root.join("RobloxPlayerBeta.exe.WebView2").exists(),
+            "WebView2 junk is erased again"
+        );
+        assert!(
+            !base.join("RobloxStudioInstaller.exe").exists(),
+            "Studio installer is erased again"
+        );
         assert!(verify(&install).optimized);
 
         // A restored UI texture and a restored avatar file named in
         // eraseremove.zip count as bloat; the next pass restyles and erases
         // them again. An unlisted avatar file never counts as bloat.
         release_locks(&install);
-        let old_ui = crate::png::encode(&crate::png::Image { w: 1, h: 1, rgba: vec![10, 20, 30, 255] });
+        let old_ui = crate::png::encode(&crate::png::Image {
+            w: 1,
+            h: 1,
+            rgba: vec![10, 20, 30, 255],
+        });
         fs::write(install.content().join("textures/ui/health.png"), &old_ui).unwrap();
         fs::create_dir_all(install.content().join("avatar/heads")).unwrap();
-        fs::write(install.content().join("avatar/heads/headA.mesh"), b"restored-head").unwrap();
-        fs::write(install.content().join("avatar/heads/headQ.mesh"), b"unlisted-head").unwrap();
+        fs::write(
+            install.content().join("avatar/heads/headA.mesh"),
+            b"restored-head",
+        )
+        .unwrap();
+        fs::write(
+            install.content().join("avatar/heads/headQ.mesh"),
+            b"unlisted-head",
+        )
+        .unwrap();
         let restored = verify(&install);
         assert!(!restored.optimized);
         assert!(restored.bloat_items >= 2, "{restored:?}");
         optimize(&install, &opts);
-        assert!(crate::custom::has_ui_marker(&fs::read(install.content().join("textures/ui/health.png")).unwrap()));
-        assert!(!install.content().join("avatar/heads/headA.mesh").exists(), "a listed avatar head must be erased again");
-        assert!(install.content().join("avatar/heads/headQ.mesh").is_file(), "an unlisted avatar head must stay");
+        assert!(crate::custom::has_ui_marker(
+            &fs::read(install.content().join("textures/ui/health.png")).unwrap()
+        ));
+        assert!(
+            !install.content().join("avatar/heads/headA.mesh").exists(),
+            "a listed avatar head must be erased again"
+        );
+        assert!(
+            install.content().join("avatar/heads/headQ.mesh").is_file(),
+            "an unlisted avatar head must stay"
+        );
         assert!(verify(&install).optimized);
 
         release_locks(&install);
@@ -2994,8 +3910,14 @@ mod tests {
         fs::write(install.ssl().join("cacert.pem"), b"cert").unwrap();
         fs::write(install.settings.join("ClientAppSettings.json"), b"{}").unwrap();
         let report = apply_payload(&install, Some(&backup));
-        assert!(install.ssl().join("cacert.pem").is_file(), "apply_payload must not strip the install");
-        assert_eq!(fs::read(install.settings.join("ClientAppSettings.json")).unwrap(), assets::CLIENT_APP_SETTINGS.as_bytes());
+        assert!(
+            install.ssl().join("cacert.pem").is_file(),
+            "apply_payload must not strip the install"
+        );
+        assert_eq!(
+            fs::read(install.settings.join("ClientAppSettings.json")).unwrap(),
+            assets::CLIENT_APP_SETTINGS.as_bytes()
+        );
         assert_eq!(report.locked, 7);
         release_locks(&install);
         let _ = fs::remove_dir_all(&base);
@@ -3005,7 +3927,18 @@ mod tests {
     fn mapped_families_cover_in_game_text_families() {
         // The families in-game text asks for through Enum.Font and the
         // built-in Google fonts are all mapped to the Miden font slots.
-        for name in ["SourceSansPro", "GothamSSm", "Arimo", "Arial", "LegacyArial", "Roboto", "Montserrat", "BuilderExtended", "BuilderMono", "Ubuntu"] {
+        for name in [
+            "SourceSansPro",
+            "GothamSSm",
+            "Arimo",
+            "Arial",
+            "LegacyArial",
+            "Roboto",
+            "Montserrat",
+            "BuilderExtended",
+            "BuilderMono",
+            "Ubuntu",
+        ] {
             assert!(rules::FONT_FAMILIES.contains(&name), "{name} is mapped");
         }
         let json = payload::mapped_family_json("SourceSansPro");
@@ -3014,11 +3947,24 @@ mod tests {
         assert!(!json.contains("BuilderSans-Bold.otf"));
         assert!(!json.contains("BuilderSans-ExtraBold.otf"));
         assert!(!json.contains("BuilderSans-Medium.otf"));
-        assert_eq!(json.matches("rbxasset://fonts/BuilderSans-Regular.otf").count(), 12, "every face points at the single slot");
+        assert_eq!(
+            json.matches("rbxasset://fonts/BuilderSans-Regular.otf")
+                .count(),
+            12,
+            "every face points at the single slot"
+        );
         assert!(json.contains("\"style\":\"italic\""));
-        let unique: std::collections::HashSet<&str> = rules::FONT_FAMILIES.iter().copied().collect();
-        assert_eq!(unique.len(), rules::FONT_FAMILIES.len(), "no duplicate family names");
-        assert!(!rules::FONT_FAMILIES.contains(&"BuilderSans"), "BuilderSans.json stays Roblox's own file");
+        let unique: std::collections::HashSet<&str> =
+            rules::FONT_FAMILIES.iter().copied().collect();
+        assert_eq!(
+            unique.len(),
+            rules::FONT_FAMILIES.len(),
+            "no duplicate family names"
+        );
+        assert!(
+            !rules::FONT_FAMILIES.contains(&"BuilderSans"),
+            "BuilderSans.json stays Roblox's own file"
+        );
     }
 
     #[test]
@@ -3033,8 +3979,14 @@ mod tests {
         opts.apply_tweaks = false;
         opts.clean_logs = false;
         optimize(&install, &opts);
-        assert_eq!(fs::read_to_string(&fam).unwrap(), payload::mapped_family_json("Builder Sans"));
-        assert!(families_match(&install), "a missing BuilderSans.json is rebuilt, so verify can pass");
+        assert_eq!(
+            fs::read_to_string(&fam).unwrap(),
+            payload::mapped_family_json("Builder Sans")
+        );
+        assert!(
+            families_match(&install),
+            "a missing BuilderSans.json is rebuilt, so verify can pass"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -3059,10 +4011,21 @@ mod tests {
         let mut report = Report::default();
         install_fonts_with(&install, &roboto, Some(&backup), &cache, &mut report);
         assert!(report.changed && report.notes.is_empty());
-        assert_eq!(fs::read(target.join("BuilderSans-Regular.otf")).unwrap(), b"font");
-        assert_eq!(fs::read(backup.join("Fonts/BuilderSans-Regular.otf")).unwrap(), b"orig-font");
+        assert_eq!(
+            fs::read(target.join("BuilderSans-Regular.otf")).unwrap(),
+            b"font"
+        );
+        assert_eq!(
+            fs::read(backup.join("Fonts/BuilderSans-Regular.otf")).unwrap(),
+            b"orig-font"
+        );
         assert!(fonts_match_with(&install, &roboto, Some(&backup), &cache));
-        assert!(!fonts_match_with(&install, &original, Some(&backup), &cache));
+        assert!(!fonts_match_with(
+            &install,
+            &original,
+            Some(&backup),
+            &cache
+        ));
 
         // Builder Sans puts the originals back from the backup.
         let mut report = Report::default();
@@ -3090,7 +4053,8 @@ mod tests {
         let mut report = Report::default();
         install_fonts_with(&install, &custom, Some(&backup), &cache, &mut report);
         assert!(report.changed && report.notes.is_empty());
-        let fitted_minimal = payload::fit_font_to_default(assets::FONT_MINIMAL).unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
+        let fitted_minimal = payload::fit_font_to_default(assets::FONT_MINIMAL)
+            .unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
         for slot in payload::FONT_SLOTS {
             assert_eq!(fs::read(target.join(slot)).unwrap(), fitted_minimal);
         }
@@ -3110,9 +4074,15 @@ mod tests {
         opts.apply_tweaks = false;
         opts.clean_logs = false;
         let report = optimize(&install, &opts);
-        assert!(report.notes.iter().any(|n| n.contains("RobloxCrashHandler.exe")));
+        assert!(report
+            .notes
+            .iter()
+            .any(|n| n.contains("RobloxCrashHandler.exe")));
         let status = verify(&install);
-        assert!(!status.optimized, "a missing crash handler must not look optimized");
+        assert!(
+            !status.optimized,
+            "a missing crash handler must not look optimized"
+        );
         assert_eq!(status.bloat_items, 1);
         release_locks(&install);
         let _ = fs::remove_dir_all(&base);
@@ -3130,21 +4100,39 @@ mod tests {
             dds
         };
         let legacy = make(256);
-        assert!(is_generated_forcefield(&legacy), "legacy unmarked 256 px map");
+        assert!(
+            is_generated_forcefield(&legacy),
+            "legacy unmarked 256 px map"
+        );
         let original_512 = make(512);
-        assert!(!is_generated_forcefield(&original_512), "an unmarked 512 px DXT5 map can be Roblox's original");
+        assert!(
+            !is_generated_forcefield(&original_512),
+            "an unmarked 512 px DXT5 map can be Roblox's original"
+        );
         let mut generated = original_512.clone();
         generated[32..48].copy_from_slice(crate::custom::FORCEFIELD_MAGIC);
-        assert!(is_generated_forcefield(&generated), "marked 512 px generated map");
+        assert!(
+            is_generated_forcefield(&generated),
+            "marked 512 px generated map"
+        );
         let mut legacy_marked = legacy.clone();
         legacy_marked[32..48].copy_from_slice(crate::custom::FORCEFIELD_MAGIC);
-        assert!(!is_generated_forcefield(&legacy_marked), "a marker on a wrong-size map is not accepted");
+        assert!(
+            !is_generated_forcefield(&legacy_marked),
+            "a marker on a wrong-size map is not accepted"
+        );
         let mut truncated = generated.clone();
         truncated.truncate(generated.len() - 1);
-        assert!(!is_generated_forcefield(&truncated), "truncated map is not accepted");
+        assert!(
+            !is_generated_forcefield(&truncated),
+            "truncated map is not accepted"
+        );
         let mut bad_magic = generated.clone();
         bad_magic[0] = 0;
-        assert!(!is_generated_forcefield(&bad_magic), "non-DDS bytes are not generated maps");
+        assert!(
+            !is_generated_forcefield(&bad_magic),
+            "non-DDS bytes are not generated maps"
+        );
         assert!(!is_generated_forcefield(b"original"));
     }
 
@@ -3176,14 +4164,26 @@ mod tests {
         opts.clean_logs = false;
         optimize(&install, &opts);
         for &(name, ref data) in crate::custom::forcefield_files() {
-            assert_eq!(&fs::read(particles.join(name)).unwrap(), data, "installed map is marked Miden art: {name}");
-            assert_eq!(fs::read(backup.join("Particles").join(name)).unwrap(), orig, "real 512 px original is backed up: {name}");
+            assert_eq!(
+                &fs::read(particles.join(name)).unwrap(),
+                data,
+                "installed map is marked Miden art: {name}"
+            );
+            assert_eq!(
+                fs::read(backup.join("Particles").join(name)).unwrap(),
+                orig,
+                "real 512 px original is backed up: {name}"
+            );
         }
         release_locks(&install);
         let report = revert(&install, Some(&backup));
         assert!(report.changed);
         for name in crate::custom::FORCEFIELD_FILES {
-            assert_eq!(fs::read(particles.join(name)).unwrap(), orig, "revert restores the real original: {name}");
+            assert_eq!(
+                fs::read(particles.join(name)).unwrap(),
+                orig,
+                "revert restores the real original: {name}"
+            );
         }
         let _ = fs::remove_dir_all(&base);
     }
@@ -3213,9 +4213,15 @@ mod tests {
             assert!(old.exists(), "a running player keeps old versions in place");
         } else {
             assert!(!old.exists(), "older version folder should be removed");
-            assert!(report.steps.iter().any(|s| s.contains("old Roblox version")));
+            assert!(report
+                .steps
+                .iter()
+                .any(|s| s.contains("old Roblox version")));
         }
-        assert!(unrelated.join("readme.txt").is_file(), "folders without a player must stay");
+        assert!(
+            unrelated.join("readme.txt").is_file(),
+            "folders without a player must stay"
+        );
 
         release_locks(&install);
         let _ = fs::remove_dir_all(&base);
@@ -3233,7 +4239,11 @@ mod tests {
 
         // Seed stale backup entries that must never be restored: erased bold
         // fonts and a generated ForceField map saved as if it were Roblox's.
-        for extra in ["BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf", "BuilderSans-Medium.otf"] {
+        for extra in [
+            "BuilderSans-Bold.otf",
+            "BuilderSans-ExtraBold.otf",
+            "BuilderSans-Medium.otf",
+        ] {
             fs::write(backup.join("Fonts").join(extra), b"erased-extra").unwrap();
         }
         // An old 256 px Miden-generated map must never be restored as Roblox's.
@@ -3251,31 +4261,125 @@ mod tests {
         let report = revert(&install, Some(&backup));
         assert!(report.changed);
         assert!(!install.settings.join("ClientAppSettings.json").exists());
-        for extra in ["BuilderSans-Bold.otf", "BuilderSans-ExtraBold.otf", "BuilderSans-Medium.otf"] {
-            assert!(!install.content().join("fonts").join(extra).exists(), "erased font {extra} must never be restored");
+        for extra in [
+            "BuilderSans-Bold.otf",
+            "BuilderSans-ExtraBold.otf",
+            "BuilderSans-Medium.otf",
+        ] {
+            assert!(
+                !install.content().join("fonts").join(extra).exists(),
+                "erased font {extra} must never be restored"
+            );
         }
         for (name, _) in crate::custom::forcefield_files() {
-            assert!(!install.content().join("textures/particles").join(name).exists(), "generated bubble map {name} must not be restored as an original");
+            assert!(
+                !install
+                    .content()
+                    .join("textures/particles")
+                    .join(name)
+                    .exists(),
+                "generated bubble map {name} must not be restored as an original"
+            );
         }
-        let ui_orig = crate::png::encode(&crate::png::Image { w: 1, h: 1, rgba: vec![20, 24, 32, 255] });
-        for rel in ["ui/Emotes/EmotesIcon.png", "ui/Emotes/EmotesRadialIcon@2x.png", "MenuBar/icon.png", "loading/loadingCircle.png", "translateIcon.png"] {
-            assert_eq!(fs::read(install.content().join("textures").join(rel)).unwrap(), ui_orig, "{rel} returns to Roblox's original on revert");
+        let ui_orig = crate::png::encode(&crate::png::Image {
+            w: 1,
+            h: 1,
+            rgba: vec![20, 24, 32, 255],
+        });
+        for rel in [
+            "ui/Emotes/EmotesIcon.png",
+            "ui/Emotes/EmotesRadialIcon@2x.png",
+            "MenuBar/icon.png",
+            "loading/loadingCircle.png",
+            "translateIcon.png",
+        ] {
+            assert_eq!(
+                fs::read(install.content().join("textures").join(rel)).unwrap(),
+                ui_orig,
+                "{rel} returns to Roblox's original on revert"
+            );
         }
-        assert_eq!(fs::read(install.content().join("textures/Cursors/ArrowCursor.png")).unwrap(), b"old-cursor");
-        assert_eq!(fs::read(install.content().join("textures/face.png")).unwrap(), b"orig-face");
-        assert_eq!(fs::read(install.content().join("fonts/BuilderSans-Regular.otf")).unwrap(), b"orig-font");
-        assert_eq!(fs::read(install.content().join("textures/icon_ROBUX.png")).unwrap(), b"roblox-logo");
-        assert_eq!(fs::read(install.content().join("textures/ui/TopBar/coloredlogo.png")).unwrap(), b"roblox-logo");
-        assert!(!install.content().join("textures/ui/ScreenshotHud/RobloxLogo.png").exists(), "revert must not create textures Roblox does not ship");
-        assert_eq!(fs::read(install.content().join("textures/explosion.png")).unwrap(), b"bloated-texture-bytes");
-        assert_eq!(fs::read(install.content().join("textures/ui/Moments/big_heart.png")).unwrap(), b"bloated-texture-bytes");
-        assert_eq!(fs::read(install.content().join("textures/ui/Emotes/Large/CircleBackground.png")).unwrap(), b"orig-emote");
-        assert_eq!(fs::read(install.content().join("textures/ui/Emotes/Editor/Large/OrangeHighlight.png")).unwrap(), b"orig-emote");
-        assert_eq!(fs::read(backup.join("Emotes/Large/CircleBackground.png")).unwrap(), b"orig-emote");
-        assert_eq!(fs::read(backup.join("UI/ui/health.png")).unwrap(), crate::png::encode(&crate::png::Image { w: 1, h: 1, rgba: vec![240, 250, 245, 255] }));
-        assert!(!crate::custom::has_ui_marker(&fs::read(install.content().join("textures/ui/health.png")).unwrap()), "UI textures return to Roblox's originals on revert");
-        assert!(!crate::custom::has_ui_marker(&fs::read(install.content().join("textures/ui/TopBar/icon_menu.png")).unwrap()));
-        assert!(!install.content().join("textures/particles/forcefield_glow_main.dds").exists(), "generated bubble map is removed when no original exists");
+        assert_eq!(
+            fs::read(install.content().join("textures/Cursors/ArrowCursor.png")).unwrap(),
+            b"old-cursor"
+        );
+        assert_eq!(
+            fs::read(install.content().join("textures/face.png")).unwrap(),
+            b"orig-face"
+        );
+        assert_eq!(
+            fs::read(install.content().join("fonts/BuilderSans-Regular.otf")).unwrap(),
+            b"orig-font"
+        );
+        assert_eq!(
+            fs::read(install.content().join("textures/icon_ROBUX.png")).unwrap(),
+            b"roblox-logo"
+        );
+        assert_eq!(
+            fs::read(install.content().join("textures/ui/TopBar/coloredlogo.png")).unwrap(),
+            b"roblox-logo"
+        );
+        assert!(
+            !install
+                .content()
+                .join("textures/ui/ScreenshotHud/RobloxLogo.png")
+                .exists(),
+            "revert must not create textures Roblox does not ship"
+        );
+        assert_eq!(
+            fs::read(install.content().join("textures/explosion.png")).unwrap(),
+            b"bloated-texture-bytes"
+        );
+        assert_eq!(
+            fs::read(install.content().join("textures/ui/Moments/big_heart.png")).unwrap(),
+            b"bloated-texture-bytes"
+        );
+        assert_eq!(
+            fs::read(
+                install
+                    .content()
+                    .join("textures/ui/Emotes/Large/CircleBackground.png")
+            )
+            .unwrap(),
+            b"orig-emote"
+        );
+        assert_eq!(
+            fs::read(
+                install
+                    .content()
+                    .join("textures/ui/Emotes/Editor/Large/OrangeHighlight.png")
+            )
+            .unwrap(),
+            b"orig-emote"
+        );
+        assert_eq!(
+            fs::read(backup.join("Emotes/Large/CircleBackground.png")).unwrap(),
+            b"orig-emote"
+        );
+        assert_eq!(
+            fs::read(backup.join("UI/ui/health.png")).unwrap(),
+            crate::png::encode(&crate::png::Image {
+                w: 1,
+                h: 1,
+                rgba: vec![240, 250, 245, 255]
+            })
+        );
+        assert!(
+            !crate::custom::has_ui_marker(
+                &fs::read(install.content().join("textures/ui/health.png")).unwrap()
+            ),
+            "UI textures return to Roblox's originals on revert"
+        );
+        assert!(!crate::custom::has_ui_marker(
+            &fs::read(install.content().join("textures/ui/TopBar/icon_menu.png")).unwrap()
+        ));
+        assert!(
+            !install
+                .content()
+                .join("textures/particles/forcefield_glow_main.dds")
+                .exists(),
+            "generated bubble map is removed when no original exists"
+        );
         let status = verify(&install);
         assert_eq!(status.locked, 0);
         let _ = fs::remove_dir_all(&base);
@@ -3291,29 +4395,40 @@ mod tests {
         return;
         #[cfg(windows)]
         {
-        let base = std::env::temp_dir().join(format!("miden-places-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
-        let src = base.join("pkg");
-        let dst = base.join("places");
-        fs::create_dir_all(&src).unwrap();
-        for name in [
-            "Maquettes.rbxl",
-            "Mobile.rbxl",
-            "MobileChatPlace.rbxl",
-            "AbuseReportingTest.rbxl",
-            "RhodiumUnitTest.rbxl",
-            "VRFTUX.rbxl",
-        ] {
-            fs::write(src.join(name), b"place").unwrap();
-        }
-        let copied = copy_missing_tree_filtered(&src, &dst, &is_junk_place);
-        assert_eq!(copied, 2, "only Mobile.rbxl and MobileChatPlace.rbxl are copied");
-        assert!(dst.join("Mobile.rbxl").is_file());
-        assert!(dst.join("MobileChatPlace.rbxl").is_file());
-        for junk in ["Maquettes.rbxl", "AbuseReportingTest.rbxl", "RhodiumUnitTest.rbxl", "VRFTUX.rbxl"] {
-            assert!(!dst.join(junk).exists(), "{junk} must stay out of the install");
-        }
-        let _ = fs::remove_dir_all(&base);
+            let base = std::env::temp_dir().join(format!("miden-places-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&base);
+            let src = base.join("pkg");
+            let dst = base.join("places");
+            fs::create_dir_all(&src).unwrap();
+            for name in [
+                "Maquettes.rbxl",
+                "Mobile.rbxl",
+                "MobileChatPlace.rbxl",
+                "AbuseReportingTest.rbxl",
+                "RhodiumUnitTest.rbxl",
+                "VRFTUX.rbxl",
+            ] {
+                fs::write(src.join(name), b"place").unwrap();
+            }
+            let copied = copy_missing_tree_filtered(&src, &dst, &is_junk_place);
+            assert_eq!(
+                copied, 2,
+                "only Mobile.rbxl and MobileChatPlace.rbxl are copied"
+            );
+            assert!(dst.join("Mobile.rbxl").is_file());
+            assert!(dst.join("MobileChatPlace.rbxl").is_file());
+            for junk in [
+                "Maquettes.rbxl",
+                "AbuseReportingTest.rbxl",
+                "RhodiumUnitTest.rbxl",
+                "VRFTUX.rbxl",
+            ] {
+                assert!(
+                    !dst.join(junk).exists(),
+                    "{junk} must stay out of the install"
+                );
+            }
+            let _ = fs::remove_dir_all(&base);
         }
     }
 }

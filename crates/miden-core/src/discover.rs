@@ -17,7 +17,11 @@ pub fn find_all() -> Vec<Install> {
     // An explicit root wins over auto detection. It is used for custom Wine
     // prefixes and for tests.
     if let Some(root) = env::var_os("MIDEN_ROBLOX_ROOT") {
-        let runner = if env::var_os("MIDEN_RUNNER").is_some() { Runner::Custom } else { Runner::Direct };
+        let runner = if env::var_os("MIDEN_RUNNER").is_some() {
+            Runner::Custom
+        } else {
+            Runner::Direct
+        };
         scan_root(Path::new(&root), Platform::current(), runner, &mut found);
     } else {
         #[cfg(windows)]
@@ -40,15 +44,27 @@ pub fn find_all() -> Vec<Install> {
                 _ => 1,
             }
         };
-        let at = a.1.duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let bt = b.1.duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        rank(&a.0).cmp(&rank(&b.0)).then_with(|| bt.cmp(&at)).then_with(|| b.0.version.cmp(&a.0.version))
+        let at =
+            a.1.duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+        let bt =
+            b.1.duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+        rank(&a.0)
+            .cmp(&rank(&b.0))
+            .then_with(|| bt.cmp(&at))
+            .then_with(|| b.0.version.cmp(&a.0.version))
     });
 
     let mut result: Vec<Install> = Vec::with_capacity(found.len());
     for (install, _) in found {
         let key = install.root.to_string_lossy().to_lowercase();
-        if !result.iter().any(|i| i.root.to_string_lossy().to_lowercase() == key) {
+        if !result
+            .iter()
+            .any(|i| i.root.to_string_lossy().to_lowercase() == key)
+        {
             result.push(install);
         }
     }
@@ -60,7 +76,12 @@ pub fn find_latest() -> Option<Install> {
     find_all().into_iter().next()
 }
 
-fn scan_root(root: &Path, platform: Platform, runner: Runner, out: &mut Vec<(Install, SystemTime)>) {
+fn scan_root(
+    root: &Path,
+    platform: Platform,
+    runner: Runner,
+    out: &mut Vec<(Install, SystemTime)>,
+) {
     if !root.is_dir() {
         return;
     }
@@ -187,17 +208,41 @@ fn linux_roots(out: &mut Vec<(Install, SystemTime)>) {
 
     if let Some(data) = &data {
         // Vinegar, installed natively.
-        scan_root(&data.join("vinegar").join("versions"), Platform::Linux, Runner::Vinegar, out);
+        scan_root(
+            &data.join("vinegar").join("versions"),
+            Platform::Linux,
+            Runner::Vinegar,
+            out,
+        );
     }
     if let Some(home) = &home {
         // Vinegar from Flatpak, current and older layouts.
-        let flatpak = home.join(".var").join("app").join("org.vinegarhq.Vinegar").join("data").join("vinegar");
-        scan_root(&flatpak.join("versions"), Platform::Linux, Runner::VinegarFlatpak, out);
-        scan_root(&flatpak.join("prefix").join("vinegar").join("versions"), Platform::Linux, Runner::VinegarFlatpak, out);
+        let flatpak = home
+            .join(".var")
+            .join("app")
+            .join("org.vinegarhq.Vinegar")
+            .join("data")
+            .join("vinegar");
+        scan_root(
+            &flatpak.join("versions"),
+            Platform::Linux,
+            Runner::VinegarFlatpak,
+            out,
+        );
+        scan_root(
+            &flatpak.join("prefix").join("vinegar").join("versions"),
+            Platform::Linux,
+            Runner::VinegarFlatpak,
+            out,
+        );
     }
     if let Some(data) = &data {
         // Grapejuice: a Wine prefix with the Windows folder layout inside.
-        let prefixes = data.join("grapejuice").join("prefixes").join("player").join("drive_c");
+        let prefixes = data
+            .join("grapejuice")
+            .join("prefixes")
+            .join("player")
+            .join("drive_c");
         grapejuice_user_roots(&prefixes, out);
     }
     // Plain Wine prefixes are supported through MIDEN_ROBLOX_ROOT.
@@ -208,11 +253,19 @@ fn grapejuice_user_roots(drive_c: &Path, out: &mut Vec<(Install, SystemTime)>) {
     let users = drive_c.join("users");
     if let Ok(entries) = fs::read_dir(&users) {
         for entry in entries.flatten() {
-            let versions = entry.path().join("AppData").join("Local").join("Roblox").join("Versions");
+            let versions = entry
+                .path()
+                .join("AppData")
+                .join("Local")
+                .join("Roblox")
+                .join("Versions");
             scan_root(&versions, Platform::Linux, Runner::Grapejuice, out);
         }
     }
-    let program_files = drive_c.join("Program Files (x86)").join("Roblox").join("Versions");
+    let program_files = drive_c
+        .join("Program Files (x86)")
+        .join("Roblox")
+        .join("Versions");
     scan_root(&program_files, Platform::Linux, Runner::Grapejuice, out);
 }
 
@@ -251,7 +304,11 @@ mod tests {
     fn ignores_folders_without_a_player() {
         let root = temp_dir("noplayer");
         fs::create_dir_all(root.join("version-studio")).unwrap();
-        fs::write(root.join("version-studio").join("RobloxStudioBeta.exe"), b"x").unwrap();
+        fs::write(
+            root.join("version-studio").join("RobloxStudioBeta.exe"),
+            b"x",
+        )
+        .unwrap();
         let mut out = Vec::new();
         scan_root(&root, Platform::Windows, Runner::Direct, &mut out);
         assert!(out.is_empty());

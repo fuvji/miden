@@ -24,7 +24,9 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "launch" | "run" => cmd_launch(&args[1..]),
-        other if other.starts_with("roblox-player:") || other.starts_with("roblox:") => cmd_launch(&args),
+        other if other.starts_with("roblox-player:") || other.starts_with("roblox:") => {
+            cmd_launch(&args)
+        }
         "optimize" | "harden" => cmd_optimize(),
         "status" => cmd_status(),
         "restore" | "unlock" => cmd_restore(),
@@ -71,7 +73,9 @@ Environment:
 }
 
 fn backup_folder() -> Option<PathBuf> {
-    std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| ops::backup_dir(&dir)))
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| ops::backup_dir(&dir)))
 }
 
 fn print_install(install: &Install) {
@@ -120,7 +124,11 @@ fn cmd_status() -> ExitCode {
             print_install(&install);
             println!("State   {}", ops::describe(&install, &status));
             if status.bloat_items > 0 {
-                println!("Bloat   {} in {} items still present", human_bytes(status.bloat_bytes), status.bloat_items);
+                println!(
+                    "Bloat   {} in {} items still present",
+                    human_bytes(status.bloat_bytes),
+                    status.bloat_items
+                );
             }
             if status.optimized {
                 ExitCode::SUCCESS
@@ -157,7 +165,14 @@ fn cmd_versions() -> ExitCode {
     }
     for (index, install) in all.iter().enumerate() {
         let tag = if index == 0 { "  (newest)" } else { "" };
-        println!("{:<24} {:<8} {:<18} {}{}", install.version, install.platform.name(), install.runner.label(), install.root.display(), tag);
+        println!(
+            "{:<24} {:<8} {:<18} {}{}",
+            install.version,
+            install.platform.name(),
+            install.runner.label(),
+            install.root.display(),
+            tag
+        );
     }
     ExitCode::SUCCESS
 }
@@ -177,8 +192,12 @@ fn cmd_fps(rest: &[String]) -> ExitCode {
             let detail = match fps::apply() {
                 fps::Outcome::Applied => "Roblox settings file updated",
                 fps::Outcome::Already => "Roblox settings file already had this value",
-                fps::Outcome::NoFile => "Roblox has not written its settings file yet; the cap applies on first run",
-                fps::Outcome::RobloxRunning => "Roblox is running; the cap applies on its next start",
+                fps::Outcome::NoFile => {
+                    "Roblox has not written its settings file yet; the cap applies on first run"
+                }
+                fps::Outcome::RobloxRunning => {
+                    "Roblox is running; the cap applies on its next start"
+                }
                 fps::Outcome::Failed => "Roblox settings file could not be written",
             };
             println!("FPS cap {v} ({detail})");
@@ -186,7 +205,9 @@ fn cmd_fps(rest: &[String]) -> ExitCode {
         }
         None => {
             let saved = payload::app_fps();
-            let file = fps::current_file_cap().map(|c| c.to_string()).unwrap_or_else(|| "not written yet".to_string());
+            let file = fps::current_file_cap()
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "not written yet".to_string());
             println!("FPS cap {saved} in Miden · {file} in Roblox's settings file");
             ExitCode::SUCCESS
         }
@@ -222,7 +243,9 @@ fn cmd_font(rest: &[String]) -> ExitCode {
         Ok(_) => {
             println!("Roblox UI font set to {font_name}");
             if ops::status_latest().is_none() {
-                println!("Roblox Player was not found; the font applies to the next optimize or launch.");
+                println!(
+                    "Roblox Player was not found; the font applies to the next optimize or launch."
+                );
             }
             ExitCode::SUCCESS
         }
@@ -244,7 +267,11 @@ fn cmd_cursors(rest: &[String]) -> ExitCode {
         }
         let source = payload::cursor_source();
         for entry in payload::cursor_library() {
-            let tag = if matches!(&source, payload::CursorSource::Library(s) if *s == entry.slug) { "  (current)" } else { "" };
+            let tag = if matches!(&source, payload::CursorSource::Library(s) if *s == entry.slug) {
+                "  (current)"
+            } else {
+                ""
+            };
             println!(" l   l:{:<28} {}{tag}", entry.slug, entry.name);
         }
         return ExitCode::SUCCESS;
@@ -256,7 +283,9 @@ fn cmd_cursors(rest: &[String]) -> ExitCode {
     } else {
         let index = match trimmed.parse::<usize>() {
             Ok(i) => Some(i),
-            Err(_) => list.iter().position(|(name, _)| name.eq_ignore_ascii_case(trimmed)),
+            Err(_) => list
+                .iter()
+                .position(|(name, _)| name.eq_ignore_ascii_case(trimmed)),
         };
         match index.filter(|&i| i < list.len()) {
             Some(i) => payload::select_cursor_variant(i).map(|_| list[i].0),
@@ -355,7 +384,9 @@ fn cmd_reset_all() -> ExitCode {
     }
     match applied {
         Ok(_) => {
-            println!("Reset ClientSettings, cursors, font and FPS cap to defaults and applied them");
+            println!(
+                "Reset ClientSettings, cursors, font and FPS cap to defaults and applied them"
+            );
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -378,7 +409,11 @@ fn cmd_launch(extra: &[String]) -> ExitCode {
             print_report(&report);
             let pids: Vec<String> = launched.boosted.iter().map(|p| p.to_string()).collect();
             if launched.priority_set {
-                println!("Launched Roblox directly (pid {}). Above Normal priority locked on pid {}.", launched.pid.unwrap_or(0), pids.join(", "));
+                println!(
+                    "Launched Roblox directly (pid {}). Above Normal priority locked on pid {}.",
+                    launched.pid.unwrap_or(0),
+                    pids.join(", ")
+                );
             } else if launched.timed_out {
                 println!("Launched Roblox (pid {}). Priority was not confirmed; Roblox may still be starting.", launched.pid.unwrap_or(0));
             } else {

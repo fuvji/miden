@@ -27,21 +27,38 @@ fn public_wrappers_follow_the_saved_cursor_and_font() {
     assert_eq!(slug, "test-ring");
     payload::select_cursor_library(&slug).unwrap();
     payload::set_cursor_size(30).unwrap();
-    assert!(payload::has_custom_cursor(), "a saved cursor must be seen by the UI");
+    assert!(
+        payload::has_custom_cursor(),
+        "a saved cursor must be seen by the UI"
+    );
     let saved = payload::saved_cursor().expect("saved cursor PNG");
     let px = png::visible_px(&saved).unwrap();
-    assert!((px as i32 - 30).abs() <= 1, "cursor must fit 30 px, got {px}");
-    assert_eq!(payload::cursor_source(), CursorSource::Library(slug.clone()));
-    assert_eq!(payload::cursor_variant_index(), payload::CURSOR_VARIANTS.len());
+    assert!(
+        (px as i32 - 30).abs() <= 1,
+        "cursor must fit 30 px, got {px}"
+    );
+    assert_eq!(
+        payload::cursor_source(),
+        CursorSource::Library(slug.clone())
+    );
+    assert_eq!(
+        payload::cursor_variant_index(),
+        payload::CURSOR_VARIANTS.len()
+    );
     assert_eq!(payload::cursor_size(), 30);
     for (rel, bundled) in assets::CURSORS {
-        let want: &[u8] = if rel.starts_with("KeyboardMouse/") { &saved } else { bundled };
+        let want: &[u8] = if rel.starts_with("KeyboardMouse/") {
+            &saved
+        } else {
+            bundled
+        };
         assert_eq!(payload::cursor_bytes(rel), want, "slot {rel}");
     }
 
     // harden compares Roblox's cursor folder with the same bytes: a folder
     // holding the saved PNG must match, and a size change must not match.
-    let target: PathBuf = std::env::temp_dir().join(format!("miden-public-cursors-{}", std::process::id()));
+    let target: PathBuf =
+        std::env::temp_dir().join(format!("miden-public-cursors-{}", std::process::id()));
     let _ = fs::remove_dir_all(&target);
     fs::create_dir_all(&target).unwrap();
     assert!(!harden::cursors_match(&target));
@@ -50,12 +67,21 @@ fn public_wrappers_follow_the_saved_cursor_and_font() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, payload::cursor_bytes(rel)).unwrap();
     }
-    assert!(harden::cursors_match(&target), "a Roblox folder holding the saved cursor must match");
+    assert!(
+        harden::cursors_match(&target),
+        "a Roblox folder holding the saved cursor must match"
+    );
     payload::set_cursor_size(48).unwrap();
-    assert!(!harden::cursors_match(&target), "a size change must change Roblox's wanted bytes");
+    assert!(
+        !harden::cursors_match(&target),
+        "a size change must change Roblox's wanted bytes"
+    );
     let resized = payload::saved_cursor().unwrap();
     assert_ne!(resized, saved);
-    assert_eq!(payload::cursor_bytes("KeyboardMouse/ArrowCursor.png"), resized);
+    assert_eq!(
+        payload::cursor_bytes("KeyboardMouse/ArrowCursor.png"),
+        resized
+    );
 
     // A gallery pick reports its own index.
     payload::select_cursor_variant(2).unwrap();
@@ -69,11 +95,21 @@ fn public_wrappers_follow_the_saved_cursor_and_font() {
     assert_eq!(payload::cursor_source(), payload::default_cursor_source());
     payload::set_cursor_size(payload::default_cursor_size()).unwrap();
     assert_eq!(payload::cursor_source(), payload::default_cursor_source());
-    assert_eq!(payload::cursor_variant_index(), assets::DEFAULT_CURSOR_VARIANT);
+    assert_eq!(
+        payload::cursor_variant_index(),
+        assets::DEFAULT_CURSOR_VARIANT
+    );
     let default_png = payload::saved_cursor().expect("fitted default cursor PNG");
-    assert_eq!(png::visible_px(&default_png), Some(payload::default_cursor_size() as u32));
+    assert_eq!(
+        png::visible_px(&default_png),
+        Some(payload::default_cursor_size() as u32)
+    );
     for (rel, bundled) in assets::CURSORS {
-        let want: &[u8] = if payload::CURSOR_SLOTS.contains(rel) { &default_png } else { bundled };
+        let want: &[u8] = if payload::CURSOR_SLOTS.contains(rel) {
+            &default_png
+        } else {
+            bundled
+        };
         assert_eq!(payload::cursor_bytes(rel), want, "slot {rel}");
     }
     // Aura stays available as an explicit bundled choice.
@@ -84,19 +120,31 @@ fn public_wrappers_follow_the_saved_cursor_and_font() {
         assert_eq!(payload::cursor_bytes(rel), *bundled);
     }
     // A snapshot restores both the saved PNG and the recorded source.
-    assert_eq!(payload::add_library_cursor("Test Ring", payload::CURSOR_VARIANTS[1].1).unwrap(), slug);
+    assert_eq!(
+        payload::add_library_cursor("Test Ring", payload::CURSOR_VARIANTS[1].1).unwrap(),
+        slug
+    );
     payload::select_cursor_library(&slug).unwrap();
     let snap = payload::cursor_snapshot();
     payload::select_cursor_variant(3).unwrap();
     payload::restore_cursor_snapshot(&snap).unwrap();
-    assert_eq!(payload::cursor_source(), CursorSource::Library(slug.clone()));
-    assert_eq!(payload::saved_cursor(), Some(fitted_gallery1(payload::cursor_size())));
+    assert_eq!(
+        payload::cursor_source(),
+        CursorSource::Library(slug.clone())
+    );
+    assert_eq!(
+        payload::saved_cursor(),
+        Some(fitted_gallery1(payload::cursor_size()))
+    );
 
     // Public font wrappers: add, activate, remove; the active custom font
     // falls back to Minimal when it is deleted.
     let face = payload::add_custom_font(assets::FONT_MINIMAL, "Test Face.ttf").unwrap();
     assert_eq!(face, "Test Face");
-    assert_eq!(payload::font_source("Test Face"), Some(FontSource::Custom("Test Face".to_string())));
+    assert_eq!(
+        payload::font_source("Test Face"),
+        Some(FontSource::Custom("Test Face".to_string()))
+    );
     payload::set_app_font("Test Face").unwrap();
     assert_eq!(payload::app_font(), "Test Face");
     assert!(payload::remove_custom_font("Test Face").unwrap());

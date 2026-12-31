@@ -54,7 +54,11 @@ pub fn xml_with_framerate(xml: &str, cap: u16) -> Option<String> {
     let line_end = props + xml[props..].find('\n')? + 1;
     let rest = &xml[line_end..];
     let indent_len = rest.len() - rest.trim_start_matches(' ').len();
-    let eol = if xml.as_bytes().get(line_end.wrapping_sub(2)) == Some(&b'\r') { "\r\n" } else { "\n" };
+    let eol = if xml.as_bytes().get(line_end.wrapping_sub(2)) == Some(&b'\r') {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let mut out = String::with_capacity(xml.len() + 64);
     out.push_str(&xml[..line_end]);
     out.push_str(&rest[..indent_len]);
@@ -69,8 +73,12 @@ pub fn xml_with_framerate(xml: &str, cap: u16) -> Option<String> {
 /// Remove the FPS cap element (back to Roblox's own default) from
 /// GlobalBasicSettings_13.xml text.
 pub fn xml_without_framerate(xml: &str) -> String {
-    let Some(pos) = xml.find(OPEN) else { return xml.to_string() };
-    let Some(rel_end) = xml[pos..].find(CLOSE) else { return xml.to_string() };
+    let Some(pos) = xml.find(OPEN) else {
+        return xml.to_string();
+    };
+    let Some(rel_end) = xml[pos..].find(CLOSE) else {
+        return xml.to_string();
+    };
     let mut end = pos + rel_end + CLOSE.len();
     let line_start = xml[..pos].rfind('\n').map(|i| i + 1).unwrap_or(0);
     let only_space_before = xml[line_start..pos].chars().all(|c| c == ' ' || c == '\t');
@@ -110,7 +118,11 @@ mod imp {
         if cfg!(test) {
             return None;
         }
-        std::env::var_os("LOCALAPPDATA").map(|v| std::path::PathBuf::from(v).join("Roblox").join("GlobalBasicSettings_13.xml"))
+        std::env::var_os("LOCALAPPDATA").map(|v| {
+            std::path::PathBuf::from(v)
+                .join("Roblox")
+                .join("GlobalBasicSettings_13.xml")
+        })
     }
 
     fn roblox_running() -> bool {
@@ -137,25 +149,35 @@ mod imp {
 
     fn save_original(xml: &str) {
         if win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE).is_none() {
-            let original = xml_framerate(xml).map(|c| c.to_string()).unwrap_or_else(|| "absent".to_string());
+            let original = xml_framerate(xml)
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "absent".to_string());
             win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE, &original);
         }
     }
 
     /// Push the saved FPS cap into Roblox's settings file.
     pub fn apply() -> Outcome {
-        let Some(path) = settings_path() else { return Outcome::NoFile };
+        let Some(path) = settings_path() else {
+            return Outcome::NoFile;
+        };
         if roblox_running() {
             return Outcome::RobloxRunning;
         }
         let Ok(xml) = fs::read_to_string(&path) else {
-            return if path.exists() { Outcome::Failed } else { Outcome::NoFile };
+            return if path.exists() {
+                Outcome::Failed
+            } else {
+                Outcome::NoFile
+            };
         };
         let desired = payload::app_fps();
         if xml_framerate(&xml) == Some(desired) {
             return Outcome::Already;
         }
-        let Some(updated) = xml_with_framerate(&xml, desired) else { return Outcome::Failed };
+        let Some(updated) = xml_with_framerate(&xml, desired) else {
+            return Outcome::Failed;
+        };
         save_original(&xml);
         match write_settings_xml(&path, &updated) {
             Ok(()) => Outcome::Applied,
@@ -166,23 +188,37 @@ mod imp {
     /// True when Roblox's file already holds the saved cap, or has no file
     /// yet (nothing to do until Roblox writes one).
     pub fn matches() -> bool {
-        let Some(path) = settings_path() else { return true };
+        let Some(path) = settings_path() else {
+            return true;
+        };
         match fs::read_to_string(&path) {
-            Ok(xml) => xml_framerate(&xml).map(|c| c == payload::app_fps()).unwrap_or(false),
+            Ok(xml) => xml_framerate(&xml)
+                .map(|c| c == payload::app_fps())
+                .unwrap_or(false),
             Err(_) => !path.exists(),
         }
     }
 
     /// Put the original FPS cap back and clear Miden's saved value.
     pub fn restore(report: &mut crate::model::Report) -> bool {
-        let Some(saved) = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE) else { return false };
+        let Some(saved) = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE) else {
+            return false;
+        };
         win::reg_delete_value(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE);
-        let Some(path) = settings_path() else { return false };
-        let Ok(xml) = fs::read_to_string(&path) else { return false };
+        let Some(path) = settings_path() else {
+            return false;
+        };
+        let Ok(xml) = fs::read_to_string(&path) else {
+            return false;
+        };
         let updated = if saved == "absent" {
             xml_without_framerate(&xml)
         } else {
-            match saved.parse::<u16>().ok().and_then(|cap| xml_with_framerate(&xml, cap)) {
+            match saved
+                .parse::<u16>()
+                .ok()
+                .and_then(|cap| xml_with_framerate(&xml, cap))
+            {
                 Some(text) => text,
                 None => return false,
             }
@@ -241,7 +277,9 @@ mod imp_unix {
     }
 
     fn read_original(name: &str) -> Option<String> {
-        fs::read_to_string(state_dir()?.join(name)).ok().map(|s| s.trim().to_string())
+        fs::read_to_string(state_dir()?.join(name))
+            .ok()
+            .map(|s| s.trim().to_string())
     }
 
     fn save_original(_xml: &str, name: &str, current: Option<u16>) {
@@ -250,24 +288,34 @@ mod imp_unix {
         }
         if let Some(dir) = state_dir() {
             let _ = fs::create_dir_all(&dir);
-            let original = current.map(|c| c.to_string()).unwrap_or_else(|| "absent".to_string());
+            let original = current
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "absent".to_string());
             let _ = fs::write(dir.join(name), original);
         }
     }
 
     pub fn apply() -> Outcome {
-        let Some(path) = settings_path() else { return Outcome::NoFile };
+        let Some(path) = settings_path() else {
+            return Outcome::NoFile;
+        };
         if roblox_running() {
             return Outcome::RobloxRunning;
         }
         let Ok(xml) = fs::read_to_string(&path) else {
-            return if path.exists() { Outcome::Failed } else { Outcome::NoFile };
+            return if path.exists() {
+                Outcome::Failed
+            } else {
+                Outcome::NoFile
+            };
         };
         let desired = payload::app_fps();
         if xml_framerate(&xml) == Some(desired) {
             return Outcome::Already;
         }
-        let Some(updated) = xml_with_framerate(&xml, desired) else { return Outcome::Failed };
+        let Some(updated) = xml_with_framerate(&xml, desired) else {
+            return Outcome::Failed;
+        };
         save_original(&xml, "fps_cap", xml_framerate(&xml));
         match write_settings_xml(&path, &updated) {
             Ok(()) => Outcome::Applied,
@@ -276,24 +324,38 @@ mod imp_unix {
     }
 
     pub fn matches() -> bool {
-        let Some(path) = settings_path() else { return true };
+        let Some(path) = settings_path() else {
+            return true;
+        };
         match fs::read_to_string(&path) {
-            Ok(xml) => xml_framerate(&xml).map(|c| c == payload::app_fps()).unwrap_or(false),
+            Ok(xml) => xml_framerate(&xml)
+                .map(|c| c == payload::app_fps())
+                .unwrap_or(false),
             Err(_) => !path.exists(),
         }
     }
 
     pub fn restore(report: &mut crate::model::Report) -> bool {
-        let Some(saved) = read_original("fps_cap") else { return false };
+        let Some(saved) = read_original("fps_cap") else {
+            return false;
+        };
         if let Some(dir) = state_dir() {
             let _ = fs::remove_file(dir.join("fps_cap"));
         }
-        let Some(path) = settings_path() else { return false };
-        let Ok(xml) = fs::read_to_string(&path) else { return false };
+        let Some(path) = settings_path() else {
+            return false;
+        };
+        let Ok(xml) = fs::read_to_string(&path) else {
+            return false;
+        };
         let updated = if saved == "absent" {
             xml_without_framerate(&xml)
         } else {
-            match saved.parse::<u16>().ok().and_then(|cap| xml_with_framerate(&xml, cap)) {
+            match saved
+                .parse::<u16>()
+                .ok()
+                .and_then(|cap| xml_with_framerate(&xml, cap))
+            {
                 Some(text) => text,
                 None => return false,
             }
@@ -339,7 +401,10 @@ mod tests {
         assert!(updated.contains("    <Properties>\r\n      <int name=\"FramerateCap\">9999</int>\r\n      <bool name=\"Fullscreen\">true</bool>\r\n"));
         assert_eq!(updated.matches("<Properties>").count(), 1);
         // Round trip: putting the cap back changes only that number.
-        assert_eq!(xml_with_framerate(&updated, 60).unwrap(), updated.replace("9999", "60"));
+        assert_eq!(
+            xml_with_framerate(&updated, 60).unwrap(),
+            updated.replace("9999", "60")
+        );
         // No Properties block at all: refuse instead of corrupting the file.
         assert_eq!(xml_with_framerate("<roblox></roblox>", 9999), None);
     }
@@ -358,6 +423,9 @@ mod tests {
             SAMPLE
         );
         // Nothing to remove leaves the text alone.
-        assert_eq!(xml_without_framerate("<roblox></roblox>"), "<roblox></roblox>");
+        assert_eq!(
+            xml_without_framerate("<roblox></roblox>"),
+            "<roblox></roblox>"
+        );
     }
 }

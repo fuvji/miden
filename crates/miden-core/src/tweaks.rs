@@ -18,7 +18,8 @@ mod imp {
     const GAMECONFIG_KEY: &str = "System\\GameConfigStore";
     const GAMEBAR_KEY: &str = "Software\\Microsoft\\GameBar";
     const POWER_KEY: &str = "SYSTEM\\CurrentControlSet\\Control\\Power";
-    const LAYERS_KEY: &str = "Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+    const LAYERS_KEY: &str =
+        "Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
     /// High DPI aware + fullscreen optimisations off: Roblox fullscreen becomes a
     /// borderless topmost window, so the Performance stats overlay can stay on top of it.
     pub const LAYERS_VALUE: &str = "~ HIGHDPIAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE";
@@ -36,7 +37,9 @@ mod imp {
     /// Set the high-DPI and fullscreen-optimisation layer for Miden.exe itself.
     /// Runs best-effort; an elevated session can always write its own HKCU key.
     fn apply_app_layer(changed: &mut bool) {
-        let Ok(exe) = std::env::current_exe() else { return };
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
         let path = exe.to_string_lossy().to_string();
         if win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, &path).as_deref() == Some(APP_LAYERS) {
             return;
@@ -62,24 +65,72 @@ mod imp {
 
     const fn tweaks() -> [Tweak; 7] {
         [
-            Tweak { state_name: "gpu_pref", root: RegRoot::CurrentUser, subkey: GPU_KEY, value: "RobloxPlayerBeta.exe", desired: Desired::Sz("GpuPreference=2;") },
-            Tweak { state_name: "gamedvr", root: RegRoot::CurrentUser, subkey: GAMECONFIG_KEY, value: "GameDVR_Enabled", desired: Desired::Dword(0) },
-                    Tweak { state_name: "app_capture", root: RegRoot::CurrentUser, subkey: GAMEDVR_KEY, value: "AppCaptureEnabled", desired: Desired::Dword(0) },
-            Tweak { state_name: "hist_capture", root: RegRoot::CurrentUser, subkey: GAMEDVR_KEY, value: "HistoricalCaptureEnabled", desired: Desired::Dword(0) },
+            Tweak {
+                state_name: "gpu_pref",
+                root: RegRoot::CurrentUser,
+                subkey: GPU_KEY,
+                value: "RobloxPlayerBeta.exe",
+                desired: Desired::Sz("GpuPreference=2;"),
+            },
+            Tweak {
+                state_name: "gamedvr",
+                root: RegRoot::CurrentUser,
+                subkey: GAMECONFIG_KEY,
+                value: "GameDVR_Enabled",
+                desired: Desired::Dword(0),
+            },
+            Tweak {
+                state_name: "app_capture",
+                root: RegRoot::CurrentUser,
+                subkey: GAMEDVR_KEY,
+                value: "AppCaptureEnabled",
+                desired: Desired::Dword(0),
+            },
+            Tweak {
+                state_name: "hist_capture",
+                root: RegRoot::CurrentUser,
+                subkey: GAMEDVR_KEY,
+                value: "HistoricalCaptureEnabled",
+                desired: Desired::Dword(0),
+            },
             // Windows Game Mode: tells Windows that Roblox is a game and that
             // it should get the full CPU and GPU budget while it runs.
-            Tweak { state_name: "gamemode_allow", root: RegRoot::CurrentUser, subkey: GAMEBAR_KEY, value: "AllowAutoGameMode", desired: Desired::Dword(1) },
-            Tweak { state_name: "gamemode_on", root: RegRoot::CurrentUser, subkey: GAMEBAR_KEY, value: "AutoGameModeEnabled", desired: Desired::Dword(1) },
+            Tweak {
+                state_name: "gamemode_allow",
+                root: RegRoot::CurrentUser,
+                subkey: GAMEBAR_KEY,
+                value: "AllowAutoGameMode",
+                desired: Desired::Dword(1),
+            },
+            Tweak {
+                state_name: "gamemode_on",
+                root: RegRoot::CurrentUser,
+                subkey: GAMEBAR_KEY,
+                value: "AutoGameModeEnabled",
+                desired: Desired::Dword(1),
+            },
             // Hibernation off: no hiberfil.sys, instant wake, less disk and RAM.
-            Tweak { state_name: "hibernate", root: RegRoot::LocalMachine, subkey: POWER_KEY, value: "HibernateEnabled", desired: Desired::Dword(0) },
+            Tweak {
+                state_name: "hibernate",
+                root: RegRoot::LocalMachine,
+                subkey: POWER_KEY,
+                value: "HibernateEnabled",
+                desired: Desired::Dword(0),
+            },
         ]
     }
 
     fn encode(kind: u32, bytes: &[u8]) -> String {
         if kind == win::REG_DWORD && bytes.len() >= 4 {
-            format!("dword:{}", u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+            format!(
+                "dword:{}",
+                u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+            )
         } else if kind == win::REG_SZ {
-            let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let units: Vec<u16> = bytes
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect();
             format!("sz:{}", win::from_wide(&units))
         } else {
             "absent".to_string()
@@ -90,13 +141,18 @@ mod imp {
     fn matches(t: &Tweak) -> bool {
         match (t.desired, win::reg_get_raw(t.root, t.subkey, t.value)) {
             (Desired::Dword(v), Some((kind, bytes))) => {
-                kind == win::REG_DWORD && bytes.len() >= 4 && u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) == v
+                kind == win::REG_DWORD
+                    && bytes.len() >= 4
+                    && u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) == v
             }
             (Desired::Sz(v), Some((kind, bytes))) => {
                 if kind != win::REG_SZ || bytes.len() < 2 {
                     return false;
                 }
-                let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let units: Vec<u16> = bytes
+                    .chunks_exact(2)
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                    .collect();
                 win::from_wide(&units) == v
             }
             _ => false,
@@ -104,21 +160,34 @@ mod imp {
     }
 
     fn player_paths() -> Vec<std::path::PathBuf> {
-        crate::discover::find_all().into_iter().map(|i| i.player).filter(|p| p.is_file()).collect()
+        crate::discover::find_all()
+            .into_iter()
+            .map(|i| i.player)
+            .filter(|p| p.is_file())
+            .collect()
     }
 
     fn layers_ok(paths: &[std::path::PathBuf]) -> bool {
-        paths.iter().all(|p| win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, &p.to_string_lossy()).as_deref() == Some(LAYERS_VALUE))
+        paths.iter().all(|p| {
+            win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, &p.to_string_lossy()).as_deref()
+                == Some(LAYERS_VALUE)
+        })
     }
 
     /// Set the AppCompat layer for one player exe, saving the old value in the
     /// Miden state key the first time this path is touched.
     fn apply_layer(path: &str, changed: &mut bool) -> bool {
-        if win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, path).as_deref() == Some(LAYERS_VALUE) {
+        if win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, path).as_deref() == Some(LAYERS_VALUE)
+        {
             return true;
         }
         let mut list: Vec<String> = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, "layers")
-            .map(|s| s.split('\n').filter(|x| !x.is_empty()).map(|x| x.to_string()).collect())
+            .map(|s| {
+                s.split('\n')
+                    .filter(|x| !x.is_empty())
+                    .map(|x| x.to_string())
+                    .collect()
+            })
             .unwrap_or_default();
         if !list.iter().any(|p| p == path) {
             let index = list.len();
@@ -126,7 +195,12 @@ mod imp {
                 Some(v) => format!("sz:{v}"),
                 None => "absent".to_string(),
             };
-            win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, &format!("layer{index}"), &saved);
+            win::reg_set_sz(
+                RegRoot::CurrentUser,
+                STATE_KEY,
+                &format!("layer{index}"),
+                &saved,
+            );
             list.push(path.to_string());
             win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, "layers", &list.join("\n"));
         }
@@ -142,7 +216,11 @@ mod imp {
     /// (capture overlays off, for NVIDIA and Game Bar). Saves the original
     /// value the first time a path is touched, like `apply`.
     pub fn set_overlay_layers(exclusive: bool, report: &mut Report) -> bool {
-        let want = if exclusive { LAYERS_EXCLUSIVE } else { LAYERS_VALUE };
+        let want = if exclusive {
+            LAYERS_EXCLUSIVE
+        } else {
+            LAYERS_VALUE
+        };
         let mut changed = false;
         for path in player_paths() {
             let path = path.to_string_lossy().to_string();
@@ -150,7 +228,12 @@ mod imp {
                 continue;
             }
             let mut list: Vec<String> = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, "layers")
-                .map(|s| s.split('\n').filter(|x| !x.is_empty()).map(|x| x.to_string()).collect())
+                .map(|s| {
+                    s.split('\n')
+                        .filter(|x| !x.is_empty())
+                        .map(|x| x.to_string())
+                        .collect()
+                })
                 .unwrap_or_default();
             if !list.iter().any(|p| p == &path) {
                 let index = list.len();
@@ -158,7 +241,12 @@ mod imp {
                     Some(v) => format!("sz:{v}"),
                     None => "absent".to_string(),
                 };
-                win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, &format!("layer{index}"), &saved);
+                win::reg_set_sz(
+                    RegRoot::CurrentUser,
+                    STATE_KEY,
+                    &format!("layer{index}"),
+                    &saved,
+                );
                 list.push(path.clone());
                 win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, "layers", &list.join("\n"));
             }
@@ -237,7 +325,9 @@ mod imp {
         }
         if let Some(list) = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, "layers") {
             for (i, path) in list.split('\n').filter(|x| !x.is_empty()).enumerate() {
-                match win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, &format!("layer{i}")).as_deref() {
+                match win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, &format!("layer{i}"))
+                    .as_deref()
+                {
                     None => {}
                     Some("absent") => {
                         win::reg_delete_value(RegRoot::CurrentUser, LAYERS_KEY, path);

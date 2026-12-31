@@ -237,11 +237,34 @@ struct PdhItem {
 #[link(name = "user32")]
 extern "system" {
     fn RegisterClassExW(wc: *const WndClassExW) -> u16;
-    fn CreateWindowExW(ex_style: u32, class: *const u16, title: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32, parent: Hwnd, menu: *mut c_void, instance: Hinstance, param: *mut c_void) -> Hwnd;
+    fn CreateWindowExW(
+        ex_style: u32,
+        class: *const u16,
+        title: *const u16,
+        style: u32,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        parent: Hwnd,
+        menu: *mut c_void,
+        instance: Hinstance,
+        param: *mut c_void,
+    ) -> Hwnd;
     fn DefWindowProcW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize;
     fn DestroyWindow(hwnd: Hwnd) -> i32;
     fn ShowWindow(hwnd: Hwnd, cmd: i32) -> i32;
-    fn UpdateLayeredWindow(hwnd: Hwnd, dst_dc: Hdc, dst_pt: *mut Point, size: *mut Size, src_dc: Hdc, src_pt: *mut Point, key: u32, blend: *mut BlendFunction, flags: u32) -> i32;
+    fn UpdateLayeredWindow(
+        hwnd: Hwnd,
+        dst_dc: Hdc,
+        dst_pt: *mut Point,
+        size: *mut Size,
+        src_dc: Hdc,
+        src_pt: *mut Point,
+        key: u32,
+        blend: *mut BlendFunction,
+        flags: u32,
+    ) -> i32;
     fn GetForegroundWindow() -> Hwnd;
     fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
     fn IsWindowVisible(hwnd: Hwnd) -> i32;
@@ -265,10 +288,32 @@ extern "system" {
 extern "system" {
     fn CreateCompatibleDC(dc: Hdc) -> Hdc;
     fn DeleteDC(dc: Hdc) -> i32;
-    fn CreateDIBSection(dc: Hdc, bmi: *const BitmapInfo, usage: u32, bits: *mut *mut c_void, section: Handle, offset: u32) -> Hbitmap;
+    fn CreateDIBSection(
+        dc: Hdc,
+        bmi: *const BitmapInfo,
+        usage: u32,
+        bits: *mut *mut c_void,
+        section: Handle,
+        offset: u32,
+    ) -> Hbitmap;
     fn SelectObject(dc: Hdc, obj: Handle) -> Handle;
     fn DeleteObject(obj: Handle) -> i32;
-    fn CreateFontW(height: i32, width: i32, escapement: i32, orientation: i32, weight: i32, italic: u32, underline: u32, strike_out: u32, char_set: u32, out_precision: u32, clip_precision: u32, quality: u32, pitch: u32, face: *const u16) -> Hfont;
+    fn CreateFontW(
+        height: i32,
+        width: i32,
+        escapement: i32,
+        orientation: i32,
+        weight: i32,
+        italic: u32,
+        underline: u32,
+        strike_out: u32,
+        char_set: u32,
+        out_precision: u32,
+        clip_precision: u32,
+        quality: u32,
+        pitch: u32,
+        face: *const u16,
+    ) -> Hfont;
     fn SetTextColor(dc: Hdc, color: u32) -> u32;
     fn SetBkMode(dc: Hdc, mode: i32) -> i32;
     fn PatBlt(dc: Hdc, x: i32, y: i32, w: i32, h: i32, rop: u32) -> i32;
@@ -278,8 +323,18 @@ extern "system" {
 
 #[link(name = "kernel32")]
 extern "system" {
-    fn GetProcessTimes(handle: Handle, creation: *mut i64, exit: *mut i64, kernel: *mut i64, user: *mut i64) -> i32;
-    fn K32GetProcessMemoryInfo(handle: Handle, counters: *mut ProcessMemoryCounters, cb: u32) -> i32;
+    fn GetProcessTimes(
+        handle: Handle,
+        creation: *mut i64,
+        exit: *mut i64,
+        kernel: *mut i64,
+        user: *mut i64,
+    ) -> i32;
+    fn K32GetProcessMemoryInfo(
+        handle: Handle,
+        counters: *mut ProcessMemoryCounters,
+        cb: u32,
+    ) -> i32;
     fn GetActiveProcessorCount(group: u16) -> u32;
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
     fn CloseHandle(handle: Handle) -> i32;
@@ -414,7 +469,9 @@ impl GpuMeter {
 
     /// Build the PDH query and counter with the symbols loaded in `new`.
     fn init_query(&mut self) {
-        let (Some(open), Some(add)) = (self.open, self.add) else { return };
+        let (Some(open), Some(add)) = (self.open, self.add) else {
+            return;
+        };
         self.query = 0;
         self.counter = 0;
         self.enabled = false;
@@ -456,19 +513,33 @@ impl GpuMeter {
                 return None;
             }
         }
-        let (Some(collect), Some(array)) = (self.collect, self.array) else { return None };
+        let (Some(collect), Some(array)) = (self.collect, self.array) else {
+            return None;
+        };
         unsafe {
             if collect(self.query) != 0 {
                 return None;
             }
             let mut bytes: u32 = 0;
             let mut count: u32 = 0;
-            let mut status = array(self.counter, PDH_FMT_DOUBLE, &mut bytes, &mut count, ptr::null_mut());
+            let mut status = array(
+                self.counter,
+                PDH_FMT_DOUBLE,
+                &mut bytes,
+                &mut count,
+                ptr::null_mut(),
+            );
             if status == PDH_MORE_DATA && bytes > 0 {
                 self.buffer.clear();
                 self.buffer.resize((bytes as usize).div_ceil(8) + 1, 0);
                 let mut bytes2 = (self.buffer.len() * 8) as u32;
-                status = array(self.counter, PDH_FMT_DOUBLE, &mut bytes2, &mut count, self.buffer.as_mut_ptr().cast());
+                status = array(
+                    self.counter,
+                    PDH_FMT_DOUBLE,
+                    &mut bytes2,
+                    &mut count,
+                    self.buffer.as_mut_ptr().cast(),
+                );
             }
             if status != 0 {
                 return None;
@@ -486,8 +557,11 @@ impl GpuMeter {
                 while *item.name.add(len) != 0 {
                     len += 1;
                 }
-                let name = String::from_utf16_lossy(std::slice::from_raw_parts(item.name, len)).to_ascii_lowercase();
-                let mine = pids.iter().any(|pid| name.starts_with(&format!("pid_{pid}_")));
+                let name = String::from_utf16_lossy(std::slice::from_raw_parts(item.name, len))
+                    .to_ascii_lowercase();
+                let mine = pids
+                    .iter()
+                    .any(|pid| name.starts_with(&format!("pid_{pid}_")));
                 if mine && name.contains("engtype_3d") {
                     sum += item.value.value;
                 }
@@ -552,7 +626,12 @@ fn premul_bgra(rgb: Rgb, alpha: f32) -> u32 {
 /// width and height. Borderless F11 fullscreen covers 100%; a normal window
 /// (maximized or not) leaves the taskbar and borders visible and is hidden.
 fn covers_fullscreen(win_w: i64, win_h: i64, mon_w: i64, mon_h: i64) -> bool {
-    win_w > 0 && win_h > 0 && mon_w > 0 && mon_h > 0 && win_w * 100 >= mon_w * FULLSCREEN_PERCENT && win_h * 100 >= mon_h * FULLSCREEN_PERCENT
+    win_w > 0
+        && win_h > 0
+        && mon_w > 0
+        && mon_h > 0
+        && win_w * 100 >= mon_w * FULLSCREEN_PERCENT
+        && win_h * 100 >= mon_h * FULLSCREEN_PERCENT
 }
 
 /// True only for a borderless window that covers the whole monitor. Leaving
@@ -747,7 +826,22 @@ impl Overlay {
             }
             // quality 4 = ANTIALIASED (grayscale, composites cleanly on alpha).
             let face = win::wide("Segoe UI");
-            self.font = CreateFontW(-(TEXT_PX * s).round().max(1.0) as i32, 0, 0, 0, TEXT_WEIGHT, 0, 0, 0, 1, 0, 0, 4, 0, face.as_ptr());
+            self.font = CreateFontW(
+                -(TEXT_PX * s).round().max(1.0) as i32,
+                0,
+                0,
+                0,
+                TEXT_WEIGHT,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                4,
+                0,
+                face.as_ptr(),
+            );
             let old = SelectObject(self.mask_dc, self.font);
             let mut total = PAD_X * 2.0 + COL_GAP * (LABELS.len() - 1) as f32;
             for i in 0..LABELS.len() {
@@ -817,7 +911,17 @@ impl Overlay {
 
     /// Draw one run of text: render it into the mask surface, then blend it
     /// into the premultiplied background in the run's colour.
-    fn run(&mut self, text: &str, font: Hfont, x: f32, y: f32, w: f32, h: f32, align: u32, color: Rgb) {
+    fn run(
+        &mut self,
+        text: &str,
+        font: Hfont,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        align: u32,
+        color: Rgb,
+    ) {
         let x0 = x.floor().max(0.0) as i32;
         let y0 = y.floor().max(0.0) as i32;
         let x1 = (x + w).ceil().min(self.w as f32) as i32;
@@ -826,14 +930,25 @@ impl Overlay {
             return;
         }
         let wide = win::wide(text);
-        let mut rect = Rect { left: x0, top: y0, right: x1, bottom: y1 };
+        let mut rect = Rect {
+            left: x0,
+            top: y0,
+            right: x1,
+            bottom: y1,
+        };
         let format = align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
         unsafe {
             let old = SelectObject(self.mask_dc, font);
             PatBlt(self.mask_dc, x0, y0, x1 - x0, y1 - y0, BLACKNESS);
             SetTextColor(self.mask_dc, 0x00FF_FFFF);
             SetBkMode(self.mask_dc, 1 /* TRANSPARENT */);
-            DrawTextW(self.mask_dc, wide.as_ptr(), (wide.len() - 1) as i32, &mut rect, format);
+            DrawTextW(
+                self.mask_dc,
+                wide.as_ptr(),
+                (wide.len() - 1) as i32,
+                &mut rect,
+                format,
+            );
             GdiFlush();
             SelectObject(self.mask_dc, old);
         }
@@ -858,7 +973,8 @@ impl Overlay {
                 let ng = (fg * c) / 255 + (dg * inv) / 255;
                 let nr = (fr * c) / 255 + (dr * inv) / 255;
                 let na = da + ((255 - da) * c) / 255;
-                self.pixels[idx] = (na.min(255) << 24) | (nr.min(255) << 16) | (ng.min(255) << 8) | nb.min(255);
+                self.pixels[idx] =
+                    (na.min(255) << 24) | (nr.min(255) << 16) | (ng.min(255) << 8) | nb.min(255);
             }
         }
     }
@@ -902,10 +1018,28 @@ impl Overlay {
             ptr::copy_nonoverlapping(self.pixels.as_ptr(), self.dib_bits, self.pixels.len());
             GdiFlush();
             let mut dst = Point { x, y };
-            let mut size = Size { w: self.w, h: self.h };
-            let mut blend = BlendFunction { blend_op: 0, blend_flags: 0, source_constant_alpha: 255, alpha_format: 1 };
+            let mut size = Size {
+                w: self.w,
+                h: self.h,
+            };
+            let mut blend = BlendFunction {
+                blend_op: 0,
+                blend_flags: 0,
+                source_constant_alpha: 255,
+                alpha_format: 1,
+            };
             let mut src = Point { x: 0, y: 0 };
-            UpdateLayeredWindow(self.hwnd, ptr::null_mut(), &mut dst, &mut size, self.mem_dc, &mut src, 0, &mut blend, ULW_ALPHA);
+            UpdateLayeredWindow(
+                self.hwnd,
+                ptr::null_mut(),
+                &mut dst,
+                &mut size,
+                self.mem_dc,
+                &mut src,
+                0,
+                &mut blend,
+                ULW_ALPHA,
+            );
         }
     }
 
@@ -962,13 +1096,35 @@ impl Overlay {
         }
         self.ensure_esc();
         unsafe {
-            ptr::copy_nonoverlapping(self.esc_pixels.as_ptr(), self.esc_bits, self.esc_pixels.len());
+            ptr::copy_nonoverlapping(
+                self.esc_pixels.as_ptr(),
+                self.esc_bits,
+                self.esc_pixels.len(),
+            );
             GdiFlush();
             let mut dst = Point { x, y };
-            let mut size = Size { w: self.esc_size, h: self.esc_size };
-            let mut blend = BlendFunction { blend_op: 0, blend_flags: 0, source_constant_alpha: 255, alpha_format: 1 };
+            let mut size = Size {
+                w: self.esc_size,
+                h: self.esc_size,
+            };
+            let mut blend = BlendFunction {
+                blend_op: 0,
+                blend_flags: 0,
+                source_constant_alpha: 255,
+                alpha_format: 1,
+            };
             let mut src = Point { x: 0, y: 0 };
-            UpdateLayeredWindow(self.esc_hwnd, ptr::null_mut(), &mut dst, &mut size, self.esc_dc, &mut src, 0, &mut blend, ULW_ALPHA);
+            UpdateLayeredWindow(
+                self.esc_hwnd,
+                ptr::null_mut(),
+                &mut dst,
+                &mut size,
+                self.esc_dc,
+                &mut src,
+                0,
+                &mut blend,
+                ULW_ALPHA,
+            );
             if !self.esc_shown {
                 ShowWindow(self.esc_hwnd, SW_SHOWNOACTIVATE);
                 self.esc_shown = true;
@@ -988,7 +1144,11 @@ impl Overlay {
             }
             let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
             if !handle.is_null() {
-                self.procs.push(ProcSample { pid, handle, last_cpu: None });
+                self.procs.push(ProcSample {
+                    pid,
+                    handle,
+                    last_cpu: None,
+                });
             }
         }
     }
@@ -1029,7 +1189,11 @@ impl Overlay {
         const WATCH_SILENT: Duration = Duration::from_secs(3);
         if self.watch.is_none() && now >= self.watch_retry_after {
             self.watch_retry_after = now + WATCH_RETRY;
-            let started = if self.prefer_dxgkrnl { PresentWatch::start_fallback() } else { PresentWatch::start() };
+            let started = if self.prefer_dxgkrnl {
+                PresentWatch::start_fallback()
+            } else {
+                PresentWatch::start()
+            };
             if let Ok(watch) = started {
                 self.prefer_dxgkrnl = watch.uses_fallback();
                 self.watch = Some(watch);
@@ -1079,7 +1243,10 @@ impl Overlay {
                     cpu_seen = true;
                 }
                 p.last_cpu = now_cpu;
-                let mut counters = ProcessMemoryCounters { cb: std::mem::size_of::<ProcessMemoryCounters>() as u32, ..Default::default() };
+                let mut counters = ProcessMemoryCounters {
+                    cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+                    ..Default::default()
+                };
                 if unsafe { K32GetProcessMemoryInfo(p.handle, &mut counters, counters.cb) } != 0 {
                     ram += counters.working_set_size;
                     ram_seen = true;
@@ -1117,8 +1284,10 @@ impl Overlay {
         // adds around a windowed Roblox client (the gap after leaving F11). Load
         // dwmapi at runtime: the MinGW sysroot has no import library for it.
         fn extended_frame_bounds(hwnd: Hwnd, rect: &mut Rect) -> bool {
-            type DwmGetWindowAttributeFn = unsafe extern "system" fn(Hwnd, u32, *mut c_void, u32) -> i32;
-            static PROC: std::sync::OnceLock<Option<DwmGetWindowAttributeFn>> = std::sync::OnceLock::new();
+            type DwmGetWindowAttributeFn =
+                unsafe extern "system" fn(Hwnd, u32, *mut c_void, u32) -> i32;
+            static PROC: std::sync::OnceLock<Option<DwmGetWindowAttributeFn>> =
+                std::sync::OnceLock::new();
             let proc = *PROC.get_or_init(|| unsafe {
                 let lib = win::LoadLibraryW(win::wide("dwmapi.dll").as_ptr());
                 if lib.is_null() {
@@ -1133,7 +1302,14 @@ impl Overlay {
             });
             let Some(f) = proc else { return false };
             const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
-            let ok = unsafe { f(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, rect as *mut Rect as *mut c_void, std::mem::size_of::<Rect>() as u32) } == 0;
+            let ok = unsafe {
+                f(
+                    hwnd,
+                    DWMWA_EXTENDED_FRAME_BOUNDS,
+                    rect as *mut Rect as *mut c_void,
+                    std::mem::size_of::<Rect>() as u32,
+                )
+            } == 0;
             ok && rect.right > rect.left && rect.bottom > rect.top
         }
         let pids = self.current_pids();
@@ -1152,7 +1328,10 @@ impl Overlay {
         unsafe {
             GetWindowThreadProcessId(fg, &mut pid);
         }
-        if !pids.contains(&pid) || unsafe { IsWindowVisible(fg) } == 0 || unsafe { IsIconic(fg) } != 0 {
+        if !pids.contains(&pid)
+            || unsafe { IsWindowVisible(fg) } == 0
+            || unsafe { IsIconic(fg) } != 0
+        {
             self.hide_stats(&pids);
             return;
         }
@@ -1160,11 +1339,17 @@ impl Overlay {
         // Fall back to GetWindowRect if DWM has no bounds for this window.
         let mut rect = Rect::default();
         let dwm_ok = extended_frame_bounds(fg, &mut rect);
-        if !dwm_ok && (unsafe { GetWindowRect(fg, &mut rect) } == 0 || rect.right - rect.left <= 0 || rect.bottom - rect.top <= 0) {
+        if !dwm_ok
+            && (unsafe { GetWindowRect(fg, &mut rect) } == 0
+                || rect.right - rect.left <= 0
+                || rect.bottom - rect.top <= 0)
+        {
             self.hide_stats(&pids);
             return;
         }
-        let monitor = unsafe { MonitorFromWindow(fg, 2 /* MONITOR_DEFAULTTONEAREST */) };
+        let monitor = unsafe {
+            MonitorFromWindow(fg, 2 /* MONITOR_DEFAULTTONEAREST */)
+        };
         let mut info: MonitorInfo = unsafe { std::mem::zeroed() };
         info.cb_size = std::mem::size_of::<MonitorInfo>() as u32;
         const GWL_STYLE: i32 = -16;
@@ -1184,7 +1369,11 @@ impl Overlay {
         }
 
         let dpi = unsafe { GetDpiForWindow(fg) };
-        let scale = if dpi >= 72 { (dpi as f32 / 96.0).clamp(1.0, 2.5) } else { 1.0 };
+        let scale = if dpi >= 72 {
+            (dpi as f32 / 96.0).clamp(1.0, 2.5)
+        } else {
+            1.0
+        };
         if (scale - self.scale).abs() > 0.01 {
             self.scale = scale;
             self.make_fonts();
@@ -1212,7 +1401,10 @@ impl Overlay {
         self.present(x, y);
         // Miden mark on the round Roblox top-left Esc button, same 44 px
         // circle at 16 px from the left and 12 px from the top.
-        self.show_esc(rect.left + (ESC_INSET_X * scale).round() as i32, rect.top + (ESC_INSET_Y * scale).round() as i32);
+        self.show_esc(
+            rect.left + (ESC_INSET_X * scale).round() as i32,
+            rect.top + (ESC_INSET_Y * scale).round() as i32,
+        );
     }
 }
 
@@ -1221,7 +1413,8 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
     match msg {
         WM_TIMER if wparam == TIMER_ID && !ptr.is_null() => {
             // Keep a panic inside the paint path from taking the game session down.
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { (*ptr).tick() }));
+            let _ =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { (*ptr).tick() }));
             0
         }
         WM_CLOSE => {
@@ -1300,7 +1493,10 @@ impl Drop for OverlayHandle {
 pub fn spawn(pids: Arc<Mutex<Vec<u32>>>) -> Option<OverlayHandle> {
     let hwnd_slot = Arc::new(AtomicIsize::new(0));
     let slot = Arc::clone(&hwnd_slot);
-    let thread = std::thread::Builder::new().name("miden-overlay".to_string()).spawn(move || run_overlay(pids, slot)).ok()?;
+    let thread = std::thread::Builder::new()
+        .name("miden-overlay".to_string())
+        .spawn(move || run_overlay(pids, slot))
+        .ok()?;
     // Wait briefly for the window so stop() can always reach it.
     for _ in 0..100 {
         if hwnd_slot.load(Ordering::SeqCst) != 0 {
@@ -1308,7 +1504,10 @@ pub fn spawn(pids: Arc<Mutex<Vec<u32>>>) -> Option<OverlayHandle> {
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    Some(OverlayHandle { hwnd: hwnd_slot, thread: Some(thread) })
+    Some(OverlayHandle {
+        hwnd: hwnd_slot,
+        thread: Some(thread),
+    })
 }
 
 fn run_overlay(pids: Arc<Mutex<Vec<u32>>>, hwnd_slot: Arc<AtomicIsize>) {
@@ -1460,7 +1659,11 @@ mod tests {
         assert_eq!(format_percent(None), "—");
         assert_eq!(format_ram(Some(1536.0)), "1.5G");
         assert_eq!(format_ram(Some(1024.0)), "1.0G");
-        assert_eq!(format_ram(Some(998.0)), "0.9G", "998 MB reads 0.9G, not 998M");
+        assert_eq!(
+            format_ram(Some(998.0)),
+            "0.9G",
+            "998 MB reads 0.9G, not 998M"
+        );
         assert_eq!(format_ram(Some(921.0)), "921M");
         assert_eq!(format_ram(Some(812.0)), "812M");
         assert_eq!(format_ram(Some(0.0)), "0M");
@@ -1469,10 +1672,16 @@ mod tests {
         assert_eq!(LABELS, ["FPS", "FRM", "1% LOW", "CPU", "GPU", "RAM"]);
         // Strip geometry: one slim row, both text roles share one light font.
         assert!((15.0..=16.0).contains(&OH), "strip stays slim");
-        assert!(TEXT_PX <= 10.0 && TEXT_WEIGHT <= 350, "labels and values share one lighter font");
+        assert!(
+            TEXT_PX <= 10.0 && TEXT_WEIGHT <= 350,
+            "labels and values share one lighter font"
+        );
         assert_eq!(MAX_VALUES.len(), METRICS);
         assert_eq!(METRICS, 6);
-        assert!(OH <= 16.0 && PAD_X <= 5.0 && COL_GAP <= 5.0 && CELL_GAP <= 3.0, "stats strip stays compact");
+        assert!(
+            OH <= 16.0 && PAD_X <= 5.0 && COL_GAP <= 5.0 && CELL_GAP <= 3.0,
+            "stats strip stays compact"
+        );
     }
 
     #[test]
@@ -1480,8 +1689,14 @@ mod tests {
         assert!(covers_fullscreen(1920, 1080, 1920, 1080));
         assert!(covers_fullscreen(2560, 1440, 2560, 1440));
         assert!(covers_fullscreen(1920, 1080, 1920, 1050));
-        assert!(!covers_fullscreen(1600, 900, 1920, 1080), "windowed 1600x900 hides");
-        assert!(!covers_fullscreen(1920, 1016, 1920, 1080), "taskbar leaves a strip: hides");
+        assert!(
+            !covers_fullscreen(1600, 900, 1920, 1080),
+            "windowed 1600x900 hides"
+        );
+        assert!(
+            !covers_fullscreen(1920, 1016, 1920, 1080),
+            "taskbar leaves a strip: hides"
+        );
         assert!(!covers_fullscreen(1280, 720, 1920, 1080));
         assert!(!covers_fullscreen(0, 0, 1920, 1080));
     }
@@ -1496,9 +1711,27 @@ mod tests {
         assert!(is_borderless_fullscreen(borderless, 1920, 1080, 1920, 1080));
         assert!(is_borderless_fullscreen(borderless, 2560, 1440, 2560, 1440));
         // F11 off with a caption or resize frame: hidden even at monitor size.
-        assert!(!is_borderless_fullscreen(borderless | WS_CAPTION, 1920, 1080, 1920, 1080));
-        assert!(!is_borderless_fullscreen(borderless | WS_THICKFRAME, 1920, 1080, 1920, 1080));
-        assert!(!is_borderless_fullscreen(WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_THICKFRAME, 1920, 1032, 1920, 1080));
+        assert!(!is_borderless_fullscreen(
+            borderless | WS_CAPTION,
+            1920,
+            1080,
+            1920,
+            1080
+        ));
+        assert!(!is_borderless_fullscreen(
+            borderless | WS_THICKFRAME,
+            1920,
+            1080,
+            1920,
+            1080
+        ));
+        assert!(!is_borderless_fullscreen(
+            WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_THICKFRAME,
+            1920,
+            1032,
+            1920,
+            1080
+        ));
         // A borderless window that does not cover the monitor: hidden.
         assert!(!is_borderless_fullscreen(borderless, 1280, 720, 1920, 1080));
         assert!(!is_borderless_fullscreen(borderless, 0, 0, 1920, 1080));
@@ -1511,19 +1744,37 @@ mod tests {
         let px = render_esc_icon(44, logo.as_ref());
         assert_eq!(px.len(), 44 * 44);
         for (x, y) in [(0usize, 0usize), (43, 0), (0, 43), (43, 43)] {
-            assert_eq!(px[y * 44 + x] >> 24, 0, "corner outside the circle is transparent");
+            assert_eq!(
+                px[y * 44 + x] >> 24,
+                0,
+                "corner outside the circle is transparent"
+            );
         }
         // Left and right edge pixels are the soft anti-aliased circle edge.
         let edge = px[22 * 44];
         let edge_right = px[22 * 44 + 43];
-        assert!(edge >> 24 > 0 && edge >> 24 < 255, "round edge is anti-aliased");
-        assert!(edge_right >> 24 > 0 && edge_right >> 24 < 255, "right edge is anti-aliased");
+        assert!(
+            edge >> 24 > 0 && edge >> 24 < 255,
+            "round edge is anti-aliased"
+        );
+        assert!(
+            edge_right >> 24 > 0 && edge_right >> 24 < 255,
+            "right edge is anti-aliased"
+        );
         assert_eq!(edge, edge_right, "the circle is symmetric left to right");
-        assert_eq!(px[22 * 44 + 1] >> 24, 255, "circle is fully opaque inside the edge");
+        assert_eq!(
+            px[22 * 44 + 1] >> 24,
+            255,
+            "circle is fully opaque inside the edge"
+        );
         assert_eq!(px[22 * 44 + 42] >> 24, 255);
         // Background matches Roblox's OverMedia_0 fill RGB(18, 18, 21).
         let clear = px[3 * 44 + 22];
-        assert_eq!(clear >> 24, 255, "background is fully opaque to hide the Roblox logo");
+        assert_eq!(
+            clear >> 24,
+            255,
+            "background is fully opaque to hide the Roblox logo"
+        );
         assert_eq!((clear >> 16) & 0xFF, 18);
         assert_eq!((clear >> 8) & 0xFF, 18);
         assert_eq!(clear & 0xFF, 21);
@@ -1544,7 +1795,11 @@ mod tests {
         assert_eq!(p & 0xFF, 0);
         // The overlay background is one flat colour and clearly see-through.
         let bg = premul_bgra(BG_RGB, BG_ALPHA / 255.0);
-        assert_eq!(bg >> 24, BG_ALPHA.round() as u32, "alpha is the flat background alpha");
+        assert_eq!(
+            bg >> 24,
+            BG_ALPHA.round() as u32,
+            "alpha is the flat background alpha"
+        );
         assert!((bg >> 24) < 128, "background stays clearly see-through");
         assert!(BG_ALPHA <= 110.0);
     }
@@ -1572,7 +1827,9 @@ mod tests {
     #[test]
     #[ignore = "writes the Miden top-left icon preview when MIDEN_ESC_PNG is set"]
     fn render_esc_preview_png() {
-        let Some(path) = std::env::var_os("MIDEN_ESC_PNG") else { return };
+        let Some(path) = std::env::var_os("MIDEN_ESC_PNG") else {
+            return;
+        };
         let logo = crate::png::decode(crate::assets::LOGO_PNG);
         let size = 72usize;
         let px = render_esc_icon(size as i32, logo.as_ref());
@@ -1582,8 +1839,19 @@ mod tests {
             for x in 0..size {
                 let p = px[y * size + x];
                 let a = (p >> 24) & 0xFF;
-                let up = |c: u32| if a == 0 { 0 } else { ((c * 255 + a / 2) / a).min(255) };
-                let texel = [up((p >> 16) & 0xFF) as u8, up((p >> 8) & 0xFF) as u8, up(p & 0xFF) as u8, a as u8];
+                let up = |c: u32| {
+                    if a == 0 {
+                        0
+                    } else {
+                        ((c * 255 + a / 2) / a).min(255)
+                    }
+                };
+                let texel = [
+                    up((p >> 16) & 0xFF) as u8,
+                    up((p >> 8) & 0xFF) as u8,
+                    up(p & 0xFF) as u8,
+                    a as u8,
+                ];
                 for dy in 0..2 {
                     for dx in 0..2 {
                         let i = ((y * 2 + dy) * w + (x * 2 + dx)) * 4;
@@ -1592,7 +1860,11 @@ mod tests {
                 }
             }
         }
-        let img = crate::png::Image { w: w as u32, h: w as u32, rgba };
+        let img = crate::png::Image {
+            w: w as u32,
+            h: w as u32,
+            rgba,
+        };
         std::fs::write(&path, crate::png::encode(&img)).expect("write esc preview");
     }
 
@@ -1656,14 +1928,27 @@ mod tests {
     fn strip_is_resized_and_paints_from_the_prerendered_base() {
         let mut ov = preview_overlay(1.0);
         assert_eq!(ov.h, 16, "strip is 16 px tall at 100% DPI");
-        assert!((300..=360).contains(&ov.w), "six-metric strip width: {}", ov.w);
-        assert!((ov.desired_w - ov.w as f32).abs() <= 1.0, "width follows the measured text");
+        assert!(
+            (300..=360).contains(&ov.w),
+            "six-metric strip width: {}",
+            ov.w
+        );
+        assert!(
+            (ov.desired_w - ov.w as f32).abs() <= 1.0,
+            "width follows the measured text"
+        );
         assert_eq!(ov.base.len(), ov.pixels.len());
         let bg = premul_bgra(BG_RGB, BG_ALPHA / 255.0);
         let lit = |px: &[u32]| px.iter().filter(|p| **p != bg).count();
         let base_lit = lit(&ov.base);
         assert!(base_lit > 0, "labels are pre-rendered into the base");
-        let metrics = Metrics { fps: Some(118.0), low: Some(96.0), cpu: Some(24.0), gpu: Some(63.0), ram_mb: Some(998.0) };
+        let metrics = Metrics {
+            fps: Some(118.0),
+            low: Some(96.0),
+            cpu: Some(24.0),
+            gpu: Some(63.0),
+            ram_mb: Some(998.0),
+        };
         ov.paint(&metrics);
         let first = ov.pixels.clone();
         assert!(lit(&first) > base_lit, "values are drawn over the base");
@@ -1673,8 +1958,15 @@ mod tests {
         ov.paint(&Metrics::default());
         assert_ne!(ov.pixels, first, "missing values still draw dashes");
         ov.paint(&metrics);
-        assert_eq!(ov.pixels, first, "a repaint from the base leaves no ghost of older values");
-        assert_eq!(ov.base.len(), ov.pixels.len(), "base stays ready for the next tick");
+        assert_eq!(
+            ov.pixels, first,
+            "a repaint from the base leaves no ghost of older values"
+        );
+        assert_eq!(
+            ov.base.len(),
+            ov.pixels.len(),
+            "base stays ready for the next tick"
+        );
     }
 
     /// Renders the docs overlay preview with the real paint path at 2x.
@@ -1682,19 +1974,42 @@ mod tests {
     #[test]
     #[ignore = "writes the docs overlay preview when MIDEN_OVERLAY_PNG is set"]
     fn render_preview_png() {
-        let Some(path) = std::env::var_os("MIDEN_OVERLAY_PNG") else { return };
+        let Some(path) = std::env::var_os("MIDEN_OVERLAY_PNG") else {
+            return;
+        };
         let mut ov = preview_overlay(2.0);
-        let metrics = Metrics { fps: Some(118.0), low: Some(96.0), cpu: Some(24.0), gpu: Some(63.0), ram_mb: Some(1536.0) };
+        let metrics = Metrics {
+            fps: Some(118.0),
+            low: Some(96.0),
+            cpu: Some(24.0),
+            gpu: Some(63.0),
+            ram_mb: Some(1536.0),
+        };
         ov.paint(&metrics);
         // Premultiplied BGRA -> straight RGBA for the PNG. The alpha stays
         // translucent, exactly like the panel over the game.
         let mut rgba = Vec::with_capacity(ov.pixels.len() * 4);
         for p in &ov.pixels {
             let a = (p >> 24) & 0xFF;
-            let up = |c: u32| if a == 0 { 0 } else { ((c * 255 + a / 2) / a).min(255) };
-            rgba.extend_from_slice(&[up((p >> 16) & 0xFF) as u8, up((p >> 8) & 0xFF) as u8, up(p & 0xFF) as u8, a as u8]);
+            let up = |c: u32| {
+                if a == 0 {
+                    0
+                } else {
+                    ((c * 255 + a / 2) / a).min(255)
+                }
+            };
+            rgba.extend_from_slice(&[
+                up((p >> 16) & 0xFF) as u8,
+                up((p >> 8) & 0xFF) as u8,
+                up(p & 0xFF) as u8,
+                a as u8,
+            ]);
         }
-        let img = crate::png::Image { w: ov.w as u32, h: ov.h as u32, rgba };
+        let img = crate::png::Image {
+            w: ov.w as u32,
+            h: ov.h as u32,
+            rgba,
+        };
         std::fs::write(&path, crate::png::encode(&img)).expect("write overlay preview");
     }
 }

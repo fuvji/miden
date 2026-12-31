@@ -3,7 +3,8 @@
 //! binary so Miden has no runtime assets.
 
 /// Contents of `ClientSettings/ClientAppSettings.json`.
-pub const CLIENT_APP_SETTINGS: &str = include_str!("../../../ClientSettings/ClientAppSettings.json");
+pub const CLIENT_APP_SETTINGS: &str =
+    include_str!("../../../ClientSettings/ClientAppSettings.json");
 
 /// Default Roblox UI font: Outfit Regular (Outfit Fonts, SIL Open Font License).
 pub const FONT_OUTFIT: &[u8] = include_bytes!("../../../Fonts/Outfit.ttf");
@@ -36,45 +37,144 @@ pub const DEFAULT_CURSOR_VARIANT: usize = 18;
 /// Roblox's original 64 px arrow at `ROBLOX_CURSOR`, and the default cursor
 /// `anonymous 45` at `DEFAULT_CURSOR_VARIANT`.
 pub const CURSOR_VARIANTS: &[(&str, &[u8])] = &[
-    ("Miden Aura", include_bytes!("../../../Cursors/KeyboardMouse/ArrowCursor.png")),
-    ("Lavender Ring", include_bytes!("../../../Cursors/Variants/s01.png")),
-    ("Magenta Glow", include_bytes!("../../../Cursors/Variants/s02.png")),
-    ("Prism Hex", include_bytes!("../../../Cursors/Variants/s03.png")),
+    (
+        "Miden Aura",
+        include_bytes!("../../../Cursors/KeyboardMouse/ArrowCursor.png"),
+    ),
+    (
+        "Lavender Ring",
+        include_bytes!("../../../Cursors/Variants/s01.png"),
+    ),
+    (
+        "Magenta Glow",
+        include_bytes!("../../../Cursors/Variants/s02.png"),
+    ),
+    (
+        "Prism Hex",
+        include_bytes!("../../../Cursors/Variants/s03.png"),
+    ),
     ("Pearl", include_bytes!("../../../Cursors/Variants/s04.png")),
-    ("Gold Glow", include_bytes!("../../../Cursors/Variants/s05.png")),
-    ("Ruby Halo", include_bytes!("../../../Cursors/Variants/s06.png")),
-    ("Ice Dot", include_bytes!("../../../Cursors/Variants/s07.png")),
-    ("Aqua Ring", include_bytes!("../../../Cursors/Variants/s08.png")),
-    ("Solar Cross", include_bytes!("../../../Cursors/Variants/s09.png")),
-    ("Sunset", include_bytes!("../../../Cursors/Variants/s10.png")),
-    ("Neon Cyan", include_bytes!("../../../Cursors/Variants/s11.png")),
-    ("Rose Halo", include_bytes!("../../../Cursors/Variants/s12.png")),
-    ("Golden Ring", include_bytes!("../../../Cursors/Variants/s13.png")),
+    (
+        "Gold Glow",
+        include_bytes!("../../../Cursors/Variants/s05.png"),
+    ),
+    (
+        "Ruby Halo",
+        include_bytes!("../../../Cursors/Variants/s06.png"),
+    ),
+    (
+        "Ice Dot",
+        include_bytes!("../../../Cursors/Variants/s07.png"),
+    ),
+    (
+        "Aqua Ring",
+        include_bytes!("../../../Cursors/Variants/s08.png"),
+    ),
+    (
+        "Solar Cross",
+        include_bytes!("../../../Cursors/Variants/s09.png"),
+    ),
+    (
+        "Sunset",
+        include_bytes!("../../../Cursors/Variants/s10.png"),
+    ),
+    (
+        "Neon Cyan",
+        include_bytes!("../../../Cursors/Variants/s11.png"),
+    ),
+    (
+        "Rose Halo",
+        include_bytes!("../../../Cursors/Variants/s12.png"),
+    ),
+    (
+        "Golden Ring",
+        include_bytes!("../../../Cursors/Variants/s13.png"),
+    ),
     ("Ocean", include_bytes!("../../../Cursors/Variants/s14.png")),
-    ("Cobalt", include_bytes!("../../../Cursors/Variants/s15.png")),
-    ("Coral Glow", include_bytes!("../../../Cursors/Variants/s16.png")),
-    ("Roblox Default", include_bytes!("../../../Cursors/Roblox/ArrowCursor.png")),
-    ("anonymous 45", include_bytes!("../../../Cursors/Variants/s17.png")),
+    (
+        "Cobalt",
+        include_bytes!("../../../Cursors/Variants/s15.png"),
+    ),
+    (
+        "Coral Glow",
+        include_bytes!("../../../Cursors/Variants/s16.png"),
+    ),
+    (
+        "Roblox Default",
+        include_bytes!("../../../Cursors/Roblox/ArrowCursor.png"),
+    ),
+    (
+        "anonymous 45",
+        include_bytes!("../../../Cursors/Variants/s17.png"),
+    ),
 ];
 
 /// Custom cursor files, relative to `content/textures/Cursors`.
 pub const CURSORS: &[(&str, &[u8])] = &[
-    ("CrossMouseIcon.png", include_bytes!("../../../Cursors/CrossMouseIcon.png")),
-    ("DragDetector/ActivatedCursor.png", include_bytes!("../../../Cursors/DragDetector/ActivatedCursor.png")),
-    ("DragDetector/HoverCursor.png", include_bytes!("../../../Cursors/DragDetector/HoverCursor.png")),
-    ("FocusLocation.png", include_bytes!("../../../Cursors/FocusLocation.png")),
-    ("Gamepad/IBeamCursor.png", include_bytes!("../../../Cursors/Gamepad/IBeamCursor.png")),
-    ("Gamepad/Pointer.png", include_bytes!("../../../Cursors/Gamepad/Pointer.png")),
-    ("Gamepad/Pointer@2x.png", include_bytes!("../../../Cursors/Gamepad/Pointer@2x.png")),
-    ("Gamepad/PointerOver.png", include_bytes!("../../../Cursors/Gamepad/PointerOver.png")),
-    ("Gamepad/PointerOver@2x.png", include_bytes!("../../../Cursors/Gamepad/PointerOver@2x.png")),
-    ("KeyboardMouse/ArrowCursor.png", include_bytes!("../../../Cursors/KeyboardMouse/ArrowCursor.png")),
-    ("KeyboardMouse/ArrowCursorDecalDrag.png", include_bytes!("../../../Cursors/KeyboardMouse/ArrowCursorDecalDrag.png")),
-    ("KeyboardMouse/ArrowFarCursor.png", include_bytes!("../../../Cursors/KeyboardMouse/ArrowFarCursor.png")),
-    ("KeyboardMouse/IBeamCursor.png", include_bytes!("../../../Cursors/KeyboardMouse/IBeamCursor.png")),
-    ("mouseIconCameraOrbit.png", include_bytes!("../../../Cursors/mouseIconCameraOrbit.png")),
-    ("mouseIconCameraTrack.png", include_bytes!("../../../Cursors/mouseIconCameraTrack.png")),
-    ("mouseIconCameraZoom.png", include_bytes!("../../../Cursors/mouseIconCameraZoom.png")),
+    (
+        "CrossMouseIcon.png",
+        include_bytes!("../../../Cursors/CrossMouseIcon.png"),
+    ),
+    (
+        "DragDetector/ActivatedCursor.png",
+        include_bytes!("../../../Cursors/DragDetector/ActivatedCursor.png"),
+    ),
+    (
+        "DragDetector/HoverCursor.png",
+        include_bytes!("../../../Cursors/DragDetector/HoverCursor.png"),
+    ),
+    (
+        "FocusLocation.png",
+        include_bytes!("../../../Cursors/FocusLocation.png"),
+    ),
+    (
+        "Gamepad/IBeamCursor.png",
+        include_bytes!("../../../Cursors/Gamepad/IBeamCursor.png"),
+    ),
+    (
+        "Gamepad/Pointer.png",
+        include_bytes!("../../../Cursors/Gamepad/Pointer.png"),
+    ),
+    (
+        "Gamepad/Pointer@2x.png",
+        include_bytes!("../../../Cursors/Gamepad/Pointer@2x.png"),
+    ),
+    (
+        "Gamepad/PointerOver.png",
+        include_bytes!("../../../Cursors/Gamepad/PointerOver.png"),
+    ),
+    (
+        "Gamepad/PointerOver@2x.png",
+        include_bytes!("../../../Cursors/Gamepad/PointerOver@2x.png"),
+    ),
+    (
+        "KeyboardMouse/ArrowCursor.png",
+        include_bytes!("../../../Cursors/KeyboardMouse/ArrowCursor.png"),
+    ),
+    (
+        "KeyboardMouse/ArrowCursorDecalDrag.png",
+        include_bytes!("../../../Cursors/KeyboardMouse/ArrowCursorDecalDrag.png"),
+    ),
+    (
+        "KeyboardMouse/ArrowFarCursor.png",
+        include_bytes!("../../../Cursors/KeyboardMouse/ArrowFarCursor.png"),
+    ),
+    (
+        "KeyboardMouse/IBeamCursor.png",
+        include_bytes!("../../../Cursors/KeyboardMouse/IBeamCursor.png"),
+    ),
+    (
+        "mouseIconCameraOrbit.png",
+        include_bytes!("../../../Cursors/mouseIconCameraOrbit.png"),
+    ),
+    (
+        "mouseIconCameraTrack.png",
+        include_bytes!("../../../Cursors/mouseIconCameraTrack.png"),
+    ),
+    (
+        "mouseIconCameraZoom.png",
+        include_bytes!("../../../Cursors/mouseIconCameraZoom.png"),
+    ),
 ];
 
 #[cfg(test)]
@@ -94,35 +194,83 @@ mod tests {
         // a thin dark outline for light toolbars: no tile, rect or fill behind it.
         let manifest = include_str!("../../../docs/site.webmanifest");
         assert!(
-            favicon.contains("fill=\"#f3f3f3\"") && favicon.contains("stroke=\"#0b0b0b\"") && !favicon.contains("<rect") && !favicon.contains("stroke-width=\"40"),
+            favicon.contains("fill=\"#f3f3f3\"")
+                && favicon.contains("stroke=\"#0b0b0b\"")
+                && !favicon.contains("<rect")
+                && !favicon.contains("stroke-width=\"40"),
             "favicon.svg must be the outlined transparent mark, no background"
         );
-        assert!(!manifest.contains("background_color") && !manifest.contains("maskable"), "manifest icons must not ask for a background or maskable fallback");
-        assert!(tool.contains(&format!("\"{normal}\"")), "make-icon.ps1 Normal is out of sync");
+        assert!(
+            !manifest.contains("background_color") && !manifest.contains("maskable"),
+            "manifest icons must not ask for a background or maskable fallback"
+        );
+        assert!(
+            tool.contains(&format!("\"{normal}\"")),
+            "make-icon.ps1 Normal is out of sync"
+        );
         assert!(logo.contains(normal), "docs/logo.svg is out of sync");
         assert!(favicon.contains(normal), "docs/favicon.svg is out of sync");
-        assert!(tool.contains(&format!("\"{bold}\"")), "make-icon.ps1 Bold is out of sync");
+        assert!(
+            tool.contains(&format!("\"{bold}\"")),
+            "make-icon.ps1 Bold is out of sync"
+        );
     }
 
     #[test]
     fn bundled_assets_are_valid() {
-        assert!(FONT_MINIMAL.starts_with(b"OTTO"), "minimal.otf must be an OpenType font");
+        assert!(
+            FONT_MINIMAL.starts_with(b"OTTO"),
+            "minimal.otf must be an OpenType font"
+        );
         assert!(BUILDER_ICONS.starts_with('{') && !BUILDER_ICONS.contains('\n'));
-        assert!(FACE_PNG.starts_with(&[0x89, b'P', b'N', b'G']), "face.png must be a PNG");
-        assert!(LOGO_PNG.starts_with(&[0x89, b'P', b'N', b'G']), "logo.png must be a PNG");
-        assert_eq!(crate::png::decode(LOGO_PNG).map(|img| (img.w, img.h)), Some((256, 256)), "logo.png is a 256 px transparent mark");
-        assert_eq!(crate::png::decode(FACE_PNG).map(|img| (img.w, img.h)), Some((128, 128)), "face.png is a 128 px decal");
-        assert!(FACE_PNG.len() < 3000, "face.png stays a compact palette PNG");
-        assert!(CURSOR_VARIANTS.len() >= 10, "expected a full cursor gallery");
-        assert_eq!(CURSOR_VARIANTS[0].1, CURSORS[9].1, "variant 0 is the bundled aura cursor");
+        assert!(
+            FACE_PNG.starts_with(&[0x89, b'P', b'N', b'G']),
+            "face.png must be a PNG"
+        );
+        assert!(
+            LOGO_PNG.starts_with(&[0x89, b'P', b'N', b'G']),
+            "logo.png must be a PNG"
+        );
+        assert_eq!(
+            crate::png::decode(LOGO_PNG).map(|img| (img.w, img.h)),
+            Some((256, 256)),
+            "logo.png is a 256 px transparent mark"
+        );
+        assert_eq!(
+            crate::png::decode(FACE_PNG).map(|img| (img.w, img.h)),
+            Some((128, 128)),
+            "face.png is a 128 px decal"
+        );
+        assert!(
+            FACE_PNG.len() < 3000,
+            "face.png stays a compact palette PNG"
+        );
+        assert!(
+            CURSOR_VARIANTS.len() >= 10,
+            "expected a full cursor gallery"
+        );
+        assert_eq!(
+            CURSOR_VARIANTS[0].1, CURSORS[9].1,
+            "variant 0 is the bundled aura cursor"
+        );
         assert_eq!(ROBLOX_CURSOR, 17);
         assert_eq!(CURSOR_VARIANTS[ROBLOX_CURSOR].0, "Roblox Default");
         assert_eq!(DEFAULT_CURSOR_VARIANT, 18);
         assert_eq!(CURSOR_VARIANTS[DEFAULT_CURSOR_VARIANT].0, "anonymous 45");
-        assert!(FONT_OUTFIT.starts_with(&[0x00, 0x01, 0x00, 0x00]), "Outfit must be a TrueType font");
-        assert_eq!(crate::png::decode(CURSOR_VARIANTS[ROBLOX_CURSOR].1).map(|img| (img.w, img.h)), Some((64, 64)), "Roblox's own arrow is 64 px");
+        assert!(
+            FONT_OUTFIT.starts_with(&[0x00, 0x01, 0x00, 0x00]),
+            "Outfit must be a TrueType font"
+        );
+        assert_eq!(
+            crate::png::decode(CURSOR_VARIANTS[ROBLOX_CURSOR].1).map(|img| (img.w, img.h)),
+            Some((64, 64)),
+            "Roblox's own arrow is 64 px"
+        );
         for (name, bytes) in CURSOR_VARIANTS {
-            assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']), "variant {name} is not a PNG");
+            assert!(
+                bytes.starts_with(&[0x89, b'P', b'N', b'G']),
+                "variant {name} is not a PNG"
+            );
         }
     }
 }

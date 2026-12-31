@@ -60,7 +60,6 @@ enum CleanValue {
     Bool(bool),
     Float(&'static str),
     Token(&'static str),
-
 }
 
 /// Clean-start values for `GlobalBasicSettings_13.xml`. Only the settings
@@ -80,7 +79,6 @@ const CLEAN_XML: &[(&str, CleanValue)] = &[
     // PC, and a level the user set stays.
     ("HapticStrength", CleanValue::Float("0")),
     ("HasEverUsedVR", CleanValue::Bool(false)),
-
     ("MicroProfilerWebServerEnabled", CleanValue::Bool(false)),
     ("OnScreenProfilerEnabled", CleanValue::Bool(false)),
     ("PerformanceStatsVisible", CleanValue::Bool(false)),
@@ -90,7 +88,6 @@ const CLEAN_XML: &[(&str, CleanValue)] = &[
     ("PreferredTransparency", CleanValue::Float("0")),
     ("ReadAloud", CleanValue::Bool(false)),
     ("ReducedMotion", CleanValue::Bool(true)),
-
     ("UiNavigationKeyBindEnabled", CleanValue::Bool(false)),
     ("VignetteEnabled", CleanValue::Bool(false)),
     ("VREnabled", CleanValue::Bool(false)),
@@ -115,7 +112,10 @@ fn find_property(xml: &str, name: &str) -> Option<(usize, usize)> {
     let needle = format!(" name=\"{name}\">");
     let idx = xml.find(&needle)?;
     let open = xml[..idx].rfind('<')?;
-    let tag: String = xml[open + 1..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let tag: String = xml[open + 1..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
     if tag.is_empty() {
         return None;
     }
@@ -129,13 +129,20 @@ fn xml_layout(xml: &str) -> Option<(&'static str, String)> {
     let close = xml.find(PROPS_CLOSE)?;
     let line_start = xml[..close].rfind('\n').map(|i| i + 1).unwrap_or(0);
     let closing_indent = &xml[line_start..close];
-    let closing_indent = if closing_indent.chars().all(|c| c == ' ' || c == '\t' || c == '\r') {
+    let closing_indent = if closing_indent
+        .chars()
+        .all(|c| c == ' ' || c == '\t' || c == '\r')
+    {
         closing_indent.trim_end_matches('\r')
     } else {
         ""
     };
     let eol = if xml.contains("\r\n") { "\r\n" } else { "\n" };
-    let indent = if closing_indent.len() <= 24 { format!("{closing_indent}\t") } else { "\t\t\t".to_string() };
+    let indent = if closing_indent.len() <= 24 {
+        format!("{closing_indent}\t")
+    } else {
+        "\t\t\t".to_string()
+    };
     Some((eol, indent))
 }
 
@@ -200,23 +207,39 @@ fn set_string(pairs: &mut Vec<(String, Json)>, key: &str, value: String, full: b
 }
 
 fn get_string(pairs: &[(String, Json)], key: &str) -> Option<String> {
-    pairs.iter().find(|(k, _)| k == key).and_then(|(_, v)| match v {
-        Json::Str(s) => Some(s.clone()),
-        _ => None,
-    })
+    pairs
+        .iter()
+        .find(|(k, _)| k == key)
+        .and_then(|(_, v)| match v {
+            Json::Str(s) => Some(s.clone()),
+            _ => None,
+        })
 }
 
 fn now_ms() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
 }
 
 fn clean_snoozed(now: u128) -> String {
     let mut out = String::from("{");
-    for (i, kind) in ["ChatNewMessage", "SquadInvitation", "SquadNudgeInvite", "SquadStartPartyPrompt"].iter().enumerate() {
+    for (i, kind) in [
+        "ChatNewMessage",
+        "SquadInvitation",
+        "SquadNudgeInvite",
+        "SquadStartPartyPrompt",
+    ]
+    .iter()
+    .enumerate()
+    {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(&format!("\"{kind}\":{{\"snoozedTimestampMs\":{now},\"durationMinutes\":-1}}"));
+        out.push_str(&format!(
+            "\"{kind}\":{{\"snoozedTimestampMs\":{now},\"durationMinutes\":-1}}"
+        ));
     }
     out.push('}');
     out
@@ -228,15 +251,25 @@ fn clean_snoozed(now: u128) -> String {
 /// returned unchanged instead of being replaced, so a damaged or unexpected
 /// file never loses the user's data.
 pub fn merge_app_storage(text: &str, full: bool) -> String {
-    let Some(parsed) = payload::parse_json(text).ok() else { return text.to_string() };
-    let Some(mut pairs) = json_object(&parsed).cloned() else { return text.to_string() };
+    let Some(parsed) = payload::parse_json(text).ok() else {
+        return text.to_string();
+    };
+    let Some(mut pairs) = json_object(&parsed).cloned() else {
+        return text.to_string();
+    };
     let old = pairs.clone();
     set_string(&mut pairs, "LaunchAtStartup", "false".to_string(), full);
     set_string(&mut pairs, "MinimizeToTray", "false".to_string(), full);
     set_string(&mut pairs, "AuthenticatedTheme", "dark".to_string(), full);
     set_string(&mut pairs, "SystemTrayModalShown", "true".to_string(), full);
-    set_string(&mut pairs, "AIRephraseSettingStatus", "Enabled".to_string(), full);
-    let user_id = get_string(&old, "UserId").filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()));
+    set_string(
+        &mut pairs,
+        "AIRephraseSettingStatus",
+        "Enabled".to_string(),
+        full,
+    );
+    let user_id = get_string(&old, "UserId")
+        .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()));
     let existing_theme = get_string(&old, "DeviceLevelTheme");
     let has_theme = pairs.iter().any(|(k, _)| k == "DeviceLevelTheme");
     if full || !has_theme {
@@ -256,14 +289,28 @@ pub fn merge_app_storage(text: &str, full: bool) -> String {
             }
         }
         if full || !theme_pairs.is_empty() {
-            set_string(&mut pairs, "DeviceLevelTheme", payload::write_pretty(&Json::Obj(theme_pairs)), true);
+            set_string(
+                &mut pairs,
+                "DeviceLevelTheme",
+                payload::write_pretty(&Json::Obj(theme_pairs)),
+                true,
+            );
         }
     }
     let has_snoozed = pairs.iter().any(|(k, _)| k == "SnoozedNotificationTypes");
     if full || !has_snoozed {
-        let snoozed = if has_snoozed { get_string(&old, "SnoozedNotificationTypes").unwrap_or_default() } else { String::new() };
+        let snoozed = if has_snoozed {
+            get_string(&old, "SnoozedNotificationTypes").unwrap_or_default()
+        } else {
+            String::new()
+        };
         if full || snoozed.is_empty() {
-            set_string(&mut pairs, "SnoozedNotificationTypes", clean_snoozed(now_ms()), true);
+            set_string(
+                &mut pairs,
+                "SnoozedNotificationTypes",
+                clean_snoozed(now_ms()),
+                true,
+            );
         }
     }
     payload::write_pretty(&Json::Obj(pairs))
@@ -328,8 +375,12 @@ pub fn restore_sensitivity(xml: &str, saved: &str) -> Option<String> {
     let (eol, indent) = xml_layout(xml)?;
     let mut out = xml.to_string();
     for line in saved.lines() {
-        let Some((name, element)) = line.split_once('=') else { continue };
-        if !SENSITIVITY_KEYS.contains(&name) || element.contains('<') && !element.contains("name=\"") {
+        let Some((name, element)) = line.split_once('=') else {
+            continue;
+        };
+        if !SENSITIVITY_KEYS.contains(&name)
+            || element.contains('<') && !element.contains("name=\"")
+        {
             continue;
         }
         let element = element.trim();
@@ -339,7 +390,10 @@ pub fn restore_sensitivity(xml: &str, saved: &str) -> Option<String> {
         let pos = out.find(PROPS_CLOSE)?;
         let line_start = out[..pos].rfind('\n').map(|i| i + 1).unwrap_or(pos);
         let rendered = format!("{indent}{element}");
-        if out[line_start..pos].chars().all(|c| c == ' ' || c == '\t' || c == '\r') {
+        if out[line_start..pos]
+            .chars()
+            .all(|c| c == ' ' || c == '\t' || c == '\r')
+        {
             out.insert_str(line_start, &format!("{rendered}{eol}"));
         } else {
             out.insert_str(pos, &format!("{eol}{rendered}{eol}"));
@@ -367,8 +421,10 @@ mod imp {
     const STATE_KEY: &str = "Software\\Miden\\State";
     const STATE_VALUE: &str = "clean_start";
     const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-    const STARTUP_APPROVED_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
-    const NOTIF_SETTINGS_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings";
+    const STARTUP_APPROVED_KEY: &str =
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+    const NOTIF_SETTINGS_KEY: &str =
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings";
 
     pub fn roblox_dir() -> Option<PathBuf> {
         if cfg!(test) {
@@ -398,7 +454,9 @@ mod imp {
     fn clean_windows_entries() -> bool {
         let mut changed = false;
         for value in ["RobloxPlayerBeta", "Roblox", "RobloxPlayerLauncher"] {
-            if win::reg_get_sz(RegRoot::CurrentUser, RUN_KEY, value).is_some() && win::reg_delete_value(RegRoot::CurrentUser, RUN_KEY, value) {
+            if win::reg_get_sz(RegRoot::CurrentUser, RUN_KEY, value).is_some()
+                && win::reg_delete_value(RegRoot::CurrentUser, RUN_KEY, value)
+            {
                 changed = true;
             }
             let _ = win::reg_delete_value(RegRoot::CurrentUser, STARTUP_APPROVED_KEY, value);
@@ -421,8 +479,11 @@ mod imp {
         if roblox_running() {
             return Outcome::RobloxRunning;
         }
-        let Some(dir) = roblox_dir() else { return Outcome::Failed };
-        let full = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE).as_deref() != Some(CLEAN_VERSION);
+        let Some(dir) = roblox_dir() else {
+            return Outcome::Failed;
+        };
+        let full = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE).as_deref()
+            != Some(CLEAN_VERSION);
         let mut changed = false;
 
         let xml_path = dir.join("GlobalBasicSettings_13.xml");
@@ -436,7 +497,9 @@ mod imp {
                 // Save the sensitivity values an older Miden forced to 0.1 so
                 // they can be put back, then remove them from the file.
                 let saved = saved_sensitivity(text);
-                if !saved.is_empty() && win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, "sensitivity").is_none() {
+                if !saved.is_empty()
+                    && win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, "sensitivity").is_none()
+                {
                     win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, "sensitivity", &saved);
                 }
                 let stripped = match strip_old_miden_sensitivity(text, "\n") {
@@ -466,8 +529,12 @@ mod imp {
         };
         let base = old_storage.clone().unwrap_or_else(|| "{}\n".to_string());
         let merged = merge_app_storage(&base, full);
-        if old_storage.is_none() || payload::parse_json(&base).ok() != payload::parse_json(&merged).ok() {
-            if fs::create_dir_all(&storage_dir).is_err() || !write_clear_readonly(&storage_path, &merged) {
+        if old_storage.is_none()
+            || payload::parse_json(&base).ok() != payload::parse_json(&merged).ok()
+        {
+            if fs::create_dir_all(&storage_dir).is_err()
+                || !write_clear_readonly(&storage_path, &merged)
+            {
                 return Outcome::Failed;
             }
             changed = true;
@@ -479,7 +546,11 @@ mod imp {
         if full {
             win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, STATE_VALUE, CLEAN_VERSION);
         }
-        if changed { Outcome::Applied } else { Outcome::Already }
+        if changed {
+            Outcome::Applied
+        } else {
+            Outcome::Already
+        }
     }
 }
 
@@ -494,23 +565,35 @@ mod imp {
 
     /// Roblox config folder on Linux/macOS.
     pub fn roblox_dir() -> Option<PathBuf> {
-        if cfg!(test) { return None; }
+        if cfg!(test) {
+            return None;
+        }
         crate::unix::roblox_dir()
     }
 
-    fn roblox_running() -> bool { crate::unix::roblox_running() }
+    fn roblox_running() -> bool {
+        crate::unix::roblox_running()
+    }
 
     fn write_clear_readonly(path: &std::path::Path, text: &str) -> bool {
-        if fs::write(path, text).is_ok() { return true; }
+        if fs::write(path, text).is_ok() {
+            return true;
+        }
         crate::unix::make_writable(path);
         fs::write(path, text).is_ok()
     }
 
-    fn clean_platform_entries() -> bool { false }
+    fn clean_platform_entries() -> bool {
+        false
+    }
 
     pub fn apply() -> Outcome {
-        if roblox_running() { return Outcome::RobloxRunning; }
-        let Some(dir) = roblox_dir() else { return Outcome::Failed };
+        if roblox_running() {
+            return Outcome::RobloxRunning;
+        }
+        let Some(dir) = roblox_dir() else {
+            return Outcome::Failed;
+        };
         let full = !state_marker(dir.as_path(), STATE_CLEAN_START, CLEAN_VERSION);
         let mut changed = false;
 
@@ -532,13 +615,21 @@ mod imp {
                         }
                     }
                 }
-                let stripped = match strip_old_miden_sensitivity(text, "\n") { Some(o) => o, None => return Outcome::Failed };
-                match xml_with_clean_defaults(&stripped, full) { Some(o) => o, None => return Outcome::Failed }
+                let stripped = match strip_old_miden_sensitivity(text, "\n") {
+                    Some(o) => o,
+                    None => return Outcome::Failed,
+                };
+                match xml_with_clean_defaults(&stripped, full) {
+                    Some(o) => o,
+                    None => return Outcome::Failed,
+                }
             }
             None => initial_xml(),
         };
         if old_xml.as_deref() != Some(new_xml.as_str()) {
-            if fs::create_dir_all(&dir).is_err() || !write_clear_readonly(&xml_path, &new_xml) { return Outcome::Failed; }
+            if fs::create_dir_all(&dir).is_err() || !write_clear_readonly(&xml_path, &new_xml) {
+                return Outcome::Failed;
+            }
             changed = true;
         }
 
@@ -551,14 +642,28 @@ mod imp {
         };
         let base = old_storage.clone().unwrap_or_else(|| "{}\n".to_string());
         let merged = merge_app_storage(&base, full);
-        if old_storage.is_none() || payload::parse_json(&base).ok() != payload::parse_json(&merged).ok() {
-            if fs::create_dir_all(&storage_dir).is_err() || !write_clear_readonly(&storage_path, &merged) { return Outcome::Failed; }
+        if old_storage.is_none()
+            || payload::parse_json(&base).ok() != payload::parse_json(&merged).ok()
+        {
+            if fs::create_dir_all(&storage_dir).is_err()
+                || !write_clear_readonly(&storage_path, &merged)
+            {
+                return Outcome::Failed;
+            }
             changed = true;
         }
 
-        if clean_platform_entries() { changed = true; }
-        if full { let _ = set_state_marker(dir.as_path(), STATE_CLEAN_START, CLEAN_VERSION); }
-        if changed { Outcome::Applied } else { Outcome::Already }
+        if clean_platform_entries() {
+            changed = true;
+        }
+        if full {
+            let _ = set_state_marker(dir.as_path(), STATE_CLEAN_START, CLEAN_VERSION);
+        }
+        if changed {
+            Outcome::Applied
+        } else {
+            Outcome::Already
+        }
     }
 }
 
@@ -585,12 +690,22 @@ mod tests {
         assert!(full.contains("<bool name=\"PlayerListVisible\">false</bool>"));
         assert!(full.contains("<bool name=\"VREnabled\">false</bool>"));
         assert!(full.contains("<string name=\"KeepMe\">yes</string>"));
-        assert_eq!(full.matches("name=\"BadgeVisible\"").count(), 1, "no duplicate property");
+        assert_eq!(
+            full.matches("name=\"BadgeVisible\"").count(),
+            1,
+            "no duplicate property"
+        );
 
         // The user turns badges back on after the first pass.
-        let user = full.replace("<bool name=\"BadgeVisible\">false</bool>", "<bool name=\"BadgeVisible\">true</bool>");
+        let user = full.replace(
+            "<bool name=\"BadgeVisible\">false</bool>",
+            "<bool name=\"BadgeVisible\">true</bool>",
+        );
         let incremental = xml_with_clean_defaults(&user, false).unwrap();
-        assert!(incremental.contains("<bool name=\"BadgeVisible\">true</bool>"), "later pass keeps the user's choice");
+        assert!(
+            incremental.contains("<bool name=\"BadgeVisible\">true</bool>"),
+            "later pass keeps the user's choice"
+        );
         // A missing property is added even on a later pass.
         let missing = incremental.replace("<bool name=\"VREnabled\">false</bool>", "");
         let filled = xml_with_clean_defaults(&missing, false).unwrap();
@@ -602,10 +717,21 @@ mod tests {
         let forced = SAMPLE.replace("0.08", "0.1");
         let xml = format!("{forced}");
         let saved = saved_sensitivity(&xml);
-        assert!(saved.contains("MouseSensitivityFirstPerson=<Vector2 name=\"MouseSensitivityFirstPerson\">"), "{saved}");
+        assert!(
+            saved.contains(
+                "MouseSensitivityFirstPerson=<Vector2 name=\"MouseSensitivityFirstPerson\">"
+            ),
+            "{saved}"
+        );
         let stripped = strip_old_miden_sensitivity(&xml, "\n").unwrap();
-        assert!(!stripped.contains("MouseSensitivityFirstPerson"), "forced 0.1 is removed");
-        assert_eq!(strip_old_miden_sensitivity(&stripped, "\n").unwrap(), stripped);
+        assert!(
+            !stripped.contains("MouseSensitivityFirstPerson"),
+            "forced 0.1 is removed"
+        );
+        assert_eq!(
+            strip_old_miden_sensitivity(&stripped, "\n").unwrap(),
+            stripped
+        );
         // A different user value is never touched.
         assert_eq!(strip_old_miden_sensitivity(SAMPLE, "\n").unwrap(), SAMPLE);
         assert!(saved_sensitivity(SAMPLE).is_empty());
@@ -614,7 +740,10 @@ mod tests {
         assert!(back.contains("<X>0.1</X>"), "saved value is back: {back}");
         let kept = restore_sensitivity(SAMPLE, &saved).unwrap();
         assert_eq!(kept, SAMPLE, "a value the user set again is kept");
-        let _ = is_old_miden_sensitivity("MouseSensitivity", "<float name=\"MouseSensitivity\">0.1</float>");
+        let _ = is_old_miden_sensitivity(
+            "MouseSensitivity",
+            "<float name=\"MouseSensitivity\">0.1</float>",
+        );
     }
 
     #[test]
@@ -623,7 +752,12 @@ mod tests {
         for &(name, _) in CLEAN_XML {
             assert!(xml.contains(&format!("name=\"{name}\"")), "missing {name}");
         }
-        assert!(!xml.contains("GraphicsQualityLevel") && !xml.contains("SavedQualityLevel") && !xml.contains("MaxQualityEnabled"), "quality is never forced");
+        assert!(
+            !xml.contains("GraphicsQualityLevel")
+                && !xml.contains("SavedQualityLevel")
+                && !xml.contains("MaxQualityEnabled"),
+            "quality is never forced"
+        );
         assert_eq!(xml.matches("<Properties>").count(), 1);
         assert_eq!(xml_with_clean_defaults(&xml, true).unwrap(), xml);
     }
@@ -639,24 +773,48 @@ mod tests {
         let full = merge_app_storage(old, true);
         let parsed = payload::parse_json(&full).unwrap();
         let pairs = json_object(&parsed).unwrap();
-        assert_eq!(get_string(pairs, "LaunchAtStartup").as_deref(), Some("false"));
-        assert_eq!(get_string(pairs, "MinimizeToTray").as_deref(), Some("false"));
-        assert_eq!(get_string(pairs, "AuthenticatedTheme").as_deref(), Some("dark"));
-        assert_eq!(get_string(pairs, "AIRephraseSettingStatus").as_deref(), Some("Enabled"));
+        assert_eq!(
+            get_string(pairs, "LaunchAtStartup").as_deref(),
+            Some("false")
+        );
+        assert_eq!(
+            get_string(pairs, "MinimizeToTray").as_deref(),
+            Some("false")
+        );
+        assert_eq!(
+            get_string(pairs, "AuthenticatedTheme").as_deref(),
+            Some("dark")
+        );
+        assert_eq!(
+            get_string(pairs, "AIRephraseSettingStatus").as_deref(),
+            Some("Enabled")
+        );
         assert_eq!(get_string(pairs, "KeepMe").as_deref(), Some("value"));
         let theme = get_string(pairs, "DeviceLevelTheme").unwrap();
         let theme_json = payload::parse_json(&theme).unwrap();
-        assert_eq!(get_string(json_object(&theme_json).unwrap(), "42").as_deref(), Some("dark"));
+        assert_eq!(
+            get_string(json_object(&theme_json).unwrap(), "42").as_deref(),
+            Some("dark")
+        );
         let snoozed = get_string(pairs, "SnoozedNotificationTypes").unwrap();
         assert!(snoozed.contains("ChatNewMessage") && snoozed.contains("\"durationMinutes\":-1"));
 
         // Later pass keeps a user's changed startup setting.
-        let user = full.replace("\"LaunchAtStartup\": \"false\"", "\"LaunchAtStartup\": \"true\"");
+        let user = full.replace(
+            "\"LaunchAtStartup\": \"false\"",
+            "\"LaunchAtStartup\": \"true\"",
+        );
         let later = merge_app_storage(&user, false);
         let parsed = payload::parse_json(&later).unwrap();
         let pairs = json_object(&parsed).unwrap();
-        assert_eq!(get_string(pairs, "LaunchAtStartup").as_deref(), Some("true"));
-        assert_eq!(later, user, "nothing missing means the file stays byte for byte");
+        assert_eq!(
+            get_string(pairs, "LaunchAtStartup").as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            later, user,
+            "nothing missing means the file stays byte for byte"
+        );
 
         // Damaged or non-object JSON is kept as-is, never wiped.
         assert_eq!(merge_app_storage("{broken", true), "{broken");

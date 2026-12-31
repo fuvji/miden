@@ -31,14 +31,29 @@ const SPI_SETMOUSE: u32 = 0x0004;
 #[link(name = "kernel32")]
 extern "system" {
     fn CreateJobObjectW(lpJobAttributes: *mut c_void, lpName: *const u16) -> Handle;
-    fn SetInformationJobObject(hJob: Handle, infoClass: u32, info: *const c_void, length: u32) -> i32;
+    fn SetInformationJobObject(
+        hJob: Handle,
+        infoClass: u32,
+        info: *const c_void,
+        length: u32,
+    ) -> i32;
     fn AssignProcessToJobObject(hJob: Handle, hProcess: Handle) -> i32;
-    fn WaitForMultipleObjects(nCount: u32, lpHandles: *const Handle, bWaitAll: i32, dwMilliseconds: u32) -> u32;
+    fn WaitForMultipleObjects(
+        nCount: u32,
+        lpHandles: *const Handle,
+        bWaitAll: i32,
+        dwMilliseconds: u32,
+    ) -> u32;
 }
 
 #[link(name = "user32")]
 extern "system" {
-    fn SystemParametersInfoW(uiAction: u32, uiParam: u32, pvParam: *mut c_void, fWinIni: u32) -> i32;
+    fn SystemParametersInfoW(
+        uiAction: u32,
+        uiParam: u32,
+        pvParam: *mut c_void,
+        fWinIni: u32,
+    ) -> i32;
 }
 
 const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
@@ -120,7 +135,8 @@ impl KillJob {
             let mut info: JobExtendedLimitInformation = std::mem::zeroed();
             // BREAKAWAY_OK lets NVIDIA, Game Bar and other capture overlays
             // start their own helper processes. Roblox itself never breaks away.
-            info.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+            info.basic.limit_flags =
+                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
             if SetInformationJobObject(
                 handle,
                 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
@@ -131,7 +147,10 @@ impl KillJob {
                 win::CloseHandle(handle);
                 return None;
             }
-            Some(Self { handle, assigned: HashSet::new() })
+            Some(Self {
+                handle,
+                assigned: HashSet::new(),
+            })
         }
     }
 
@@ -155,7 +174,8 @@ impl KillJob {
         }
         if self.assigned.len() > 64 {
             // Keep the set small when many short sessions ran in one Miden life.
-            self.assigned.retain(|p| !win::processes_named("RobloxPlayerBeta.exe").contains(p));
+            self.assigned
+                .retain(|p| !win::processes_named("RobloxPlayerBeta.exe").contains(p));
         }
     }
 }
@@ -191,7 +211,6 @@ fn assign_job(job: &mut Option<KillJob>, pids: &[u32]) {
 pub fn reveal_roblox_window(pid: u32, wait_ms: u32) {
     win::reveal_game_window(pid, wait_ms);
 }
-
 
 /// Result of one resident session.
 #[derive(Debug, Default)]
@@ -255,7 +274,8 @@ struct Tracked {
 
 impl Tracked {
     fn open(pid: u32) -> Option<Self> {
-        let handle = unsafe { win::OpenProcess(SYNCHRONIZE | win::PROCESS_SET_INFORMATION, 0, pid) };
+        let handle =
+            unsafe { win::OpenProcess(SYNCHRONIZE | win::PROCESS_SET_INFORMATION, 0, pid) };
         if handle.is_null() {
             None
         } else {
@@ -267,7 +287,11 @@ impl Tracked {
     fn boost(&self) {
         unsafe {
             win::SetPriorityClass(self.handle, win::ABOVE_NORMAL_PRIORITY_CLASS);
-            let mut state = win::PowerThrottlingState { version: 1, control_mask: 1, state_mask: 0 };
+            let mut state = win::PowerThrottlingState {
+                version: 1,
+                control_mask: 1,
+                state_mask: 0,
+            };
             win::SetProcessInformation(
                 self.handle,
                 PROCESS_POWER_THROTTLING,
@@ -275,7 +299,12 @@ impl Tracked {
                 std::mem::size_of::<win::PowerThrottlingState>() as u32,
             );
             let memory = MEMORY_PRIORITY_NORMAL;
-            win::SetProcessInformation(self.handle, PROCESS_MEMORY_PRIORITY, &memory as *const u32 as *mut c_void, 4);
+            win::SetProcessInformation(
+                self.handle,
+                PROCESS_MEMORY_PRIORITY,
+                &memory as *const u32 as *mut c_void,
+                4,
+            );
         }
     }
 }
@@ -311,7 +340,11 @@ fn sync_tracked(tracked: &mut Vec<Tracked>, pids: &[u32]) {
 pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> SessionReport {
     let pointer = RawPointer::off();
     let shared_pids: Arc<Mutex<Vec<u32>>> = Arc::new(Mutex::new(Vec::new()));
-    let overlay = if overlay { crate::overlay::spawn(Arc::clone(&shared_pids)) } else { None };
+    let overlay = if overlay {
+        crate::overlay::spawn(Arc::clone(&shared_pids))
+    } else {
+        None
+    };
     let mut job = KillJob::new();
     let mut tracked: Vec<Tracked> = Vec::new();
 
@@ -357,7 +390,9 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
             // WaitForMultipleObjects takes at most 64 handles; extra tracked
             // processes are still checked on every poll.
             let handles: Vec<Handle> = tracked.iter().take(63).map(|t| t.handle).collect();
-            let result = unsafe { WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, POLL_MS) };
+            let result = unsafe {
+                WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, POLL_MS)
+            };
             if result == WAIT_TIMEOUT {
                 // Pick up newly started player processes and stop when none remain.
                 let pids = roblox_pids();
@@ -420,7 +455,12 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
     let pointer_off = pointer.is_some();
     drop(pointer);
     let report = crate::ops::after_play(backup, full_cleanup);
-    SessionReport { cleanup_steps: report.steps, cleanup_bytes: report.removed_bytes, cleanup_items: report.removed_items, pointer_off }
+    SessionReport {
+        cleanup_steps: report.steps,
+        cleanup_bytes: report.removed_bytes,
+        cleanup_items: report.removed_items,
+        pointer_off,
+    }
 }
 
 #[cfg(test)]
@@ -449,6 +489,9 @@ mod tests {
             let _ = child.kill();
             let _ = child.wait();
         }
-        assert!(ended, "the job object must end the process when its handle closes");
+        assert!(
+            ended,
+            "the job object must end the process when its handle closes"
+        );
     }
 }

@@ -86,13 +86,31 @@ pub const STUDIO_TEXTURE_FILES: &[&str] = &[
 /// None is needed to start Roblox, and the game builds its own materials from
 /// the cloud. Controller prompt glyphs (`ui/Controls`) and the virtual cursor
 /// (`ui/VirtualCursor`) stay, so a plugged-in gamepad keeps its prompts.
-pub const TEXTURE_JUNK_DIRS: &[&str] = &["DevConsole", "VRStatus", "SelfView", "sky", "water", "AvatarEditorImages", "plastic", "ui/Input", "ui/Keyboard"];
+pub const TEXTURE_JUNK_DIRS: &[&str] = &[
+    "DevConsole",
+    "VRStatus",
+    "SelfView",
+    "sky",
+    "water",
+    "AvatarEditorImages",
+    "plastic",
+    "ui/Input",
+    "ui/Keyboard",
+];
 
 /// Loose `content/textures` files that the Player does not need to start:
 /// the BRDF lookup, studs, wang index and noise maps, and the mobile touch
 /// sheets (`TouchControlsSheet.png`, `DPadSheet.png`, `move.png`). The custom
 /// Miden face (`face.png`) and ForceField maps stay.
-pub const TEXTURE_JUNK_FILES: &[&str] = &["brdfLUT.dds", "studs.dds", "wangIndex.dds", "noise.dds", "ui/TouchControlsSheet.png", "ui/DPadSheet.png", "ui/move.png"];
+pub const TEXTURE_JUNK_FILES: &[&str] = &[
+    "brdfLUT.dds",
+    "studs.dds",
+    "wangIndex.dds",
+    "noise.dds",
+    "ui/TouchControlsSheet.png",
+    "ui/DPadSheet.png",
+    "ui/move.png",
+];
 
 /// `content` subfolders wiped for the lightest build. The Avatar menu and its
 /// 3D character preview draw from `content/avatar` and `content/textures`
@@ -102,9 +120,14 @@ pub const CONTENT_JUNK_DIRS: &[&str] = &["sky", "sounds", "models"];
 /// Controller databases, the profiler and the locale tables inside
 /// `content/configs` are bloat. The tiny patch config folders below are read
 /// at app start: without them Roblox crashes before the home screen appears.
-pub const CONFIG_JUNK_DIRS: &[&str] = &["DateTimeLocaleConfigs", "GameControllerConfigs", "PerformanceConfigs"];
+pub const CONFIG_JUNK_DIRS: &[&str] = &[
+    "DateTimeLocaleConfigs",
+    "GameControllerConfigs",
+    "PerformanceConfigs",
+];
 /// Loose mock files inside the kept patch configs that the player never reads.
-pub const CONFIG_JUNK_FILES: &[&str] = &["ReflectionLoggerConfig/EphemeralCounterWhitelistMock.json"];
+pub const CONFIG_JUNK_FILES: &[&str] =
+    &["ReflectionLoggerConfig/EphemeralCounterWhitelistMock.json"];
 pub const CONFIG_KEEP: &[&str] = &[
     "CrossExpVoicePatchConfig",
     "DataModelPatchConfig",
@@ -224,7 +247,11 @@ pub const AVATAR_JUNK_FILES: &[&str] = &[
     "heads/headO.mesh",
     "heads/headP.mesh",
 ];
-pub const COMPOSITING_ERASE_FILES: &[&str] = &["CompositFullAtlasBaseTexture.mesh", "CompositFullAtlasOverlayTexture.mesh", "CompositTShirt.mesh"];
+pub const COMPOSITING_ERASE_FILES: &[&str] = &[
+    "CompositFullAtlasBaseTexture.mesh",
+    "CompositFullAtlasOverlayTexture.mesh",
+    "CompositTShirt.mesh",
+];
 
 /// Every other built-in Roblox font family the engine can ask for: the
 /// families behind Enum.Font and the built-in Google fonts. Games use these
@@ -339,14 +366,27 @@ pub const UI_EXTRA_FILES: &[&str] = &[
 /// Bloated particle, default-effect and environment textures in
 /// `content/textures`, replaced by a 1x1 fully transparent PNG: nothing is
 /// drawn, but a valid PNG stays so Roblox's asset loading never breaks.
-pub const TRANSPARENT_TEXTURE_FILES: &[&str] = &["explosion.png", "glow.png", "sparkle.png", "gradient.png", "shadowblurmask.png"];
+pub const TRANSPARENT_TEXTURE_FILES: &[&str] = &[
+    "explosion.png",
+    "glow.png",
+    "sparkle.png",
+    "gradient.png",
+    "shadowblurmask.png",
+];
 
 /// Obsolete or desktop-unused UI texture folders in `content/textures` whose
 /// PNG files become fully transparent: the old lobby, legacy GUI skin, old
 /// performance stats panel, Moments reactions, VR overlays and the video
 /// server screen. Counters, cursors, top bar icons, the loading screen and all
 /// gameplay UI stay.
-pub const TRANSPARENT_TEXTURE_DIRS: &[&str] = &["ui/LegacyRbxGui", "ui/Lobby", "ui/PerformanceStats", "ui/Moments", "ui/VR", "ui/VideoServerScreen"];
+pub const TRANSPARENT_TEXTURE_DIRS: &[&str] = &[
+    "ui/LegacyRbxGui",
+    "ui/Lobby",
+    "ui/PerformanceStats",
+    "ui/Moments",
+    "ui/VR",
+    "ui/VideoServerScreen",
+];
 
 /// Shader packs Roblox ships, grouped by renderer.
 pub const METAL_PACKS: &[&str] = &["shaders_metal_osx.pack", "shaders_metal.pack"];
@@ -398,33 +438,56 @@ pub fn choose_shaders(platform: Platform, files: &[String]) -> ShaderPlan {
         Platform::Windows => {
             let d3d11 = pick_first_pack_present(files, D3D11_PACKS);
             if !d3d11.is_empty() {
-                return ShaderPlan { keep: d3d11, active: "D3D11" };
+                return ShaderPlan {
+                    keep: d3d11,
+                    active: "D3D11",
+                };
             }
-            let vulkan = pick_first_pack_present(files, &["shaders_vulkan_desktop.pack", "shaders_vulkan.pack"]);
+            let vulkan = pick_first_pack_present(
+                files,
+                &["shaders_vulkan_desktop.pack", "shaders_vulkan.pack"],
+            );
             if !vulkan.is_empty() {
-                return ShaderPlan { keep: vulkan, active: "Vulkan" };
+                return ShaderPlan {
+                    keep: vulkan,
+                    active: "Vulkan",
+                };
             }
             last_resort(&packs)
         }
         Platform::MacOs => {
             let metal = pick_first_pack_present(files, METAL_PACKS);
             if !metal.is_empty() {
-                return ShaderPlan { keep: metal, active: "Metal" };
+                return ShaderPlan {
+                    keep: metal,
+                    active: "Metal",
+                };
             }
-            let vulkan: Vec<&String> = packs.iter().filter(|f| f.starts_with(VULKAN_PACK_PREFIX)).copied().collect();
+            let vulkan: Vec<&String> = packs
+                .iter()
+                .filter(|f| f.starts_with(VULKAN_PACK_PREFIX))
+                .copied()
+                .collect();
             if !vulkan.is_empty() {
                 return owned(vulkan, "Vulkan");
             }
             last_resort(&packs)
         }
         Platform::Linux => {
-            let vulkan: Vec<&String> = packs.iter().filter(|f| f.starts_with(VULKAN_PACK_PREFIX)).copied().collect();
+            let vulkan: Vec<&String> = packs
+                .iter()
+                .filter(|f| f.starts_with(VULKAN_PACK_PREFIX))
+                .copied()
+                .collect();
             if !vulkan.is_empty() {
                 return owned(vulkan, "Vulkan");
             }
             let d3d11 = pick_first_pack_present(files, D3D11_PACKS);
             if !d3d11.is_empty() {
-                return ShaderPlan { keep: d3d11, active: "D3D11 via DXVK" };
+                return ShaderPlan {
+                    keep: d3d11,
+                    active: "D3D11 via DXVK",
+                };
             }
             last_resort(&packs)
         }
@@ -433,8 +496,14 @@ pub fn choose_shaders(platform: Platform, files: &[String]) -> ShaderPlan {
 
 fn last_resort(packs: &[&String]) -> ShaderPlan {
     match packs.first() {
-        Some(pack) => ShaderPlan { keep: vec![(*pack).clone()], active: "Fallback renderer" },
-        None => ShaderPlan { keep: Vec::new(), active: "none" },
+        Some(pack) => ShaderPlan {
+            keep: vec![(*pack).clone()],
+            active: "Fallback renderer",
+        },
+        None => ShaderPlan {
+            keep: Vec::new(),
+            active: "none",
+        },
     }
 }
 
@@ -470,21 +539,30 @@ mod tests {
 
     #[test]
     fn linux_falls_back_to_dxvk_pack_without_vulkan() {
-        let plan = choose_shaders(Platform::Linux, &names(&["shaders_d3d11.pack", "shaders_glsl3.pack"]));
+        let plan = choose_shaders(
+            Platform::Linux,
+            &names(&["shaders_d3d11.pack", "shaders_glsl3.pack"]),
+        );
         assert_eq!(plan.keep, vec!["shaders_d3d11.pack"]);
         assert_eq!(plan.active, "D3D11 via DXVK");
     }
 
     #[test]
     fn mac_keeps_metal_when_available() {
-        let plan = choose_shaders(Platform::MacOs, &names(&["shaders_glsl3.pack", "shaders_metal_osx.pack"]));
+        let plan = choose_shaders(
+            Platform::MacOs,
+            &names(&["shaders_glsl3.pack", "shaders_metal_osx.pack"]),
+        );
         assert_eq!(plan.keep, vec!["shaders_metal_osx.pack"]);
         assert_eq!(plan.active, "Metal");
     }
 
     #[test]
     fn mac_uses_vulkan_when_no_metal_pack() {
-        let plan = choose_shaders(Platform::MacOs, &names(&["shaders_glsl3.pack", "shaders_vulkan_desktop.pack"]));
+        let plan = choose_shaders(
+            Platform::MacOs,
+            &names(&["shaders_glsl3.pack", "shaders_vulkan_desktop.pack"]),
+        );
         assert_eq!(plan.keep, vec!["shaders_vulkan_desktop.pack"]);
         assert_eq!(plan.active, "Vulkan");
     }

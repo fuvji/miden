@@ -112,7 +112,6 @@ impl Info {
             "OPTIMIZE"
         }
     }
-
 }
 
 /// Colour of a status line: neutral gray, positive green or negative red.
@@ -137,16 +136,28 @@ pub struct Toast {
 #[cfg(windows)]
 impl Toast {
     pub fn new(text: &str, tone: Tone) -> Toast {
-        Toast { text: text.to_string(), tone, temporary: false }
+        Toast {
+            text: text.to_string(),
+            tone,
+            temporary: false,
+        }
     }
 
     /// Status that clears itself after a few seconds (cursor and settings results).
     pub fn temp(text: &str, tone: Tone) -> Toast {
-        Toast { text: text.to_string(), tone, temporary: true }
+        Toast {
+            text: text.to_string(),
+            tone,
+            temporary: true,
+        }
     }
 
     pub fn none() -> Toast {
-        Toast { text: String::new(), tone: Tone::Neutral, temporary: false }
+        Toast {
+            text: String::new(),
+            tone: Tone::Neutral,
+            temporary: false,
+        }
     }
 }
 
@@ -193,12 +204,22 @@ Environment:
 fn alert(text: &str) {
     #[link(name = "user32")]
     extern "system" {
-        fn MessageBoxW(hwnd: *mut core::ffi::c_void, text: *const u16, caption: *const u16, utype: u32) -> i32;
+        fn MessageBoxW(
+            hwnd: *mut core::ffi::c_void,
+            text: *const u16,
+            caption: *const u16,
+            utype: u32,
+        ) -> i32;
     }
     let body = miden_core::win::wide(text);
     let title = miden_core::win::wide("Miden");
     unsafe {
-        MessageBoxW(std::ptr::null_mut(), body.as_ptr(), title.as_ptr(), 0x10 /* MB_ICONERROR */);
+        MessageBoxW(
+            std::ptr::null_mut(),
+            body.as_ptr(),
+            title.as_ptr(),
+            0x10, /* MB_ICONERROR */
+        );
     }
 }
 
@@ -233,12 +254,22 @@ fn quote_arg(arg: &str) -> String {
 /// the user says No to the Windows prompt or it cannot start.
 #[cfg(windows)]
 fn relaunch_elevated(args: &[String]) -> bool {
-    let Ok(current) = std::env::current_exe() else { return false };
-    let params = args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" ");
+    let Ok(current) = std::env::current_exe() else {
+        return false;
+    };
+    let params = args
+        .iter()
+        .map(|a| quote_arg(a))
+        .collect::<Vec<_>>()
+        .join(" ");
     miden_core::win::shell_execute(
         "runas",
         &current.to_string_lossy(),
-        if params.is_empty() { None } else { Some(&params) },
+        if params.is_empty() {
+            None
+        } else {
+            Some(&params)
+        },
         current.parent(),
         1,
     )
@@ -250,11 +281,19 @@ fn relaunch_elevated(args: &[String]) -> bool {
 #[cfg(windows)]
 fn relaunch_elevated_wait(args: &[String]) -> Option<u32> {
     let current = std::env::current_exe().ok()?;
-    let params = args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" ");
+    let params = args
+        .iter()
+        .map(|a| quote_arg(a))
+        .collect::<Vec<_>>()
+        .join(" ");
     miden_core::win::shell_execute_wait(
         "runas",
         &current.to_string_lossy(),
-        if params.is_empty() { None } else { Some(&params) },
+        if params.is_empty() {
+            None
+        } else {
+            Some(&params)
+        },
         current.parent(),
         1,
     )
@@ -304,10 +343,22 @@ fn main() {
         cmd_uri(&uri);
         return;
     }
-    let is_profile = has("--fps") || has("--font") || has("--cursors") || has("--overlay") || has("--export") || has("--import") || has("--reset-all");
+    let is_profile = has("--fps")
+        || has("--font")
+        || has("--cursors")
+        || has("--overlay")
+        || has("--export")
+        || has("--import")
+        || has("--reset-all");
     // The window only shows state and starts Roblox, so it runs as the normal
     // user. Only actions that change files ask for administrator rights.
-    let needs_admin = has("--keep") || has("--optimize") || has("--restore") || has("--launch") || has("--uninstall") || has("--update") || is_profile;
+    let needs_admin = has("--keep")
+        || has("--optimize")
+        || has("--restore")
+        || has("--launch")
+        || has("--uninstall")
+        || has("--update")
+        || is_profile;
     if needs_admin && !miden_core::win::is_elevated() {
         if args.is_empty() {
             // The window: hand off and let this short-lived starter exit.
@@ -334,8 +385,13 @@ fn main() {
     if has("--update") {
         console::attach();
         match miden_core::install::auto_update_once(true) {
-            Ok(Some(version)) => console::line(&format!("Miden updated silently to {version}; the new version starts next time.")),
-            Ok(None) => console::line(&format!("Miden {} is already the latest version.", miden_core::install::VERSION)),
+            Ok(Some(version)) => console::line(&format!(
+                "Miden updated silently to {version}; the new version starts next time."
+            )),
+            Ok(None) => console::line(&format!(
+                "Miden {} is already the latest version.",
+                miden_core::install::VERSION
+            )),
             Err(error) => {
                 console::line(&format!("miden: {error}"));
                 std::process::exit(1);
@@ -352,14 +408,26 @@ fn main() {
         cmd_keep();
         return;
     }
-    if has("--fps") || has("--font") || has("--cursors") || has("--overlay") || has("--export") || has("--import") || has("--reset-all") {
+    if has("--fps")
+        || has("--font")
+        || has("--cursors")
+        || has("--overlay")
+        || has("--export")
+        || has("--import")
+        || has("--reset-all")
+    {
         console::attach();
         if !cmd_profile(&args) {
             std::process::exit(1);
         }
         return;
     }
-    if has("--optimize") || has("--status") || has("--restore") || has("--versions") || has("--launch") {
+    if has("--optimize")
+        || has("--status")
+        || has("--restore")
+        || has("--versions")
+        || has("--launch")
+    {
         console::attach();
         cmd_cli(&args);
         return;
@@ -386,20 +454,29 @@ fn cmd_uri(uri: &str) {
             alert(&format!("Miden could not start Roblox.\n\n{text}"));
         }
     };
-    let launch_ready = |install: &miden_core::model::Install| install.player.is_file() && install.root.join("RobloxCrashHandler.exe").is_file();
-    let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(ops::backup_dir));
-    let try_link = |install: &miden_core::model::Install, full_cleanup: bool| -> Result<(), String> {
-        let launched = launch::launch_with(install, &[uri.to_string()])?;
-        print_launch(&launched);
-        run_session(backup.as_deref(), full_cleanup);
-        Ok(())
+    let launch_ready = |install: &miden_core::model::Install| {
+        install.player.is_file() && install.root.join("RobloxCrashHandler.exe").is_file()
     };
+    let backup = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(ops::backup_dir));
+    let try_link =
+        |install: &miden_core::model::Install, full_cleanup: bool| -> Result<(), String> {
+            let launched = launch::launch_with(install, &[uri.to_string()])?;
+            print_launch(&launched);
+            run_session(backup.as_deref(), full_cleanup);
+            Ok(())
+        };
 
     if !win::is_elevated() {
         // Prepared build: start Roblox directly with the normal user token.
         let updating = ops::update_in_progress();
         let install = discover::find_latest().filter(|i| launch_ready(i));
-        let optimized = !updating && install.as_ref().map(|i| harden::verify(i).optimized).unwrap_or(false);
+        let optimized = !updating
+            && install
+                .as_ref()
+                .map(|i| harden::verify(i).optimized)
+                .unwrap_or(false);
         if link_plan(install.is_some(), optimized, updating) == LinkPlan::Direct {
             if let Some(install) = install {
                 if let Err(error) = try_link(&install, false) {
@@ -446,7 +523,11 @@ fn cmd_uri(uri: &str) {
 #[cfg(windows)]
 fn run_session(backup: Option<&std::path::Path>, full_cleanup: bool) {
     console::line("Miden is staying in the background: Above Normal priority for Roblox, clean up when Roblox exits.");
-    let session = miden_core::session::watch(backup, full_cleanup, miden_core::payload::app_overlay() && !miden_core::payload::app_overlays_off());
+    let session = miden_core::session::watch(
+        backup,
+        full_cleanup,
+        miden_core::payload::app_overlay() && !miden_core::payload::app_overlays_off(),
+    );
     if session.pointer_off {
         console::line("Mouse acceleration was off while Roblox ran · restored");
     }
@@ -454,7 +535,11 @@ fn run_session(backup: Option<&std::path::Path>, full_cleanup: bool) {
         for step in &session.cleanup_steps {
             console::line(&format!("  + {step}"));
         }
-        console::line(&format!("Cleaned {} items ({}) · Roblox exited · Miden done", session.cleanup_items, human_bytes(session.cleanup_bytes)));
+        console::line(&format!(
+            "Cleaned {} items ({}) · Roblox exited · Miden done",
+            session.cleanup_items,
+            human_bytes(session.cleanup_bytes)
+        ));
     } else {
         console::line("Roblox exited · nothing left to erase · Miden done");
     }
@@ -462,7 +547,10 @@ fn run_session(backup: Option<&std::path::Path>, full_cleanup: bool) {
 
 #[cfg(windows)]
 fn print_launch(launched: &miden_core::launch::LaunchReport) {
-    console::line(&format!("Launched Roblox (pid {}).", launched.pid.unwrap_or(0)));
+    console::line(&format!(
+        "Launched Roblox (pid {}).",
+        launched.pid.unwrap_or(0)
+    ));
 }
 
 #[cfg(windows)]
@@ -481,7 +569,11 @@ fn cmd_install(args: &[String]) {
     };
 
     if !win::is_elevated() {
-        let mut params: Vec<String> = args.iter().filter(|a| a.as_str() != "--elevated").cloned().collect();
+        let mut params: Vec<String> = args
+            .iter()
+            .filter(|a| a.as_str() != "--elevated")
+            .cloned()
+            .collect();
         params.push("--elevated".to_string());
         match relaunch_elevated_wait(&params) {
             Some(code) => std::process::exit(code as i32),
@@ -531,9 +623,16 @@ fn cmd_install(args: &[String]) {
                 installed_now = installed;
                 if !quiet {
                     if installed {
-                        console::line(&format!("Installed Roblox {} with the official installer.", install.version));
+                        console::line(&format!(
+                            "Installed Roblox {} with the official installer.",
+                            install.version
+                        ));
                     }
-                    console::line(&format!("Roblox {}: {}", install.version, ops::outcome_line(&report, &status)));
+                    console::line(&format!(
+                        "Roblox {}: {}",
+                        install.version,
+                        ops::outcome_line(&report, &status)
+                    ));
                 }
             }
             Err(error) => {
@@ -547,7 +646,9 @@ fn cmd_install(args: &[String]) {
     // after every prepare/install pass so browser Play always opens Miden.
     let _ = install::register_uri_handlers(&dir);
     if installed_now && !quiet {
-        console::line("Miden is the default handler for browser Roblox links (roblox-player, roblox)");
+        console::line(
+            "Miden is the default handler for browser Roblox links (roblox-player, roblox)",
+        );
     }
 
     if !no_launch {
@@ -564,8 +665,15 @@ fn cmd_install(args: &[String]) {
 fn cmd_profile(args: &[String]) -> bool {
     use miden_core::{fps, ops, payload, textsize};
 
-    let value_after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
-    let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(ops::backup_dir));
+    let value_after = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    let backup = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(ops::backup_dir));
     const RESTART: &str = "FPS cap saved; it applies when Roblox restarts";
 
     if args.iter().any(|a| a == "--fps") {
@@ -582,16 +690,24 @@ fn cmd_profile(args: &[String]) -> bool {
                 let detail = match fps::apply() {
                     fps::Outcome::Applied => "Roblox settings file updated",
                     fps::Outcome::Already => "Roblox settings file already had this value",
-                    fps::Outcome::NoFile => "Roblox has not written its settings file yet; the cap applies on first run",
-                    fps::Outcome::RobloxRunning => "Roblox is running; the cap applies on its next start",
+                    fps::Outcome::NoFile => {
+                        "Roblox has not written its settings file yet; the cap applies on first run"
+                    }
+                    fps::Outcome::RobloxRunning => {
+                        "Roblox is running; the cap applies on its next start"
+                    }
                     fps::Outcome::Failed => "Roblox settings file could not be written",
                 };
                 console::line(&format!("FPS cap {v} ({detail})"));
             }
             None => {
                 let saved = payload::app_fps();
-                let file = fps::current_file_cap().map(|c| c.to_string()).unwrap_or_else(|| "not written yet".to_string());
-                console::line(&format!("FPS cap {saved} in Miden · {file} in Roblox's settings file"));
+                let file = fps::current_file_cap()
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "not written yet".to_string());
+                console::line(&format!(
+                    "FPS cap {saved} in Miden · {file} in Roblox's settings file"
+                ));
             }
         }
         return true;
@@ -638,21 +754,28 @@ fn cmd_profile(args: &[String]) -> bool {
             Some(text) => {
                 let trimmed = text.trim();
                 // "l:<slug>" picks a saved library cursor (imported or cloud).
-                let picked: Result<(bool, String), &'static str> = if let Some(slug) = trimmed.strip_prefix("l:") {
-                    payload::select_cursor_library(slug).map(|_| (true, payload::cursor_name(slug)))
-                } else {
-                    let index = match trimmed.parse::<usize>() {
-                        Ok(i) => Some(i),
-                        Err(_) => list.iter().position(|(name, _)| name.eq_ignore_ascii_case(trimmed)),
+                let picked: Result<(bool, String), &'static str> =
+                    if let Some(slug) = trimmed.strip_prefix("l:") {
+                        payload::select_cursor_library(slug)
+                            .map(|_| (true, payload::cursor_name(slug)))
+                    } else {
+                        let index = match trimmed.parse::<usize>() {
+                            Ok(i) => Some(i),
+                            Err(_) => list
+                                .iter()
+                                .position(|(name, _)| name.eq_ignore_ascii_case(trimmed)),
+                        };
+                        match index.filter(|&i| i < list.len()) {
+                            Some(i) => payload::select_cursor_variant(i)
+                                .map(|_| (true, list[i].0.to_string())),
+                            None => Err("unknown cursor."),
+                        }
                     };
-                    match index.filter(|&i| i < list.len()) {
-                        Some(i) => payload::select_cursor_variant(i).map(|_| (true, list[i].0.to_string())),
-                        None => Err("unknown cursor."),
-                    }
-                };
                 match picked {
                     Err(e) => {
-                        console::line(&format!("miden: {e} Run Miden --cursors to list the cursors."));
+                        console::line(&format!(
+                            "miden: {e} Run Miden --cursors to list the cursors."
+                        ));
                         return false;
                     }
                     Ok((_, name)) => match ops::apply_payload(backup.as_deref()) {
@@ -672,7 +795,12 @@ fn cmd_profile(args: &[String]) -> bool {
                 }
                 let source = payload::cursor_source();
                 for entry in payload::cursor_library() {
-                    let tag = if matches!(&source, payload::CursorSource::Library(s) if *s == entry.slug) { "  (current)" } else { "" };
+                    let tag = if matches!(&source, payload::CursorSource::Library(s) if *s == entry.slug)
+                    {
+                        "  (current)"
+                    } else {
+                        ""
+                    };
                     console::line(&format!(" l   l:{:<28} {}{tag}", entry.slug, entry.name));
                 }
             }
@@ -695,9 +823,14 @@ fn cmd_profile(args: &[String]) -> bool {
                 }
                 console::line("Performance stats off");
             }
-            None => console::line(&format!("Performance stats {} (use --overlay on or --overlay off)", if payload::app_overlay() { "on" } else { "off" })),
+            None => console::line(&format!(
+                "Performance stats {} (use --overlay on or --overlay off)",
+                if payload::app_overlay() { "on" } else { "off" }
+            )),
             Some(other) => {
-                console::line(&format!("miden: unknown overlay value '{other}'. Use on or off."));
+                console::line(&format!(
+                    "miden: unknown overlay value '{other}'. Use on or off."
+                ));
                 return false;
             }
         }
@@ -799,7 +932,9 @@ fn cmd_profile(args: &[String]) -> bool {
 fn cmd_keep() {
     // Keep the scheduled task tiny and silent: repair Roblox, then update
     // Miden itself in the background when a newer release exists.
-    let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(miden_core::ops::backup_dir));
+    let backup = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(miden_core::ops::backup_dir));
     let _ = miden_core::ops::keep_locked(backup.as_deref());
     let _ = miden_core::install::auto_update_once(false);
 }
@@ -823,7 +958,9 @@ fn cmd_cli(args: &[String]) {
     use miden_core::{discover, ops};
 
     let has = |flag: &str| args.iter().any(|a| a == flag);
-    let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(ops::backup_dir));
+    let backup = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(ops::backup_dir));
 
     if has("--versions") {
         let all = discover::find_all();
@@ -832,7 +969,14 @@ fn cmd_cli(args: &[String]) {
         }
         for (index, install) in all.iter().enumerate() {
             let tag = if index == 0 { "  (newest)" } else { "" };
-            console::line(&format!("{:<24} {:<8} {:<18} {}{}", install.version, install.platform.name(), install.runner.label(), install.root.display(), tag));
+            console::line(&format!(
+                "{:<24} {:<8} {:<18} {}{}",
+                install.version,
+                install.platform.name(),
+                install.runner.label(),
+                install.root.display(),
+                tag
+            ));
         }
         return;
     }
@@ -843,10 +987,20 @@ fn cmd_cli(args: &[String]) {
                 console::line(&format!("Roblox  {}", install.version));
                 console::line(&format!("Path    {}", install.root.display()));
                 console::line(&format!("State   {}", ops::describe(&install, &status)));
-                let file = miden_core::fps::current_file_cap().map(|c| c.to_string()).unwrap_or_else(|| "not written yet".to_string());
-                console::line(&format!("FPS     {} in Miden · {} in Roblox's settings file", miden_core::payload::app_fps(), file));
+                let file = miden_core::fps::current_file_cap()
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "not written yet".to_string());
+                console::line(&format!(
+                    "FPS     {} in Miden · {} in Roblox's settings file",
+                    miden_core::payload::app_fps(),
+                    file
+                ));
                 if status.bloat_items > 0 {
-                    console::line(&format!("Bloat   {} in {} items still present", human_bytes(status.bloat_bytes), status.bloat_items));
+                    console::line(&format!(
+                        "Bloat   {} in {} items still present",
+                        human_bytes(status.bloat_bytes),
+                        status.bloat_items
+                    ));
                 }
             }
             None => console::line("Roblox Player was not found on this PC."),
@@ -921,7 +1075,10 @@ mod tests {
     #[test]
     fn quote_arg_handles_spaces_quotes_and_trailing_slashes() {
         assert_eq!(quote_arg("--uri"), "--uri");
-        assert_eq!(quote_arg("roblox-player:1+launchmode:play"), "roblox-player:1+launchmode:play");
+        assert_eq!(
+            quote_arg("roblox-player:1+launchmode:play"),
+            "roblox-player:1+launchmode:play"
+        );
         assert_eq!(quote_arg("a b"), "\"a b\"");
         assert_eq!(quote_arg("say \"hi\""), "\"say \\\"hi\\\"\"");
         assert_eq!(quote_arg("C:\\dir\\"), "C:\\dir\\");

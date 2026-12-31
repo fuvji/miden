@@ -4,7 +4,10 @@
 #![allow(non_snake_case, clippy::too_many_arguments)]
 
 use crate::gdiplus::{Gdiplus, RectF, PIXEL_FORMAT_32BPP_PARGB};
-use crate::{console, panels, Action, Info, Outcome, Toast, Tone, WM_APP_DONE, WM_APP_PANELS_CHANGED, WM_APP_REOPEN};
+use crate::{
+    console, panels, Action, Info, Outcome, Toast, Tone, WM_APP_DONE, WM_APP_PANELS_CHANGED,
+    WM_APP_REOPEN,
+};
 use miden_core::model::human_bytes;
 use miden_core::{install, ops, payload, win};
 use std::ffi::c_void;
@@ -149,11 +152,23 @@ struct CreateStructW {
     create_params: *mut c_void,
 }
 
-
 #[link(name = "user32")]
 extern "system" {
     fn RegisterClassExW(lpWndClass: *const WndClassExW) -> u16;
-    fn CreateWindowExW(dwExStyle: u32, lpClassName: *const u16, lpWindowName: *const u16, dwStyle: u32, x: i32, y: i32, nWidth: i32, nHeight: i32, hWndParent: Hwnd, hMenu: *mut c_void, hInstance: Hinstance, lpParam: *mut c_void) -> Hwnd;
+    fn CreateWindowExW(
+        dwExStyle: u32,
+        lpClassName: *const u16,
+        lpWindowName: *const u16,
+        dwStyle: u32,
+        x: i32,
+        y: i32,
+        nWidth: i32,
+        nHeight: i32,
+        hWndParent: Hwnd,
+        hMenu: *mut c_void,
+        hInstance: Hinstance,
+        lpParam: *mut c_void,
+    ) -> Hwnd;
     fn ShowWindow(hWnd: Hwnd, nCmdShow: i32) -> i32;
     fn UpdateWindow(hWnd: Hwnd) -> i32;
     fn GetMessageW(lpMsg: *mut Msg, hWnd: Hwnd, wMsgFilterMin: u32, wMsgFilterMax: u32) -> i32;
@@ -174,17 +189,38 @@ extern "system" {
     fn GetDC(hWnd: Hwnd) -> *mut c_void;
     fn ReleaseDC(hWnd: Hwnd, hDC: *mut c_void) -> i32;
     fn SetForegroundWindow(hWnd: Hwnd) -> i32;
-    fn SystemParametersInfoW(uiAction: u32, uiParam: u32, pvParam: *mut c_void, fWinIni: u32) -> i32;
+    fn SystemParametersInfoW(
+        uiAction: u32,
+        uiParam: u32,
+        pvParam: *mut c_void,
+        fWinIni: u32,
+    ) -> i32;
     fn GetDpiForSystem() -> u32;
     fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> Hrgn;
     fn SetWindowRgn(hWnd: Hwnd, hRgn: Hrgn, bRedraw: i32) -> i32;
     fn PostMessageW(hWnd: Hwnd, Msg: u32, wParam: usize, lParam: isize) -> i32;
     fn ScreenToClient(hWnd: Hwnd, lpPoint: *mut Point) -> i32;
-    fn SetWindowPos(hWnd: Hwnd, hWndInsertAfter: Hwnd, X: i32, Y: i32, cx: i32, cy: i32, uFlags: u32) -> i32;
+    fn SetWindowPos(
+        hWnd: Hwnd,
+        hWndInsertAfter: Hwnd,
+        X: i32,
+        Y: i32,
+        cx: i32,
+        cy: i32,
+        uFlags: u32,
+    ) -> i32;
     fn GetWindowLongPtrW(hWnd: Hwnd, nIndex: i32) -> isize;
     fn SetWindowLongPtrW(hWnd: Hwnd, nIndex: i32, dwNewLong: isize) -> isize;
     fn SendMessageW(hWnd: Hwnd, Msg: u32, wParam: usize, lParam: isize) -> isize;
-    fn SendMessageTimeoutW(hWnd: Hwnd, Msg: u32, wParam: usize, lParam: isize, flags: u32, timeout: u32, result: *mut usize) -> isize;
+    fn SendMessageTimeoutW(
+        hWnd: Hwnd,
+        Msg: u32,
+        wParam: usize,
+        lParam: isize,
+        flags: u32,
+        timeout: u32,
+        result: *mut usize,
+    ) -> isize;
     fn IsWindow(hWnd: Hwnd) -> i32;
     fn SetTimer(hWnd: Hwnd, nIDEvent: usize, uElapse: u32, lpTimerFunc: *mut c_void) -> usize;
     fn KillTimer(hWnd: Hwnd, uIDEvent: usize) -> i32;
@@ -198,7 +234,11 @@ extern "system" {
 
 #[link(name = "ole32")]
 extern "system" {
-    fn CreateStreamOnHGlobal(hGlobal: *mut c_void, fDeleteOnRelease: i32, ppstm: *mut *mut c_void) -> i32;
+    fn CreateStreamOnHGlobal(
+        hGlobal: *mut c_void,
+        fDeleteOnRelease: i32,
+        ppstm: *mut *mut c_void,
+    ) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -207,7 +247,11 @@ extern "system" {
     fn GlobalLock(hMem: *mut c_void) -> *mut c_void;
     fn GlobalUnlock(hMem: *mut c_void) -> i32;
     fn GlobalFree(hMem: *mut c_void) -> *mut c_void;
-    fn CreateMutexW(lpMutexAttributes: *mut c_void, bInitialOwner: i32, lpName: *const u16) -> *mut c_void;
+    fn CreateMutexW(
+        lpMutexAttributes: *mut c_void,
+        bInitialOwner: i32,
+        lpName: *const u16,
+    ) -> *mut c_void;
 }
 
 #[link(name = "user32")]
@@ -287,7 +331,9 @@ fn make_format(gp: &Gdiplus, align: i32) -> *mut c_void {
 }
 
 fn init_gdiplus() -> bool {
-    let Ok(gp) = Gdiplus::load().ok_or(()) else { return false };
+    let Ok(gp) = Gdiplus::load().ok_or(()) else {
+        return false;
+    };
     let _ = GDIP.set(gp);
     let gp = GDIP.get().unwrap();
     let mut measure_g: *mut c_void = ptr::null_mut();
@@ -302,7 +348,16 @@ fn init_gdiplus() -> bool {
         }
     }
     let fonts = Fonts {
-        light: make_family(gp, &["Segoe UI Light", "Segoe UI Variable Display Light", "Segoe UI", "Tahoma", "Arial"]),
+        light: make_family(
+            gp,
+            &[
+                "Segoe UI Light",
+                "Segoe UI Variable Display Light",
+                "Segoe UI",
+                "Tahoma",
+                "Arial",
+            ],
+        ),
         semilight: make_family(gp, &["Segoe UI Semilight", "Segoe UI", "Tahoma", "Arial"]),
         regular: make_family(gp, &["Segoe UI", "Tahoma", "Arial"]),
         fmt_left: make_format(gp, 0),
@@ -361,7 +416,16 @@ impl<'a> Painter<'a> {
         }
     }
 
-    pub(crate) fn stroke_round(&self, x: f32, y: f32, w: f32, h: f32, r: f32, color: u32, width: f32) {
+    pub(crate) fn stroke_round(
+        &self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+        color: u32,
+        width: f32,
+    ) {
         unsafe {
             let path = self.round_path(x, y, w, h, r);
             let mut pen: *mut c_void = ptr::null_mut();
@@ -376,7 +440,14 @@ impl<'a> Painter<'a> {
         unsafe {
             let mut brush: *mut c_void = ptr::null_mut();
             (self.gp.create_solid_fill)(color, &mut brush);
-            (self.gp.fill_ellipse)(self.g, brush, cx - radius, cy - radius, radius * 2.0, radius * 2.0);
+            (self.gp.fill_ellipse)(
+                self.g,
+                brush,
+                cx - radius,
+                cy - radius,
+                radius * 2.0,
+                radius * 2.0,
+            );
             (self.gp.delete_brush)(brush);
         }
     }
@@ -401,7 +472,13 @@ impl<'a> Painter<'a> {
             for pair in pts.windows(2) {
                 (self.gp.add_line)(path, pair[0].0, pair[0].1, pair[1].0, pair[1].1);
             }
-            (self.gp.add_line)(path, pts[pts.len() - 1].0, pts[pts.len() - 1].1, pts[0].0, pts[0].1);
+            (self.gp.add_line)(
+                path,
+                pts[pts.len() - 1].0,
+                pts[pts.len() - 1].1,
+                pts[0].0,
+                pts[0].1,
+            );
             (self.gp.close_figure)(path);
             let mut brush: *mut c_void = ptr::null_mut();
             (self.gp.create_solid_fill)(color, &mut brush);
@@ -437,7 +514,11 @@ impl<'a> Painter<'a> {
                     _ => {}
                 }
             }
-            if s.starts_with('-') { -(int + frac) } else { int + frac }
+            if s.starts_with('-') {
+                -(int + frac)
+            } else {
+                int + frac
+            }
         };
         let mut path: *mut c_void = ptr::null_mut();
         unsafe {
@@ -461,7 +542,17 @@ impl<'a> Painter<'a> {
                     }
                     "C" => {
                         let (c1, c2, p) = ((take(), take()), (take(), take()), (take(), take()));
-                        (self.gp.add_bezier)(path, tx(cur.0), ty(cur.1), tx(c1.0), ty(c1.1), tx(c2.0), ty(c2.1), tx(p.0), ty(p.1));
+                        (self.gp.add_bezier)(
+                            path,
+                            tx(cur.0),
+                            ty(cur.1),
+                            tx(c1.0),
+                            ty(c1.1),
+                            tx(c2.0),
+                            ty(c2.1),
+                            tx(p.0),
+                            ty(p.1),
+                        );
                         cur = p;
                     }
                     "Z" => {
@@ -494,7 +585,18 @@ impl<'a> Painter<'a> {
         font
     }
 
-    pub(crate) fn text(&self, text: &str, weight: Weight, size: f32, color: u32, x: f32, y: f32, w: f32, h: f32, align: Align) {
+    pub(crate) fn text(
+        &self,
+        text: &str,
+        weight: Weight,
+        size: f32,
+        color: u32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        align: Align,
+    ) {
         let units: Vec<u16> = text.encode_utf16().collect();
         let font = self.font(weight, size * self.scale);
         let fmt = match align {
@@ -506,7 +608,15 @@ impl<'a> Painter<'a> {
         unsafe {
             let mut brush: *mut c_void = ptr::null_mut();
             (self.gp.create_solid_fill)(color, &mut brush);
-            (self.gp.draw_string)(self.g, units.as_ptr(), units.len() as i32, font, &rect, fmt, brush);
+            (self.gp.draw_string)(
+                self.g,
+                units.as_ptr(),
+                units.len() as i32,
+                font,
+                &rect,
+                fmt,
+                brush,
+            );
             (self.gp.delete_brush)(brush);
             (self.gp.delete_font)(font);
         }
@@ -518,7 +628,17 @@ impl<'a> Painter<'a> {
         let layout = RectF::new(0.0, 0.0, 2000.0 * self.scale, 200.0 * self.scale);
         let mut bounds = RectF::new(0.0, 0.0, 0.0, 0.0);
         unsafe {
-            (self.gp.measure_string)(self.g, units.as_ptr(), units.len() as i32, font, &layout, self.fonts.fmt_left, &mut bounds, ptr::null_mut(), ptr::null_mut());
+            (self.gp.measure_string)(
+                self.g,
+                units.as_ptr(),
+                units.len() as i32,
+                font,
+                &layout,
+                self.fonts.fmt_left,
+                &mut bounds,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            );
             (self.gp.delete_font)(font);
         }
         bounds.w
@@ -526,7 +646,18 @@ impl<'a> Painter<'a> {
 
     /// Draw text with a font family loaded from private font memory (used by
     /// the font previews). Falls back to nothing when the family is missing.
-    pub(crate) fn text_face(&self, family: *mut c_void, text: &str, size: f32, color: u32, x: f32, y: f32, w: f32, h: f32, align: Align) {
+    pub(crate) fn text_face(
+        &self,
+        family: *mut c_void,
+        text: &str,
+        size: f32,
+        color: u32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        align: Align,
+    ) {
         if family.is_null() {
             return;
         }
@@ -546,7 +677,15 @@ impl<'a> Painter<'a> {
             let rect = RectF::new(x, y, w, h);
             let mut brush: *mut c_void = ptr::null_mut();
             (self.gp.create_solid_fill)(color, &mut brush);
-            (self.gp.draw_string)(self.g, units.as_ptr(), units.len() as i32, font, &rect, fmt, brush);
+            (self.gp.draw_string)(
+                self.g,
+                units.as_ptr(),
+                units.len() as i32,
+                font,
+                &rect,
+                fmt,
+                brush,
+            );
             (self.gp.delete_brush)(brush);
             (self.gp.delete_font)(font);
         }
@@ -572,23 +711,34 @@ impl<'a> Painter<'a> {
             ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
             GlobalUnlock(hmem);
             let mut stream: *mut c_void = ptr::null_mut();
-            if CreateStreamOnHGlobal(hmem, 1 /* fDeleteOnRelease */, &mut stream) != 0 || stream.is_null() {
+            if CreateStreamOnHGlobal(hmem, 1 /* fDeleteOnRelease */, &mut stream) != 0
+                || stream.is_null()
+            {
                 GlobalFree(hmem);
                 return false;
             }
             let mut bitmap: *mut c_void = ptr::null_mut();
-            let ok = (self.gp.create_bitmap_from_stream)(stream, &mut bitmap) == 0 && !bitmap.is_null();
+            let ok =
+                (self.gp.create_bitmap_from_stream)(stream, &mut bitmap) == 0 && !bitmap.is_null();
             if ok {
                 // Small pixel-art cursors blown up 2x or more stay crisp with
                 // nearest neighbour; shrinking uses HighQualityBicubic.
                 let (iw, ih) = png_size(bytes);
                 let upscaled = iw > 0.0 && w >= iw * 2.0 && h >= ih * 2.0;
                 (self.gp.set_interpolation)(self.g, if upscaled { 5 } else { 7 });
-                (self.gp.draw_image_rect)(self.g, bitmap, x.round() as i32, y.round() as i32, w.round() as i32, h.round() as i32);
+                (self.gp.draw_image_rect)(
+                    self.g,
+                    bitmap,
+                    x.round() as i32,
+                    y.round() as i32,
+                    w.round() as i32,
+                    h.round() as i32,
+                );
                 (self.gp.dispose_image)(bitmap);
             }
             let vtable = *(stream as *const *const *const c_void);
-            let release: unsafe extern "system" fn(*mut c_void) -> u32 = std::mem::transmute(*vtable.add(2));
+            let release: unsafe extern "system" fn(*mut c_void) -> u32 =
+                std::mem::transmute(*vtable.add(2));
             release(stream);
             ok
         }
@@ -619,7 +769,12 @@ impl PrivateFont {
             if (gp.new_private_collection)(&mut collection) != 0 || collection.is_null() {
                 return None;
             }
-            if (gp.add_memory_font)(collection, bytes.as_ptr() as *const c_void, bytes.len() as i32) != 0 {
+            if (gp.add_memory_font)(
+                collection,
+                bytes.as_ptr() as *const c_void,
+                bytes.len() as i32,
+            ) != 0
+            {
                 (gp.delete_private_collection)(&mut collection);
                 return None;
             }
@@ -635,7 +790,11 @@ impl PrivateFont {
                 (gp.delete_private_collection)(&mut collection);
                 return None;
             }
-            Some(PrivateFont { collection, family, _bytes: bytes })
+            Some(PrivateFont {
+                collection,
+                family,
+                _bytes: bytes,
+            })
         }
     }
 }
@@ -706,7 +865,12 @@ impl Layout {
         let lw = w / s;
         let lh = h / s;
         let pad = PAD;
-        let bx = |x: f32, y: f32, w: f32, h: f32| Box4 { x: x * s, y: y * s, w: w * s, h: h * s };
+        let bx = |x: f32, y: f32, w: f32, h: f32| Box4 {
+            x: x * s,
+            y: y * s,
+            w: w * s,
+            h: h * s,
+        };
 
         let site_w = p.measure("Website ↗", Weight::Regular, 10.5) / s + 6.0;
         let gh_w = p.measure("GitHub ↗", Weight::Regular, 10.5) / s + 6.0;
@@ -830,7 +994,12 @@ struct App {
 fn rebuild_layout(app: &mut App) {
     let gp = GDIP.get().expect("gdiplus");
     let fonts = FONTS.get().expect("fonts");
-    let painter = Painter { gp, g: fonts.measure_g, fonts, scale: app.scale };
+    let painter = Painter {
+        gp,
+        g: fonts.measure_g,
+        fonts,
+        scale: app.scale,
+    };
     app.layout = Layout::compute(&painter, app.width as f32, app.height as f32);
 }
 
@@ -839,7 +1008,11 @@ fn rebuild_layout(app: &mut App) {
 pub(crate) fn rounded_chrome(hwnd: Hwnd) -> bool {
     let mut rounded = false;
     if let Some(dwm) = win::DynLib::load("dwmapi.dll") {
-        if let Some(set_attr) = unsafe { dwm.sym::<unsafe extern "system" fn(Hwnd, u32, *const c_void, u32) -> i32>("DwmSetWindowAttribute") } {
+        if let Some(set_attr) = unsafe {
+            dwm.sym::<unsafe extern "system" fn(Hwnd, u32, *const c_void, u32) -> i32>(
+                "DwmSetWindowAttribute",
+            )
+        } {
             let corner: u32 = 2; // DWMWCP_ROUND
             let hr = unsafe { set_attr(hwnd, 33, &corner as *const u32 as *const c_void, 4) };
             let none: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
@@ -937,7 +1110,9 @@ fn start_action(app: &mut App, action: Action) {
 
     let hwnd = app.hwnd as usize;
     std::thread::spawn(move || {
-        let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| ops::backup_dir(&d)));
+        let backup = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| ops::backup_dir(&d)));
         let post = move |outcome: Outcome| {
             let boxed = Box::into_raw(Box::new(outcome)) as isize;
             unsafe {
@@ -950,16 +1125,46 @@ fn start_action(app: &mut App, action: Action) {
                     // Roblox is up: hide the window and stay resident in the
                     // background until the game exits. The last outcome ends
                     // the process after cleanup.
-                    post(Outcome { info: Info::from_status(&status), toast: Toast::none(), exit: false, hide: true });
-                    let _session = miden_core::session::watch(backup.as_deref(), true, miden_core::payload::app_overlay() && !miden_core::payload::app_overlays_off());
-                    post(Outcome { info: Info::gather(), toast: Toast::none(), exit: true, hide: false });
+                    post(Outcome {
+                        info: Info::from_status(&status),
+                        toast: Toast::none(),
+                        exit: false,
+                        hide: true,
+                    });
+                    let _session = miden_core::session::watch(
+                        backup.as_deref(),
+                        true,
+                        miden_core::payload::app_overlay()
+                            && !miden_core::payload::app_overlays_off(),
+                    );
+                    post(Outcome {
+                        info: Info::gather(),
+                        toast: Toast::none(),
+                        exit: true,
+                        hide: false,
+                    });
                 }
-                Err(error) => post(Outcome { info: Info::gather(), toast: Toast::new(&error, Tone::Bad), exit: false, hide: false }),
+                Err(error) => post(Outcome {
+                    info: Info::gather(),
+                    toast: Toast::new(&error, Tone::Bad),
+                    exit: false,
+                    hide: false,
+                }),
             },
             Action::Optimize => {
                 let outcome = match ops::optimize_latest(backup.as_deref()) {
-                    Ok((_install, report, status)) => Outcome { info: Info::from_status(&status), toast: Toast::new(&ops::outcome_line(&report, &status), Tone::Neutral), exit: false, hide: false },
-                    Err(error) => Outcome { info: Info::gather(), toast: Toast::new(&error, Tone::Bad), exit: false, hide: false },
+                    Ok((_install, report, status)) => Outcome {
+                        info: Info::from_status(&status),
+                        toast: Toast::new(&ops::outcome_line(&report, &status), Tone::Neutral),
+                        exit: false,
+                        hide: false,
+                    },
+                    Err(error) => Outcome {
+                        info: Info::gather(),
+                        toast: Toast::new(&error, Tone::Bad),
+                        exit: false,
+                        hide: false,
+                    },
                 };
                 post(outcome);
             }
@@ -972,9 +1177,19 @@ fn start_action(app: &mut App, action: Action) {
                         } else {
                             ops::outcome_line(&report, &status)
                         };
-                        Outcome { info, toast: Toast::new(&toast, Tone::Neutral), exit: false, hide: false }
+                        Outcome {
+                            info,
+                            toast: Toast::new(&toast, Tone::Neutral),
+                            exit: false,
+                            hide: false,
+                        }
                     }
-                    Err(error) => Outcome { info: Info::gather(), toast: Toast::new(&error, Tone::Bad), exit: false, hide: false },
+                    Err(error) => Outcome {
+                        info: Info::gather(),
+                        toast: Toast::new(&error, Tone::Bad),
+                        exit: false,
+                        hide: false,
+                    },
                 };
                 post(outcome);
             }
@@ -1021,7 +1236,10 @@ fn on_click(app: &mut App, hot: Hot) {
         Hot::Folder => match ops::latest_root() {
             Some(root) => {
                 if !win::shell_execute("open", &root.to_string_lossy(), None, None, 1) {
-                    show_toast(app, Toast::new("Could not open the Roblox folder.", Tone::Bad));
+                    show_toast(
+                        app,
+                        Toast::new("Could not open the Roblox folder.", Tone::Bad),
+                    );
                 }
             }
             None => {
@@ -1090,7 +1308,10 @@ fn draw_mark(p: &Painter, cx: f32, cy: f32, size: f32, color: u32) {
 
 fn draw_window_buttons(p: &Painter, app: &App) {
     let s = p.scale;
-    for (b, hot, kind) in [(app.layout.min, Hot::Minimize, 0u8), (app.layout.close, Hot::Close, 1u8)] {
+    for (b, hot, kind) in [
+        (app.layout.min, Hot::Minimize, 0u8),
+        (app.layout.close, Hot::Close, 1u8),
+    ] {
         let cx = b.x + b.w / 2.0;
         let cy = b.y + b.h / 2.0;
         let active = app.hot == hot;
@@ -1138,7 +1359,14 @@ pub(crate) fn wrap_two(text: &str, max_chars: usize) -> Vec<String> {
 fn icon_folder(p: &Painter, cx: f32, cy: f32, color: u32) {
     let s = p.scale;
     let at = |x: f32, y: f32| (cx + x * s, cy + y * s);
-    let pts = [at(-6.6, -4.6), at(-1.8, -4.6), at(-0.7, -3.0), at(6.6, -3.0), at(6.6, 5.0), at(-6.6, 5.0)];
+    let pts = [
+        at(-6.6, -4.6),
+        at(-1.8, -4.6),
+        at(-0.7, -3.0),
+        at(6.6, -3.0),
+        at(6.6, 5.0),
+        at(-6.6, 5.0),
+    ];
     p.fill_poly(&pts, color);
 }
 
@@ -1162,7 +1390,15 @@ fn icon_aura_cursor(p: &Painter, cx: f32, cy: f32, color: u32) {
     let k = 0.6 * s;
     let ox = cx - 2.1 * s;
     let oy = cy - 4.0 * s;
-    let shape: [(f32, f32); 7] = [(0.0, 0.0), (0.0, 11.6), (2.9, 9.0), (5.0, 13.0), (7.2, 12.0), (5.1, 8.05), (8.8, 8.05)];
+    let shape: [(f32, f32); 7] = [
+        (0.0, 0.0),
+        (0.0, 11.6),
+        (2.9, 9.0),
+        (5.0, 13.0),
+        (7.2, 12.0),
+        (5.1, 8.05),
+        (8.8, 8.05),
+    ];
     let mut pts = [(0.0f32, 0.0f32); 7];
     for (pt, (x, y)) in pts.iter_mut().zip(shape) {
         *pt = (ox + x * k, oy + y * k);
@@ -1173,7 +1409,17 @@ fn icon_aura_cursor(p: &Painter, cx: f32, cy: f32, color: u32) {
 /// Fonts tool icon: "Aa" in the light UI face, centered in the button.
 fn icon_font(p: &Painter, cx: f32, cy: f32, color: u32) {
     let s = p.scale;
-    p.text("Aa", Weight::SemiLight, 11.8, color, cx - 13.0 * s, cy - 13.0 * s, 26.0 * s, 26.0 * s, Align::Center);
+    p.text(
+        "Aa",
+        Weight::SemiLight,
+        11.8,
+        color,
+        cx - 13.0 * s,
+        cy - 13.0 * s,
+        26.0 * s,
+        26.0 * s,
+        Align::Center,
+    );
 }
 
 /// FPS tool icon: a speedometer gauge with an arc dial, a needle and a hub.
@@ -1194,7 +1440,14 @@ fn icon_gauge(p: &Painter, cx: f32, cy: f32, color: u32) {
     // Needle pointing up-right, hub, and a small left shoulder tick.
     p.line(cx, gy, cx + 3.1 * s, gy - 3.2 * s, color, 1.4 * s + 0.1);
     p.circle(cx, gy, 1.7 * s, color);
-    p.line(cx - 4.5 * s, gy - 3.1 * s, cx - 5.1 * s, gy - 4.2 * s, color, 1.2 * s + 0.1);
+    p.line(
+        cx - 4.5 * s,
+        gy - 3.1 * s,
+        cx - 5.1 * s,
+        gy - 4.2 * s,
+        color,
+        1.2 * s + 0.1,
+    );
 }
 
 /// Miden tool icon: the crystal spark from the mark, on its own.
@@ -1212,7 +1465,17 @@ fn icon_spark(p: &Painter, cx: f32, cy: f32, color: u32) {
         let mut path: *mut c_void = ptr::null_mut();
         (p.gp.create_path)(0, &mut path);
         for (a, c1, c2, e) in segs {
-            (p.gp.add_bezier)(path, cx + a.0, cy + a.1, cx + c1.0, cy + c1.1, cx + c2.0, cy + c2.1, cx + e.0, cy + e.1);
+            (p.gp.add_bezier)(
+                path,
+                cx + a.0,
+                cy + a.1,
+                cx + c1.0,
+                cy + c1.1,
+                cx + c2.0,
+                cy + c2.1,
+                cx + e.0,
+                cy + e.1,
+            );
         }
         (p.gp.close_figure)(path);
         let mut brush: *mut c_void = ptr::null_mut();
@@ -1226,7 +1489,14 @@ fn icon_spark(p: &Painter, cx: f32, cy: f32, color: u32) {
 fn icon_sliders(p: &Painter, cx: f32, cy: f32, color: u32, back: u32) {
     let s = p.scale;
     for (y, knob) in [(-4.5f32, 2.3f32), (0.0, -2.7), (4.5, 1.0)] {
-        p.line(cx - 6.2 * s, cy + y * s, cx + 6.2 * s, cy + y * s, color, 1.35 * s + 0.1);
+        p.line(
+            cx - 6.2 * s,
+            cy + y * s,
+            cx + 6.2 * s,
+            cy + y * s,
+            color,
+            1.35 * s + 0.1,
+        );
         p.circle(cx + knob * s, cy + y * s, 2.3 * s, back);
         p.circle(cx + knob * s, cy + y * s, 1.7 * s, color);
     }
@@ -1241,7 +1511,13 @@ fn draw_contents(p: &Painter, app: &App) {
     draw_window_buttons(p, app);
 
     // The mark, centered above the card. No title and no tagline.
-    draw_mark(p, app.width as f32 / 2.0, app.layout.mark_cy, 34.0 * s, C_TEXT);
+    draw_mark(
+        p,
+        app.width as f32 / 2.0,
+        app.layout.mark_cy,
+        34.0 * s,
+        C_TEXT,
+    );
 
     // Status card.
     let c = app.layout.card;
@@ -1256,7 +1532,17 @@ fn draw_contents(p: &Painter, app: &App) {
     };
     p.circle(c.x + 11.0 * s, c.y + 14.0 * s, 2.4 * s, dot_color);
     // Title box is centred on y + 14, the same line as the dot and the badge.
-    p.text(info.title(), Weight::SemiLight, 12.0, if info.found { C_TEXT } else { C_TEXT_SOFT }, c.x + 20.0 * s, c.y + 4.5 * s, c.w - 104.0 * s, 19.0 * s, Align::Left);
+    p.text(
+        info.title(),
+        Weight::SemiLight,
+        12.0,
+        if info.found { C_TEXT } else { C_TEXT_SOFT },
+        c.x + 20.0 * s,
+        c.y + 4.5 * s,
+        c.w - 104.0 * s,
+        19.0 * s,
+        Align::Left,
+    );
 
     // Badge.
     let badge = info.badge();
@@ -1265,8 +1551,26 @@ fn draw_contents(p: &Painter, app: &App) {
     let badge_x = c.x + c.w - 8.0 * s - badge_w;
     let badge_y = c.y + 6.0 * s;
     p.fill_round(badge_x, badge_y, badge_w, badge_h, 8.0 * s, C_BADGE_BG);
-    p.stroke_round(badge_x, badge_y, badge_w, badge_h, 8.0 * s, C_BADGE_LINE, 1.0);
-    p.text(badge, Weight::Light, 7.5, C_BADGE_TEXT, badge_x, badge_y, badge_w, badge_h, Align::Center);
+    p.stroke_round(
+        badge_x,
+        badge_y,
+        badge_w,
+        badge_h,
+        8.0 * s,
+        C_BADGE_LINE,
+        1.0,
+    );
+    p.text(
+        badge,
+        Weight::Light,
+        7.5,
+        C_BADGE_TEXT,
+        badge_x,
+        badge_y,
+        badge_w,
+        badge_h,
+        Align::Center,
+    );
 
     // Stats.
     let col_x = [c.x + 12.0 * s, c.x + 88.0 * s, c.x + 178.0 * s];
@@ -1279,20 +1583,55 @@ fn draw_contents(p: &Painter, app: &App) {
     } else {
         human_bytes(info.bloat_bytes)
     };
-    let v2 = if !info.found { "—".to_string() } else { format!("{} / {}", info.locked, info.lock_total) };
+    let v2 = if !info.found {
+        "—".to_string()
+    } else {
+        format!("{} / {}", info.locked, info.lock_total)
+    };
     let values = [v1, v2, "Above normal".to_string()];
     for i in 0..3 {
-        p.text(labels[i], Weight::Light, 7.5, C_FAINT, col_x[i], c.y + 25.5 * s, col_w[i], 10.0 * s, Align::Left);
-        p.text(&values[i], Weight::SemiLight, 10.5, C_VALUE, col_x[i], c.y + 35.5 * s, col_w[i], 15.0 * s, Align::Left);
+        p.text(
+            labels[i],
+            Weight::Light,
+            7.5,
+            C_FAINT,
+            col_x[i],
+            c.y + 25.5 * s,
+            col_w[i],
+            10.0 * s,
+            Align::Left,
+        );
+        p.text(
+            &values[i],
+            Weight::SemiLight,
+            10.5,
+            C_VALUE,
+            col_x[i],
+            c.y + 35.5 * s,
+            col_w[i],
+            15.0 * s,
+            Align::Left,
+        );
     }
 
     // Launch button. While Roblox runs it becomes a dark red Quit button that
     // ends the game at once; Launching and Optimizing keep the quiet gray.
     let b = app.layout.launch;
     let running = info.found && info.running;
-    let idle_label = if !info.found { "Install Roblox" } else if running { "Quit" } else { "Launch" };
+    let idle_label = if !info.found {
+        "Install Roblox"
+    } else if running {
+        "Quit"
+    } else {
+        "Launch"
+    };
     let (fill, line, label_color, label): (u32, u32, u32, &str) = if busy {
-        (0xFF161616, 0xFF262626, 0xFF9A9A9A, app.busy.unwrap_or("Working…"))
+        (
+            0xFF161616,
+            0xFF262626,
+            0xFF9A9A9A,
+            app.busy.unwrap_or("Working…"),
+        )
     } else if running && app.mouse_down && app.pressed == Hot::Launch {
         (0xFF200A0E, 0xFF651722, 0xFFFFE4E6, idle_label)
     } else if running && app.hot == Hot::Launch {
@@ -1310,7 +1649,17 @@ fn draw_contents(p: &Painter, app: &App) {
     if line != 0 {
         p.stroke_round(b.x, b.y, b.w, b.h, b.h / 2.0, line, 1.0);
     }
-    p.text(label, Weight::SemiLight, 13.0, label_color, b.x, b.y, b.w, b.h, Align::Center);
+    p.text(
+        label,
+        Weight::SemiLight,
+        13.0,
+        label_color,
+        b.x,
+        b.y,
+        b.w,
+        b.h,
+        Align::Center,
+    );
 
     // Roblox folder: compact icon button that opens the newest install folder.
     let f = app.layout.folder;
@@ -1357,7 +1706,17 @@ fn draw_contents(p: &Painter, app: &App) {
                 }
             }
         }
-        p.text(&text, Weight::Regular, size, color, 12.0 * s, ty, app.width as f32 - 24.0 * s, 12.5 * s, Align::Center);
+        p.text(
+            &text,
+            Weight::Regular,
+            size,
+            color,
+            12.0 * s,
+            ty,
+            app.width as f32 - 24.0 * s,
+            12.5 * s,
+            Align::Center,
+        );
     }
 
     // Bottom bar: links on the left; ClientSettings, Cursors, FPS cap and
@@ -1366,8 +1725,28 @@ fn draw_contents(p: &Painter, app: &App) {
     let bottom_text = |hot: bool| if hot { 0xFFEDEDED } else { 0xFF737373 };
     let gbox = app.layout.github;
     let wbox = app.layout.website;
-    p.text("GitHub ↗", Weight::Regular, 10.5, bottom_text(app.hot == Hot::GitHub), gbox.x + 4.0 * s, bottom_y, gbox.w, 16.0 * s, Align::Left);
-    p.text("Website ↗", Weight::Regular, 10.5, bottom_text(app.hot == Hot::Website), wbox.x + 4.0 * s, bottom_y, wbox.w, 16.0 * s, Align::Left);
+    p.text(
+        "GitHub ↗",
+        Weight::Regular,
+        10.5,
+        bottom_text(app.hot == Hot::GitHub),
+        gbox.x + 4.0 * s,
+        bottom_y,
+        gbox.w,
+        16.0 * s,
+        Align::Left,
+    );
+    p.text(
+        "Website ↗",
+        Weight::Regular,
+        10.5,
+        bottom_text(app.hot == Hot::Website),
+        wbox.x + 4.0 * s,
+        bottom_y,
+        wbox.w,
+        16.0 * s,
+        Align::Left,
+    );
 
     let custom_settings = payload::settings_custom();
     let custom_cursors = payload::has_custom_cursor();
@@ -1378,7 +1757,13 @@ fn draw_contents(p: &Painter, app: &App) {
         let is_down = app.mouse_down && app.pressed == hot;
         let cx = tb.x + tb.w / 2.0;
         let cy = tb.y + tb.h / 2.0;
-        let bg = if is_down { 0xFF171717 } else if is_hot { 0xFF101010 } else { 0 };
+        let bg = if is_down {
+            0xFF171717
+        } else if is_hot {
+            0xFF101010
+        } else {
+            0
+        };
         if bg != 0 {
             p.fill_round(tb.x, tb.y, tb.w, tb.h, 8.0 * s, bg);
         }
@@ -1400,7 +1785,12 @@ fn draw_contents(p: &Painter, app: &App) {
     draw_tool(Hot::Cursors, app.layout.cursors, custom_cursors, 1);
     draw_tool(Hot::Fonts, app.layout.fonts, custom_font, 2);
     draw_tool(Hot::Fps, app.layout.fps, custom_fps, 3);
-    draw_tool(Hot::App, app.layout.app, custom_settings || custom_cursors || custom_fps || custom_font, 4);
+    draw_tool(
+        Hot::App,
+        app.layout.app,
+        custom_settings || custom_cursors || custom_fps || custom_font,
+        4,
+    );
 }
 
 /// Draw one frame into a 32-bit buffer, then blit it to `hwnd` in one call.
@@ -1417,7 +1807,16 @@ pub(crate) fn render(hwnd: Hwnd, w: i32, h: i32, scale: f32, draw: &dyn Fn(&Pain
     let h = h.max(1);
 
     let mut bitmap: *mut c_void = ptr::null_mut();
-    let status = unsafe { (gp.create_bitmap)(w, h, 0, PIXEL_FORMAT_32BPP_PARGB, ptr::null_mut(), &mut bitmap) };
+    let status = unsafe {
+        (gp.create_bitmap)(
+            w,
+            h,
+            0,
+            PIXEL_FORMAT_32BPP_PARGB,
+            ptr::null_mut(),
+            &mut bitmap,
+        )
+    };
     if status != 0 || bitmap.is_null() {
         return;
     }
@@ -1430,7 +1829,12 @@ pub(crate) fn render(hwnd: Hwnd, w: i32, h: i32, scale: f32, draw: &dyn Fn(&Pain
         (gp.graphics_clear)(g, 0xFF00_0000);
     }
     {
-        let painter = Painter { gp, g, fonts, scale };
+        let painter = Painter {
+            gp,
+            g,
+            fonts,
+            scale,
+        };
         draw(&painter);
     }
 
@@ -1454,7 +1858,9 @@ pub(crate) fn render(hwnd: Hwnd, w: i32, h: i32, scale: f32, draw: &dyn Fn(&Pain
 }
 
 fn paint(app: &App, _hdc: *mut c_void) {
-    render(app.hwnd, app.width, app.height, app.scale, &|p| draw_contents(p, app));
+    render(app.hwnd, app.width, app.height, app.scale, &|p| {
+        draw_contents(p, app)
+    });
 }
 
 /// Hit test: the Launch button stays clickable while Roblox runs (it is Quit).
@@ -1490,7 +1896,12 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                 invalidate(hwnd);
             }
             if !app.tracking {
-                let mut track = TrackMouse { cb_size: std::mem::size_of::<TrackMouse>() as u32, flags: TME_LEAVE, hwnd_track: hwnd, hover_time: 0 };
+                let mut track = TrackMouse {
+                    cb_size: std::mem::size_of::<TrackMouse>() as u32,
+                    flags: TME_LEAVE,
+                    hwnd_track: hwnd,
+                    hover_time: 0,
+                };
                 TrackMouseEvent(&mut track);
                 app.tracking = true;
             }
@@ -1532,14 +1943,21 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         }
         WM_SETCURSOR => {
             if (lparam & 0xFFFF) as usize == HTCLIENT {
-                let cursor = if app.hot != Hot::None { app.cursor_hand } else { app.cursor_arrow };
+                let cursor = if app.hot != Hot::None {
+                    app.cursor_hand
+                } else {
+                    app.cursor_arrow
+                };
                 SetCursor(cursor);
                 return 1;
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_NCHITTEST => {
-            let mut pt = Point { x: (lparam & 0xFFFF) as i16 as i32, y: ((lparam >> 16) & 0xFFFF) as i16 as i32 };
+            let mut pt = Point {
+                x: (lparam & 0xFFFF) as i16 as i32,
+                y: ((lparam >> 16) & 0xFFFF) as i16 as i32,
+            };
             ScreenToClient(hwnd, &mut pt);
             let px = pt.x as f32;
             let py = pt.y as f32;
@@ -1584,7 +2002,15 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             let suggested = lparam as *const Rect;
             if !suggested.is_null() {
                 let r = *suggested;
-                SetWindowPos(hwnd, ptr::null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                SetWindowPos(
+                    hwnd,
+                    ptr::null_mut(),
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
             }
             rebuild_layout(app);
             setup_window_chrome(app);
@@ -1677,9 +2103,16 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                         app.cleanup_started = true;
                         let hwnd_usize = hwnd as usize;
                         std::thread::spawn(move || {
-                            let backup = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| ops::backup_dir(&d)));
+                            let backup = std::env::current_exe()
+                                .ok()
+                                .and_then(|p| p.parent().map(|d| ops::backup_dir(&d)));
                             let _ = ops::after_play(backup.as_deref(), true);
-                            let boxed = Box::into_raw(Box::new(Outcome { info: Info::gather(), toast: Toast::none(), exit: true, hide: false })) as isize;
+                            let boxed = Box::into_raw(Box::new(Outcome {
+                                info: Info::gather(),
+                                toast: Toast::none(),
+                                exit: true,
+                                hide: false,
+                            })) as isize;
                             unsafe {
                                 PostMessageW(hwnd_usize as Hwnd, WM_APP_DONE, 0, boxed);
                             }
@@ -1705,7 +2138,11 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                     if fresh.found {
                         app.auto_install = false;
                     }
-                    if fresh.found != app.info.found || fresh.optimized != app.info.optimized || fresh.bloat_items != app.info.bloat_items || fresh.running != app.info.running {
+                    if fresh.found != app.info.found
+                        || fresh.optimized != app.info.optimized
+                        || fresh.bloat_items != app.info.bloat_items
+                        || fresh.running != app.info.running
+                    {
                         app.info = fresh;
                         repaint = true;
                     }
@@ -1770,13 +2207,17 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
 /// Open the Miden window and run its message loop until the window closes.
 pub fn run(info: Info) {
     let _ = console::attach; // console is only used by flag driven modes
-    // One Miden window per user session. A second launch focuses the open
-    // window (even when hidden during a game session) and exits at once.
+                             // One Miden window per user session. A second launch focuses the open
+                             // window (even when hidden during a game session) and exits at once.
     let mutex_name = wide("Local\\MidenSingleInstance");
     let mutex = unsafe { CreateMutexW(ptr::null_mut(), 0, mutex_name.as_ptr()) };
     // Read the error immediately after CreateMutexW: other Win32 calls can
     // reset the thread's last-error value.
-    let already_open = if mutex.is_null() { 0 } else { unsafe { miden_core::win::GetLastError() } } == 183;
+    let already_open = if mutex.is_null() {
+        0
+    } else {
+        unsafe { miden_core::win::GetLastError() }
+    } == 183;
     if already_open && std::env::var_os("MIDEN_ALLOW_MULTI").is_none() {
         let class = wide("MidenWindow");
         // The first copy may still be creating its window: retry briefly.
@@ -1792,7 +2233,9 @@ pub fn run(info: Info) {
             // A posted message can be dropped while the window is still
             // starting. Confirm the window took it with a sent message; if
             // not, post the queued reopen again until it does.
-            let probe = unsafe { SendMessageTimeoutW(existing, WM_APP_REOPEN, 0, 0, 2, 500, ptr::null_mut()) };
+            let probe = unsafe {
+                SendMessageTimeoutW(existing, WM_APP_REOPEN, 0, 0, 2, 500, ptr::null_mut())
+            };
             for _ in 0..20 {
                 if probe != 0 || unsafe { IsWindow(existing) } == 0 {
                     break;
@@ -1829,9 +2272,16 @@ pub fn run(info: Info) {
 
     // MIDEN_SCALE overrides the UI scale (1.0–4.0): sharp previews and
     // screenshots on any monitor, and a manual size choice on odd displays.
-    let scale_env = std::env::var("MIDEN_SCALE").ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| (1.0..=4.0).contains(v));
+    let scale_env = std::env::var("MIDEN_SCALE")
+        .ok()
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .filter(|v| (1.0..=4.0).contains(v));
     let system_dpi = unsafe { GetDpiForSystem() };
-    let scale = scale_env.unwrap_or(if system_dpi >= 72 { system_dpi as f32 / 96.0 } else { 1.0 });
+    let scale = scale_env.unwrap_or(if system_dpi >= 72 {
+        system_dpi as f32 / 96.0
+    } else {
+        1.0
+    });
     let width = (LOGICAL_W * scale).round() as i32;
     let height = (LOGICAL_H * scale).round() as i32;
 
@@ -1854,14 +2304,18 @@ pub fn run(info: Info) {
         h_instance: hinstance,
         h_icon: icon,
         h_cursor: cursor_arrow,
-        hbr_background: unsafe { GetStockObject(4 /* BLACK_BRUSH */) },
+        hbr_background: unsafe {
+            GetStockObject(4 /* BLACK_BRUSH */)
+        },
         menu_name: ptr::null(),
         class_name: class_name.as_ptr(),
         h_icon_sm: icon,
     };
     let atom = unsafe { RegisterClassExW(&wc) };
     if atom == 0 {
-        eprintln!("miden: RegisterClassExW failed ({})", unsafe { miden_core::win::GetLastError() });
+        eprintln!("miden: RegisterClassExW failed ({})", unsafe {
+            miden_core::win::GetLastError()
+        });
     }
 
     let mut area = Rect::default();
@@ -1899,7 +2353,12 @@ pub fn run(info: Info) {
         }
     }
     {
-        let painter = Painter { gp, g: fonts.measure_g, fonts, scale };
+        let painter = Painter {
+            gp,
+            g: fonts.measure_g,
+            fonts,
+            scale,
+        };
         app.layout = Layout::compute(&painter, width as f32, height as f32);
     }
 
@@ -1921,7 +2380,9 @@ pub fn run(info: Info) {
         )
     };
     if hwnd.is_null() {
-        eprintln!("miden: CreateWindowExW failed ({})", unsafe { miden_core::win::GetLastError() });
+        eprintln!("miden: CreateWindowExW failed ({})", unsafe {
+            miden_core::win::GetLastError()
+        });
         return;
     }
     unsafe {
@@ -1976,11 +2437,13 @@ mod tests {
 
     #[test]
     fn wrap_two_keeps_the_word_order() {
-        let lines = wrap_two("Cloud cursors did not download. Scroll down to try again.", 31);
+        let lines = wrap_two(
+            "Cloud cursors did not download. Scroll down to try again.",
+            31,
+        );
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], "Cloud cursors did not download.");
         assert_eq!(lines[1], "Scroll down to try again.");
         assert_eq!(wrap_two("short text", 62), vec!["short text".to_string()]);
     }
 }
-

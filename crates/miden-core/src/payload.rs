@@ -89,7 +89,9 @@ impl<'a> JsonParser<'a> {
                             let high = self.hex4()?;
                             let code = if (0xD800..0xDC00).contains(&high) {
                                 // Surrogate pair: \uD83D\uDE00.
-                                if self.b.get(self.i) == Some(&b'\\') && self.b.get(self.i + 1) == Some(&b'u') {
+                                if self.b.get(self.i) == Some(&b'\\')
+                                    && self.b.get(self.i + 1) == Some(&b'u')
+                                {
                                     self.i += 2;
                                     let low = self.hex4()?;
                                     if !(0xDC00..0xE000).contains(&low) {
@@ -468,7 +470,11 @@ pub const OLD_LOW_RESOLUTION_FLAGS: &[(&str, &str)] = &[
 /// when at least one flag was removed.
 pub fn strip_old_low_resolution_flags(flags: &mut Vec<Flag>) -> bool {
     let before = flags.len();
-    flags.retain(|f| !OLD_LOW_RESOLUTION_FLAGS.iter().any(|(k, v)| f.key == *k && f.value.text() == *v));
+    flags.retain(|f| {
+        !OLD_LOW_RESOLUTION_FLAGS
+            .iter()
+            .any(|(k, v)| f.key == *k && f.value.text() == *v)
+    });
     flags.len() != before
 }
 
@@ -492,7 +498,10 @@ pub fn flags_text(flags: &[Flag]) -> String {
     if sorted == default_flags() {
         return assets::CLIENT_APP_SETTINGS.to_string();
     }
-    let pairs: Vec<(String, Json)> = sorted.iter().map(|f| (f.key.clone(), f.value.to_json())).collect();
+    let pairs: Vec<(String, Json)> = sorted
+        .iter()
+        .map(|f| (f.key.clone(), f.value.to_json()))
+        .collect();
     write_pretty(&Json::Obj(pairs))
 }
 
@@ -556,7 +565,9 @@ fn save_flags_in(dir: &Path, flags: &[Flag]) -> Result<(), &'static str> {
     if sorted == default_flags() {
         return reset_settings_in(dir);
     }
-    if fs::create_dir_all(dir).is_err() || fs::write(settings_file_in(dir), flags_text(&sorted)).is_err() {
+    if fs::create_dir_all(dir).is_err()
+        || fs::write(settings_file_in(dir), flags_text(&sorted)).is_err()
+    {
         return Err("could not save the file.");
     }
     Ok(())
@@ -645,7 +656,17 @@ struct AppSettings {
 
 impl Default for AppSettings {
     fn default() -> Self {
-        Self { fps: FPS_DEFAULT, font: FONT_DEFAULT.to_string(), overlay: true, overlays_off: false, cursor_size: default_cursor_size(), cursor: String::new(), text_size: TEXT_SIZE_DEFAULT, favorite_cursors: Vec::new(), favorite_fonts: Vec::new() }
+        Self {
+            fps: FPS_DEFAULT,
+            font: FONT_DEFAULT.to_string(),
+            overlay: true,
+            overlays_off: false,
+            cursor_size: default_cursor_size(),
+            cursor: String::new(),
+            text_size: TEXT_SIZE_DEFAULT,
+            favorite_cursors: Vec::new(),
+            favorite_fonts: Vec::new(),
+        }
     }
 }
 
@@ -654,8 +675,12 @@ const FAVORITES_MAX: usize = 500;
 
 fn app_settings_in(dir: &Path) -> AppSettings {
     let mut s = AppSettings::default();
-    let Ok(text) = fs::read_to_string(dir.join("miden.json")) else { return s };
-    let Ok(Json::Obj(pairs)) = parse_json(&text) else { return s };
+    let Ok(text) = fs::read_to_string(dir.join("miden.json")) else {
+        return s;
+    };
+    let Ok(Json::Obj(pairs)) = parse_json(&text) else {
+        return s;
+    };
     for (key, value) in pairs {
         match key.as_str() {
             "fps" => {
@@ -714,7 +739,9 @@ fn app_settings_in(dir: &Path) -> AppSettings {
                     let mut ids: Vec<String> = Vec::new();
                     for item in items {
                         let Json::Str(id) = item else { continue };
-                        let Some(src) = CursorSource::parse(id.trim()) else { continue };
+                        let Some(src) = CursorSource::parse(id.trim()) else {
+                            continue;
+                        };
                         let id = favorite_cursor_id(&src);
                         if !ids.contains(&id) && ids.len() < FAVORITES_MAX {
                             ids.push(id);
@@ -729,7 +756,11 @@ fn app_settings_in(dir: &Path) -> AppSettings {
                     for item in items {
                         let Json::Str(n) = item else { continue };
                         let n = n.trim();
-                        if !n.is_empty() && n.len() <= 96 && !names.iter().any(|x| x.eq_ignore_ascii_case(n)) && names.len() < FAVORITES_MAX {
+                        if !n.is_empty()
+                            && n.len() <= 96
+                            && !names.iter().any(|x| x.eq_ignore_ascii_case(n))
+                            && names.len() < FAVORITES_MAX
+                        {
                             names.push(n.to_string());
                         }
                     }
@@ -758,7 +789,10 @@ fn write_app_settings_in(dir: &Path, s: &AppSettings) -> Result<(), &'static str
         pairs.push(("overlaysOff".to_string(), Json::Bool(true)));
     }
     if s.cursor_size != default_cursor_size() {
-        pairs.push(("cursorSize".to_string(), Json::Num(s.cursor_size.to_string())));
+        pairs.push((
+            "cursorSize".to_string(),
+            Json::Num(s.cursor_size.to_string()),
+        ));
     }
     if !s.cursor.is_empty() {
         pairs.push(("cursor".to_string(), Json::Str(s.cursor.clone())));
@@ -767,10 +801,26 @@ fn write_app_settings_in(dir: &Path, s: &AppSettings) -> Result<(), &'static str
         pairs.push(("textSize".to_string(), Json::Num(s.text_size.to_string())));
     }
     if !s.favorite_cursors.is_empty() {
-        pairs.push(("favoriteCursors".to_string(), Json::Arr(s.favorite_cursors.iter().map(|id| Json::Str(id.clone())).collect())));
+        pairs.push((
+            "favoriteCursors".to_string(),
+            Json::Arr(
+                s.favorite_cursors
+                    .iter()
+                    .map(|id| Json::Str(id.clone()))
+                    .collect(),
+            ),
+        ));
     }
     if !s.favorite_fonts.is_empty() {
-        pairs.push(("favoriteFonts".to_string(), Json::Arr(s.favorite_fonts.iter().map(|name| Json::Str(name.clone())).collect())));
+        pairs.push((
+            "favoriteFonts".to_string(),
+            Json::Arr(
+                s.favorite_fonts
+                    .iter()
+                    .map(|name| Json::Str(name.clone()))
+                    .collect(),
+            ),
+        ));
     }
     if pairs.is_empty() {
         return match fs::remove_file(&path) {
@@ -898,7 +948,9 @@ pub fn cursor_favorites() -> Vec<String> {
 fn set_cursor_favorites_in(dir: &Path, ids: &[String]) -> Result<(), &'static str> {
     let mut clean: Vec<String> = Vec::new();
     for id in ids {
-        let Some(src) = CursorSource::parse(id.trim()) else { continue };
+        let Some(src) = CursorSource::parse(id.trim()) else {
+            continue;
+        };
         let id = favorite_cursor_id(&src);
         if !clean.contains(&id) && clean.len() < FAVORITES_MAX {
             clean.push(id);
@@ -928,7 +980,11 @@ fn set_font_favorites_in(dir: &Path, names: &[String]) -> Result<(), &'static st
     let mut clean: Vec<String> = Vec::new();
     for name in names {
         let name = name.trim();
-        if name.is_empty() || name.len() > 96 || clean.iter().any(|n| n.eq_ignore_ascii_case(name)) || clean.len() >= FAVORITES_MAX {
+        if name.is_empty()
+            || name.len() > 96
+            || clean.iter().any(|n| n.eq_ignore_ascii_case(name))
+            || clean.len() >= FAVORITES_MAX
+        {
             continue;
         }
         clean.push(name.to_string());
@@ -1001,24 +1057,115 @@ pub fn mapped_family_json(name: &str) -> String {
 /// Font menu. Outfit is the default; Builder Sans restores Roblox's own
 /// files; the rest are families that Roblox already ships in content/fonts.
 pub const FONTS: &[FontChoice] = &[
-    FontChoice { name: "Outfit", faces: ["", "", "", ""] },
-    FontChoice { name: "Minimal", faces: ["", "", "", ""] },
-    FontChoice { name: "Builder Sans", faces: ["", "", "", ""] },
-    FontChoice { name: "Montserrat", faces: ["Montserrat-Regular.ttf", "Montserrat-Medium.ttf", "Montserrat-Bold.ttf", "Montserrat-Black.ttf"] },
-    FontChoice { name: "Roboto", faces: ["Roboto-Regular.ttf", "Roboto-Regular.ttf", "Roboto-Bold.ttf", "Roboto-Bold.ttf"] },
-    FontChoice { name: "Oswald", faces: ["Oswald-Regular.ttf", "Oswald-Regular.ttf", "Oswald-Bold.ttf", "Oswald-Bold.ttf"] },
-    FontChoice { name: "Source Sans Pro", faces: ["SourceSansPro-Regular.ttf", "SourceSansPro-Semibold.ttf", "SourceSansPro-Bold.ttf", "SourceSansPro-Bold.ttf"] },
-    FontChoice { name: "Nunito", faces: ["Nunito-Regular.ttf", "Nunito-Regular.ttf", "Nunito-Regular.ttf", "Nunito-Regular.ttf"] },
-    FontChoice { name: "Josefin Sans", faces: ["JosefinSans-Regular.ttf", "JosefinSans-Regular.ttf", "JosefinSans-Regular.ttf", "JosefinSans-Regular.ttf"] },
-    FontChoice { name: "Jura", faces: ["Jura-Regular.ttf", "Jura-Regular.ttf", "Jura-Regular.ttf", "Jura-Regular.ttf"] },
-    FontChoice { name: "Ubuntu", faces: ["Ubuntu-Regular.ttf", "Ubuntu-Regular.ttf", "Ubuntu-Regular.ttf", "Ubuntu-Regular.ttf"] },
-    FontChoice { name: "Michroma", faces: ["Michroma-Regular.ttf", "Michroma-Regular.ttf", "Michroma-Regular.ttf", "Michroma-Regular.ttf"] },
-    FontChoice { name: "Press Start 2P", faces: ["PressStart2P-Regular.ttf", "PressStart2P-Regular.ttf", "PressStart2P-Regular.ttf", "PressStart2P-Regular.ttf"] },
+    FontChoice {
+        name: "Outfit",
+        faces: ["", "", "", ""],
+    },
+    FontChoice {
+        name: "Minimal",
+        faces: ["", "", "", ""],
+    },
+    FontChoice {
+        name: "Builder Sans",
+        faces: ["", "", "", ""],
+    },
+    FontChoice {
+        name: "Montserrat",
+        faces: [
+            "Montserrat-Regular.ttf",
+            "Montserrat-Medium.ttf",
+            "Montserrat-Bold.ttf",
+            "Montserrat-Black.ttf",
+        ],
+    },
+    FontChoice {
+        name: "Roboto",
+        faces: [
+            "Roboto-Regular.ttf",
+            "Roboto-Regular.ttf",
+            "Roboto-Bold.ttf",
+            "Roboto-Bold.ttf",
+        ],
+    },
+    FontChoice {
+        name: "Oswald",
+        faces: [
+            "Oswald-Regular.ttf",
+            "Oswald-Regular.ttf",
+            "Oswald-Bold.ttf",
+            "Oswald-Bold.ttf",
+        ],
+    },
+    FontChoice {
+        name: "Source Sans Pro",
+        faces: [
+            "SourceSansPro-Regular.ttf",
+            "SourceSansPro-Semibold.ttf",
+            "SourceSansPro-Bold.ttf",
+            "SourceSansPro-Bold.ttf",
+        ],
+    },
+    FontChoice {
+        name: "Nunito",
+        faces: [
+            "Nunito-Regular.ttf",
+            "Nunito-Regular.ttf",
+            "Nunito-Regular.ttf",
+            "Nunito-Regular.ttf",
+        ],
+    },
+    FontChoice {
+        name: "Josefin Sans",
+        faces: [
+            "JosefinSans-Regular.ttf",
+            "JosefinSans-Regular.ttf",
+            "JosefinSans-Regular.ttf",
+            "JosefinSans-Regular.ttf",
+        ],
+    },
+    FontChoice {
+        name: "Jura",
+        faces: [
+            "Jura-Regular.ttf",
+            "Jura-Regular.ttf",
+            "Jura-Regular.ttf",
+            "Jura-Regular.ttf",
+        ],
+    },
+    FontChoice {
+        name: "Ubuntu",
+        faces: [
+            "Ubuntu-Regular.ttf",
+            "Ubuntu-Regular.ttf",
+            "Ubuntu-Regular.ttf",
+            "Ubuntu-Regular.ttf",
+        ],
+    },
+    FontChoice {
+        name: "Michroma",
+        faces: [
+            "Michroma-Regular.ttf",
+            "Michroma-Regular.ttf",
+            "Michroma-Regular.ttf",
+            "Michroma-Regular.ttf",
+        ],
+    },
+    FontChoice {
+        name: "Press Start 2P",
+        faces: [
+            "PressStart2P-Regular.ttf",
+            "PressStart2P-Regular.ttf",
+            "PressStart2P-Regular.ttf",
+            "PressStart2P-Regular.ttf",
+        ],
+    },
 ];
 
 /// Look up a built-in font choice by name (case-insensitive).
 pub fn font_choice(name: &str) -> Option<&'static FontChoice> {
-    FONTS.iter().find(|f| f.name.eq_ignore_ascii_case(name.trim()))
+    FONTS
+        .iter()
+        .find(|f| f.name.eq_ignore_ascii_case(name.trim()))
 }
 
 /// Where a UI font's bytes come from.
@@ -1075,11 +1222,17 @@ fn hidden_fonts() -> &'static Mutex<HashSet<String>> {
 }
 
 fn cursor_hidden_this_session(slug: &str) -> bool {
-    hidden_cursors().lock().map(|s| s.contains(slug)).unwrap_or(false)
+    hidden_cursors()
+        .lock()
+        .map(|s| s.contains(slug))
+        .unwrap_or(false)
 }
 
 fn font_hidden_this_session(slug: &str) -> bool {
-    hidden_fonts().lock().map(|s| s.contains(slug)).unwrap_or(false)
+    hidden_fonts()
+        .lock()
+        .map(|s| s.contains(slug))
+        .unwrap_or(false)
 }
 
 fn unhide_cursor_slug(slug: &str) {
@@ -1110,7 +1263,10 @@ pub fn hide_cursor_this_session(slug: &str) {
 /// permanently instead.
 pub fn hide_font_this_session(name: &str) {
     let wanted = name.trim();
-    if let Some(entry) = custom_fonts_all_in(&data_dir()).into_iter().find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted)) {
+    if let Some(entry) = custom_fonts_all_in(&data_dir())
+        .into_iter()
+        .find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted))
+    {
         if let Ok(mut s) = hidden_fonts().lock() {
             s.insert(entry.slug);
         }
@@ -1138,7 +1294,12 @@ pub struct CustomFont {
 }
 
 pub fn is_slug(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !s.starts_with('-') && !s.ends_with('-')
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !s.starts_with('-')
+        && !s.ends_with('-')
 }
 
 /// "bebas-neue" -> "Bebas Neue". Lower-case file stems become tidy names;
@@ -1172,10 +1333,18 @@ pub fn pretty_name(slug: &str) -> String {
 
 /// Drop a leading "Cursor by " (case-insensitive) from a cursor name or slug.
 pub(crate) fn strip_cursor_by(name: &str) -> &str {
-    const PREFIXES: [&str; 5] = ["cursor by ", "cursor-by-", "cursor_by_", "cursor-by", "cursor by"];
+    const PREFIXES: [&str; 5] = [
+        "cursor by ",
+        "cursor-by-",
+        "cursor_by_",
+        "cursor-by",
+        "cursor by",
+    ];
     let trimmed = name.trim();
     for prefix in PREFIXES {
-        if trimmed.len() >= prefix.len() && trimmed.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes()) {
+        if trimmed.len() >= prefix.len()
+            && trimmed.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
+        {
             return trimmed[prefix.len()..].trim_start_matches([' ', '-', '_']);
         }
     }
@@ -1245,7 +1414,10 @@ fn font_name_marker_in(dir: &Path, slug: &str) -> PathBuf {
 /// A clean font display name: 1 to 96 printable ASCII characters.
 fn clean_font_name(name: &str) -> Option<String> {
     let trimmed = name.trim();
-    if trimmed.is_empty() || trimmed.len() > 96 || !trimmed.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
+    if trimmed.is_empty()
+        || trimmed.len() > 96
+        || !trimmed.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
+    {
         return None;
     }
     Some(trimmed.to_string())
@@ -1267,24 +1439,43 @@ fn custom_fonts_all_in(dir: &Path) -> Vec<CustomFont> {
         for entry in entries.flatten() {
             let path = entry.path();
             let fname = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            let Some(stem) = fname.strip_suffix(".ttf").or_else(|| fname.strip_suffix(".otf")) else { continue };
+            let Some(stem) = fname
+                .strip_suffix(".ttf")
+                .or_else(|| fname.strip_suffix(".otf"))
+            else {
+                continue;
+            };
             if !is_slug(stem) {
                 continue;
             }
-            let Ok(meta) = fs::metadata(&path) else { continue };
+            let Ok(meta) = fs::metadata(&path) else {
+                continue;
+            };
             if !meta.is_file() || meta.len() > MAX_FONT_BYTES || meta.len() < 64 {
                 continue;
             }
-            out.push(CustomFont { name: custom_font_name_in(dir, stem), slug: stem.to_string(), path });
+            out.push(CustomFont {
+                name: custom_font_name_in(dir, stem),
+                slug: stem.to_string(),
+                path,
+            });
         }
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.slug.cmp(&b.slug)));
+    out.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.slug.cmp(&b.slug))
+    });
     out
 }
 
 /// Every saved custom font except cloud fonts hidden for this session.
 pub fn custom_fonts_in(dir: &Path) -> Vec<CustomFont> {
-    custom_fonts_all_in(dir).into_iter().filter(|f| !font_hidden_this_session(&f.slug)).collect()
+    custom_fonts_all_in(dir)
+        .into_iter()
+        .filter(|f| !font_hidden_this_session(&f.slug))
+        .collect()
 }
 
 pub fn custom_fonts() -> Vec<CustomFont> {
@@ -1315,7 +1506,9 @@ pub fn custom_font_is_cloud(name: &str) -> bool {
 /// before the default-size fit was added are returned fitted too.
 pub fn custom_font_bytes(name: &str) -> Option<Vec<u8>> {
     let wanted = name.trim();
-    let entry = custom_fonts().into_iter().find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted))?;
+    let entry = custom_fonts()
+        .into_iter()
+        .find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted))?;
     let raw = fs::read(entry.path).ok()?;
     Some(fit_font_to_default(&raw).unwrap_or(raw))
 }
@@ -1327,12 +1520,14 @@ fn stored_font_bytes(path: &Path) -> Option<Vec<u8>> {
 
 /// Read a big-endian u16 at `off`.
 fn be16(data: &[u8], off: usize) -> Option<u16> {
-    data.get(off..off + 2).map(|b| u16::from_be_bytes([b[0], b[1]]))
+    data.get(off..off + 2)
+        .map(|b| u16::from_be_bytes([b[0], b[1]]))
 }
 
 /// Read a big-endian u32 at `off`.
 fn be32(data: &[u8], off: usize) -> Option<u32> {
-    data.get(off..off + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    data.get(off..off + 4)
+        .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 }
 
 /// Find one sfnt table: (record offset, table offset, table length).
@@ -1456,7 +1651,12 @@ fn cff_parse_dict(dict: &[u8]) -> Option<Vec<CffEntry>> {
             nums.push(i16::from_be_bytes([hi, lo]) as f64);
             i += 3;
         } else if b0 == 29 {
-            let v = i32::from_be_bytes([*dict.get(i + 1)?, *dict.get(i + 2)?, *dict.get(i + 3)?, *dict.get(i + 4)?]);
+            let v = i32::from_be_bytes([
+                *dict.get(i + 1)?,
+                *dict.get(i + 2)?,
+                *dict.get(i + 3)?,
+                *dict.get(i + 4)?,
+            ]);
             nums.push(v as f64);
             i += 5;
         } else if b0 == 30 {
@@ -1487,11 +1687,21 @@ fn cff_parse_dict(dict: &[u8]) -> Option<Vec<CffEntry>> {
             nums.push(s.parse::<f64>().ok()?);
         } else if b0 == 12 {
             let op = 0x0c00 | *dict.get(i + 1)? as u16;
-            entries.push(CffEntry { op, start, end: i + 2, nums: std::mem::take(&mut nums) });
+            entries.push(CffEntry {
+                op,
+                start,
+                end: i + 2,
+                nums: std::mem::take(&mut nums),
+            });
             i += 2;
             start = i;
         } else if b0 <= 21 {
-            entries.push(CffEntry { op: b0 as u16, start, end: i + 1, nums: std::mem::take(&mut nums) });
+            entries.push(CffEntry {
+                op: b0 as u16,
+                start,
+                end: i + 1,
+                nums: std::mem::take(&mut nums),
+            });
             i += 1;
             start = i;
         } else {
@@ -1596,7 +1806,13 @@ fn cff_dict_real(out: &mut Vec<u8>, v: f64) {
 
 fn cff_index_one(obj: &[u8]) -> Vec<u8> {
     let last = obj.len() + 1;
-    let off_size = if last <= 0xff { 1 } else if last <= 0xffff { 2 } else { 3 };
+    let off_size = if last <= 0xff {
+        1
+    } else if last <= 0xffff {
+        2
+    } else {
+        3
+    };
     let mut out = Vec::with_capacity(5 + 2 * off_size + obj.len());
     out.extend_from_slice(&1u16.to_be_bytes());
     out.push(off_size as u8);
@@ -1642,7 +1858,11 @@ fn rebuild_sfnt(data: &[u8], replaced: &[u8; 4], replacement: &[u8]) -> Option<V
         }
         let new_off = out.len();
         out.extend_from_slice(bytes);
-        let sum = if &tag == b"head" { 0 } else { font_checksum(bytes) };
+        let sum = if &tag == b"head" {
+            0
+        } else {
+            font_checksum(bytes)
+        };
         out[rec..rec + 4].copy_from_slice(&tag);
         out[rec + 4..rec + 8].copy_from_slice(&sum.to_be_bytes());
         out[rec + 8..rec + 12].copy_from_slice(&(new_off as u32).to_be_bytes());
@@ -1680,7 +1900,10 @@ fn fit_cff_font(data: &[u8], old_upm: u16, new_upm: u16) -> Option<Vec<u8>> {
     let entries = cff_parse_dict(top)?;
     // CID-keyed fonts keep per-Font DICT offsets that would need their own
     // rewrite; leave them at their original size instead of risking them.
-    if entries.iter().any(|e| matches!(e.op, 0x0c1e | 0x0c24 | 0x0c25)) {
+    if entries
+        .iter()
+        .any(|e| matches!(e.op, 0x0c1e | 0x0c24 | 0x0c25))
+    {
         return None;
     }
     let mut matrix = [0.001f64, 0.0, 0.0, 0.001, 0.0, 0.0];
@@ -1789,8 +2012,12 @@ pub fn fit_font_to_default(data: &[u8]) -> Option<Vec<u8>> {
 pub fn refit_custom_fonts_in(dir: &Path) -> usize {
     let mut changed = 0usize;
     for font in custom_fonts_all_in(dir) {
-        let Ok(raw) = fs::read(&font.path) else { continue };
-        let Some(fitted) = fit_font_to_default(&raw) else { continue };
+        let Ok(raw) = fs::read(&font.path) else {
+            continue;
+        };
+        let Some(fitted) = fit_font_to_default(&raw) else {
+            continue;
+        };
         let tmp = font.path.with_extension("fit.tmp");
         if fs::write(&tmp, &fitted).is_ok() && fs::rename(&tmp, &font.path).is_ok() {
             changed += 1;
@@ -1812,7 +2039,9 @@ pub fn is_font(data: &[u8]) -> bool {
     if data.len() < 12 + 16 || data.len() as u64 > MAX_FONT_BYTES {
         return false;
     }
-    let magic_ok = data.starts_with(&[0x00, 0x01, 0x00, 0x00]) || data.starts_with(b"OTTO") || data.starts_with(b"true");
+    let magic_ok = data.starts_with(&[0x00, 0x01, 0x00, 0x00])
+        || data.starts_with(b"OTTO")
+        || data.starts_with(b"true");
     if !magic_ok {
         return false;
     }
@@ -1827,9 +2056,18 @@ pub fn is_font(data: &[u8]) -> bool {
             return false;
         }
         let tag = &data[rec..rec + 4];
-        let offset = u32::from_be_bytes([data[rec + 8], data[rec + 9], data[rec + 10], data[rec + 11]]) as usize;
-        let length = u32::from_be_bytes([data[rec + 12], data[rec + 13], data[rec + 14], data[rec + 15]]) as usize;
-        let Some(end) = offset.checked_add(length) else { return false };
+        let offset =
+            u32::from_be_bytes([data[rec + 8], data[rec + 9], data[rec + 10], data[rec + 11]])
+                as usize;
+        let length = u32::from_be_bytes([
+            data[rec + 12],
+            data[rec + 13],
+            data[rec + 14],
+            data[rec + 15],
+        ]) as usize;
+        let Some(end) = offset.checked_add(length) else {
+            return false;
+        };
         if length == 0 || end > data.len() {
             return false;
         }
@@ -1876,7 +2114,10 @@ pub fn font_names() -> Vec<String> {
 
 fn font_slug_taken(dir: &Path, slug: &str) -> bool {
     let name = pretty_name(slug);
-    FONTS.iter().any(|f| f.name.eq_ignore_ascii_case(&name)) || custom_fonts_all_in(dir).iter().any(|f| f.slug == slug || f.name.eq_ignore_ascii_case(&name))
+    FONTS.iter().any(|f| f.name.eq_ignore_ascii_case(&name))
+        || custom_fonts_all_in(dir)
+            .iter()
+            .any(|f| f.slug == slug || f.name.eq_ignore_ascii_case(&name))
 }
 
 /// Save a custom font (imported file or downloaded from the cloud). Returns
@@ -1896,9 +2137,16 @@ pub fn add_custom_font_in(dir: &Path, bytes: &[u8], hint: &str) -> Result<String
     let base = {
         // A file name hint like "My Font.ttf" drops its extension.
         let lower = hint.trim().to_ascii_lowercase();
-        let stem = lower.strip_suffix(".ttf").or_else(|| lower.strip_suffix(".otf")).unwrap_or(&lower);
+        let stem = lower
+            .strip_suffix(".ttf")
+            .or_else(|| lower.strip_suffix(".otf"))
+            .unwrap_or(&lower);
         let s = slugify(stem);
-        if s.is_empty() { "font".to_string() } else { s }
+        if s.is_empty() {
+            "font".to_string()
+        } else {
+            s
+        }
     };
     for f in &existing {
         if stored_font_bytes(&f.path).as_deref() == Some(bytes) {
@@ -1915,9 +2163,15 @@ pub fn add_custom_font_in(dir: &Path, bytes: &[u8], hint: &str) -> Result<String
         slug = format!("{base}-{n}");
         n += 1;
     }
-    let ext = if bytes.starts_with(b"OTTO") { "otf" } else { "ttf" };
+    let ext = if bytes.starts_with(b"OTTO") {
+        "otf"
+    } else {
+        "ttf"
+    };
     let fdir = fonts_dir_in(dir);
-    if fs::create_dir_all(&fdir).is_err() || fs::write(fdir.join(format!("{slug}.{ext}")), bytes).is_err() {
+    if fs::create_dir_all(&fdir).is_err()
+        || fs::write(fdir.join(format!("{slug}.{ext}")), bytes).is_err()
+    {
         return Err("could not save the file.");
     }
     Ok(pretty_name(&slug))
@@ -1931,7 +2185,11 @@ pub fn add_custom_font(bytes: &[u8], hint: &str) -> Result<String, &'static str>
 /// it until the next Miden start. The exact catalog name is kept in a
 /// `<slug>.name` sidecar, so names like "ABeeZee" stay intact. A font the
 /// user already added by hand keeps its custom origin and name.
-pub fn add_cloud_custom_font_in(dir: &Path, bytes: &[u8], hint: &str) -> Result<String, &'static str> {
+pub fn add_cloud_custom_font_in(
+    dir: &Path,
+    bytes: &[u8],
+    hint: &str,
+) -> Result<String, &'static str> {
     if bytes.len() as u64 > MAX_FONT_BYTES {
         return Err("Font file is larger than 8 MB.");
     }
@@ -1951,15 +2209,24 @@ pub fn add_cloud_custom_font_in(dir: &Path, bytes: &[u8], hint: &str) -> Result<
             }
         }
     }
-    let saved = add_custom_font_in(dir, bytes, &wanted.clone().unwrap_or_else(|| hint.to_string()))?;
+    let saved = add_custom_font_in(
+        dir,
+        bytes,
+        &wanted.clone().unwrap_or_else(|| hint.to_string()),
+    )?;
     let after = custom_fonts_all_in(dir);
     // Identical bytes already saved under another name: keep that entry.
-    let Some(entry) = after.iter().find(|f| !before.iter().any(|b| b.slug == f.slug)) else {
+    let Some(entry) = after
+        .iter()
+        .find(|f| !before.iter().any(|b| b.slug == f.slug))
+    else {
         return Ok(saved);
     };
     let slug = entry.slug.clone();
     let _ = fs::write(font_cloud_marker_in(dir, &slug), b"cloud");
-    let Some(name) = wanted else { return Ok(entry.name.clone()) };
+    let Some(name) = wanted else {
+        return Ok(entry.name.clone());
+    };
     if name != entry.name && fs::write(font_name_marker_in(dir, &slug), name.as_bytes()).is_err() {
         return Ok(entry.name.clone());
     }
@@ -1975,7 +2242,10 @@ pub fn add_cloud_custom_font(bytes: &[u8], hint: &str) -> Result<String, &'stati
 pub fn remove_custom_font_in(dir: &Path, name: &str) -> Result<bool, &'static str> {
     let wanted = name.trim();
     let list = custom_fonts_all_in(dir);
-    let Some(entry) = list.iter().find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted)) else {
+    let Some(entry) = list
+        .iter()
+        .find(|f| f.name.eq_ignore_ascii_case(wanted) || f.slug.eq_ignore_ascii_case(wanted))
+    else {
         return Err("unknown font.");
     };
     let entry_name = entry.name.clone();
@@ -2020,7 +2290,9 @@ pub fn cache_roblox_builtin_fonts(install: &crate::model::Install, cache: &Path)
             if face.is_empty() {
                 continue;
             }
-            let Ok(bytes) = fs::read(src.join(face)) else { continue };
+            let Ok(bytes) = fs::read(src.join(face)) else {
+                continue;
+            };
             let dst = cache.join(face);
             if fs::read(&dst).ok().as_deref() == Some(bytes.as_slice()) {
                 continue;
@@ -2048,7 +2320,11 @@ pub fn cached_roblox_font_in(cache: &Path, face: &str) -> Option<Vec<u8>> {
 /// Source bytes for a font preview: bundled Outfit or Minimal, Roblox's original
 /// Builder Sans, a cached built-in face from Miden's roblox-fonts folder, or
 /// a saved custom font from Miden's fonts folder.
-pub fn font_preview_bytes(name: &str, install: Option<&crate::model::Install>, backup: Option<&Path>) -> Option<Vec<u8>> {
+pub fn font_preview_bytes(
+    name: &str,
+    install: Option<&crate::model::Install>,
+    backup: Option<&Path>,
+) -> Option<Vec<u8>> {
     match font_source(name)? {
         FontSource::Outfit => Some(assets::FONT_OUTFIT.to_vec()),
         FontSource::Minimal => Some(assets::FONT_MINIMAL.to_vec()),
@@ -2058,7 +2334,9 @@ pub fn font_preview_bytes(name: &str, install: Option<&crate::model::Install>, b
             } else {
                 None
             }
-            .or_else(|| install.and_then(|i| fs::read(i.content().join("fonts").join(FONT_SLOTS[0])).ok()));
+            .or_else(|| {
+                install.and_then(|i| fs::read(i.content().join("fonts").join(FONT_SLOTS[0])).ok())
+            });
             raw.map(|b| fit_font_to_default(&b).unwrap_or(b))
         }
         FontSource::Roblox(face) => {
@@ -2111,7 +2389,10 @@ pub const CURSOR_LIBRARY_MAX: usize = 512;
 
 /// Bundled bytes of one cursor slot.
 pub fn bundled_cursor(rel: &str) -> Option<&'static [u8]> {
-    assets::CURSORS.iter().find(|(r, _)| *r == rel).map(|(_, bytes)| *bytes)
+    assets::CURSORS
+        .iter()
+        .find(|(r, _)| *r == rel)
+        .map(|(_, bytes)| *bytes)
 }
 
 fn is_cursor_slot(rel: &str) -> bool {
@@ -2128,7 +2409,11 @@ fn crc32(bytes: &[u8]) -> u32 {
     for &byte in bytes {
         crc ^= byte as u32;
         for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc
@@ -2148,8 +2433,12 @@ pub fn is_png(data: &[u8]) -> bool {
         let len = u32::from_be_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]) as usize;
         let kind = &data[i + 4..i + 8];
         let start = i + 8;
-        let Some(end) = start.checked_add(len) else { return false };
-        let Some(next) = end.checked_add(4) else { return false };
+        let Some(end) = start.checked_add(len) else {
+            return false;
+        };
+        let Some(next) = end.checked_add(4) else {
+            return false;
+        };
         if next > data.len() {
             return false;
         }
@@ -2161,8 +2450,18 @@ pub fn is_png(data: &[u8]) -> bool {
             if kind != b"IHDR" || len != 13 {
                 return false;
             }
-            let width = u32::from_be_bytes([data[start], data[start + 1], data[start + 2], data[start + 3]]);
-            let height = u32::from_be_bytes([data[start + 4], data[start + 5], data[start + 6], data[start + 7]]);
+            let width = u32::from_be_bytes([
+                data[start],
+                data[start + 1],
+                data[start + 2],
+                data[start + 3],
+            ]);
+            let height = u32::from_be_bytes([
+                data[start + 4],
+                data[start + 5],
+                data[start + 6],
+                data[start + 7],
+            ]);
             if width == 0 || height == 0 || width > 2048 || height > 2048 {
                 return false;
             }
@@ -2210,7 +2509,11 @@ impl CursorSource {
         }
         if let Some(rest) = id.strip_prefix("v:") {
             let i = rest.parse::<usize>().ok()?;
-            return if i >= 1 && i < CURSOR_VARIANTS.len() { Some(CursorSource::Variant(i)) } else { None };
+            return if i >= 1 && i < CURSOR_VARIANTS.len() {
+                Some(CursorSource::Variant(i))
+            } else {
+                None
+            };
         }
         if let Some(slug) = id.strip_prefix("l:") {
             if is_slug(slug) {
@@ -2233,7 +2536,10 @@ impl CursorSource {
     pub fn label(&self) -> String {
         match self {
             CursorSource::Aura => CURSOR_VARIANTS[0].0.to_string(),
-            CursorSource::Variant(i) => CURSOR_VARIANTS.get(*i).map(|v| v.0.to_string()).unwrap_or_else(|| "Cursor".to_string()),
+            CursorSource::Variant(i) => CURSOR_VARIANTS
+                .get(*i)
+                .map(|v| v.0.to_string())
+                .unwrap_or_else(|| "Cursor".to_string()),
             CursorSource::Library(slug) => cursor_name(slug),
             CursorSource::Custom => "Custom PNG".to_string(),
         }
@@ -2253,29 +2559,46 @@ fn cursor_library_all_in(dir: &Path) -> Vec<CursorEntry> {
     if let Ok(entries) = fs::read_dir(cursor_library_dir_in(dir)) {
         for entry in entries.flatten() {
             let fname = entry.file_name().to_string_lossy().to_string();
-            let Some(stem) = fname.strip_suffix(".png") else { continue };
+            let Some(stem) = fname.strip_suffix(".png") else {
+                continue;
+            };
             if !is_slug(stem) {
                 continue;
             }
             let path = entry.path();
-            let Ok(meta) = fs::metadata(&path) else { continue };
+            let Ok(meta) = fs::metadata(&path) else {
+                continue;
+            };
             if !meta.is_file() || meta.len() > MAX_CURSOR_BYTES || meta.len() < 60 {
                 continue;
             }
             let mut sig = [0u8; 8];
-            let ok = fs::File::open(&path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut sig).map(|_| ())).is_ok();
+            let ok = fs::File::open(&path)
+                .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut sig).map(|_| ()))
+                .is_ok();
             if ok && sig == PNG_SIG {
-                out.push(CursorEntry { slug: stem.to_string(), name: cursor_name(stem) });
+                out.push(CursorEntry {
+                    slug: stem.to_string(),
+                    name: cursor_name(stem),
+                });
             }
         }
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.slug.cmp(&b.slug)));
+    out.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.slug.cmp(&b.slug))
+    });
     out
 }
 
 /// Every saved library cursor except cloud cursors hidden for this session.
 pub fn cursor_library_in(dir: &Path) -> Vec<CursorEntry> {
-    cursor_library_all_in(dir).into_iter().filter(|e| !cursor_hidden_this_session(&e.slug)).collect()
+    cursor_library_all_in(dir)
+        .into_iter()
+        .filter(|e| !cursor_hidden_this_session(&e.slug))
+        .collect()
 }
 
 pub fn cursor_library() -> Vec<CursorEntry> {
@@ -2303,7 +2626,11 @@ pub fn library_cursor_bytes_in(dir: &Path, slug: &str) -> Option<Vec<u8>> {
         return None;
     }
     let data = fs::read(cursor_library_dir_in(dir).join(format!("{slug}.png"))).ok()?;
-    if is_png(&data) { Some(data) } else { None }
+    if is_png(&data) {
+        Some(data)
+    } else {
+        None
+    }
 }
 
 /// Original (un-resized) bytes of one saved library cursor.
@@ -2316,7 +2643,12 @@ pub fn add_library_cursor_in(dir: &Path, name: &str, png: &[u8]) -> Result<Strin
     add_library_cursor_ex(dir, name, png, false)
 }
 
-fn add_library_cursor_ex(dir: &Path, name: &str, png: &[u8], cloud: bool) -> Result<String, &'static str> {
+fn add_library_cursor_ex(
+    dir: &Path,
+    name: &str,
+    png: &[u8],
+    cloud: bool,
+) -> Result<String, &'static str> {
     if png.len() as u64 > MAX_CURSOR_BYTES {
         return Err("PNG is larger than 2 MB.");
     }
@@ -2345,7 +2677,9 @@ fn add_library_cursor_ex(dir: &Path, name: &str, png: &[u8], cloud: bool) -> Res
         n += 1;
     }
     let ldir = cursor_library_dir_in(dir);
-    if fs::create_dir_all(&ldir).is_err() || fs::write(ldir.join(format!("{slug}.png")), png).is_err() {
+    if fs::create_dir_all(&ldir).is_err()
+        || fs::write(ldir.join(format!("{slug}.png")), png).is_err()
+    {
         return Err("could not save the file.");
     }
     if cloud {
@@ -2357,7 +2691,11 @@ fn add_library_cursor_ex(dir: &Path, name: &str, png: &[u8], cloud: bool) -> Res
 /// Save a cloud cursor and mark it as cloud origin, so removing it only hides
 /// it until the next Miden start. An identical cursor the user already imported
 /// keeps its custom origin.
-pub fn add_cloud_library_cursor_in(dir: &Path, name: &str, png: &[u8]) -> Result<String, &'static str> {
+pub fn add_cloud_library_cursor_in(
+    dir: &Path,
+    name: &str,
+    png: &[u8],
+) -> Result<String, &'static str> {
     add_library_cursor_ex(dir, name, png, true)
 }
 
@@ -2391,7 +2729,13 @@ pub fn migrate_cursor_names_in(dir: &Path) -> usize {
         for entry in entries.flatten() {
             let fname = entry.file_name().to_string_lossy().to_string();
             let lower = fname.to_ascii_lowercase();
-            let ext = if lower.ends_with(".png") { 4 } else if lower.ends_with(".cloud") { 6 } else { continue };
+            let ext = if lower.ends_with(".png") {
+                4
+            } else if lower.ends_with(".cloud") {
+                6
+            } else {
+                continue;
+            };
             let stem = &fname[..fname.len() - ext];
             if legacy_cursor_slug(stem).is_some() && !old_slugs.iter().any(|s| s == stem) {
                 old_slugs.push(stem.to_string());
@@ -2399,7 +2743,9 @@ pub fn migrate_cursor_names_in(dir: &Path) -> usize {
         }
     }
     for old in &old_slugs {
-        let Some(wanted) = legacy_cursor_slug(old) else { continue };
+        let Some(wanted) = legacy_cursor_slug(old) else {
+            continue;
+        };
         let old_png = ldir.join(format!("{old}.png"));
         let old_cloud = ldir.join(format!("{old}.cloud"));
         if !old_png.is_file() {
@@ -2496,7 +2842,10 @@ pub fn migrate_builtin_cloud_items_in(dir: &Path) -> usize {
     let old_png = ldir.join("anonymous-45.png");
     let old_cloud = cursor_cloud_marker_in(dir, "anonymous-45");
     let mut cursor_removed = false;
-    if old_cloud.is_file() && (!old_png.is_file() || fs::remove_file(&old_png).is_ok()) && fs::remove_file(&old_cloud).is_ok() {
+    if old_cloud.is_file()
+        && (!old_png.is_file() || fs::remove_file(&old_png).is_ok())
+        && fs::remove_file(&old_cloud).is_ok()
+    {
         cursor_removed = true;
         changed += 1;
     }
@@ -2526,7 +2875,11 @@ pub fn migrate_builtin_cloud_items_in(dir: &Path) -> usize {
     if cursor_removed {
         let mut favorites: Vec<String> = Vec::new();
         for fav in &old_favorites {
-            let mapped = if fav == "l:anonymous-45" { default_id.clone() } else { fav.clone() };
+            let mapped = if fav == "l:anonymous-45" {
+                default_id.clone()
+            } else {
+                fav.clone()
+            };
             if !favorites.contains(&mapped) {
                 favorites.push(mapped);
             }
@@ -2535,14 +2888,31 @@ pub fn migrate_builtin_cloud_items_in(dir: &Path) -> usize {
     }
     let old_font = s.font.clone();
     let old_font_favorites = s.favorite_fonts.clone();
-    let remaining_fonts: Vec<String> = custom_fonts_all_in(dir).into_iter().map(|font| font.name.to_ascii_lowercase()).collect();
-    let still_saved = |name: &str| remaining_fonts.iter().any(|saved| saved.eq_ignore_ascii_case(name));
+    let remaining_fonts: Vec<String> = custom_fonts_all_in(dir)
+        .into_iter()
+        .map(|font| font.name.to_ascii_lowercase())
+        .collect();
+    let still_saved = |name: &str| {
+        remaining_fonts
+            .iter()
+            .any(|saved| saved.eq_ignore_ascii_case(name))
+    };
     let map_font = |name: &str| -> String {
         if name.eq_ignore_ascii_case(RETIRED_DEFAULT_FONT) {
-            return if still_saved(name) { name.to_string() } else { FONT_DEFAULT.to_string() };
+            return if still_saved(name) {
+                name.to_string()
+            } else {
+                FONT_DEFAULT.to_string()
+            };
         }
-        if removed_fonts.iter().any(|removed| removed.eq_ignore_ascii_case(name)) {
-            if let Some(choice) = FONTS.iter().find(|choice| choice.name.eq_ignore_ascii_case(name)) {
+        if removed_fonts
+            .iter()
+            .any(|removed| removed.eq_ignore_ascii_case(name))
+        {
+            if let Some(choice) = FONTS
+                .iter()
+                .find(|choice| choice.name.eq_ignore_ascii_case(name))
+            {
                 return choice.name.to_string();
             }
         }
@@ -2552,13 +2922,18 @@ pub fn migrate_builtin_cloud_items_in(dir: &Path) -> usize {
     let mut favorites: Vec<String> = Vec::new();
     for fav in &old_font_favorites {
         let mapped = map_font(fav);
-        if !favorites.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&mapped)) {
+        if !favorites
+            .iter()
+            .any(|existing: &String| existing.eq_ignore_ascii_case(&mapped))
+        {
             favorites.push(mapped);
         }
     }
     s.favorite_fonts = favorites;
-    let settings_changed =
-        s.cursor != old_cursor || s.favorite_cursors != old_favorites || s.font != old_font || s.favorite_fonts != old_font_favorites;
+    let settings_changed = s.cursor != old_cursor
+        || s.favorite_cursors != old_favorites
+        || s.font != old_font
+        || s.favorite_fonts != old_font_favorites;
     if settings_changed {
         if write_app_settings_in(dir, &s).is_ok() {
             changed += 1;
@@ -2584,11 +2959,15 @@ pub fn has_custom_cursor() -> bool {
 
 fn has_custom_cursor_in(dir: &Path) -> bool {
     let path = active_cursor_path_in(dir);
-    let Ok(meta) = fs::metadata(&path) else { return false };
+    let Ok(meta) = fs::metadata(&path) else {
+        return false;
+    };
     if !meta.is_file() || meta.len() > MAX_CURSOR_BYTES {
         return false;
     }
-    let Ok(mut file) = fs::File::open(&path) else { return false };
+    let Ok(mut file) = fs::File::open(&path) else {
+        return false;
+    };
     let mut sig = [0u8; 8];
     std::io::Read::read_exact(&mut file, &mut sig).is_ok() && sig == PNG_SIG
 }
@@ -2596,7 +2975,11 @@ fn has_custom_cursor_in(dir: &Path) -> bool {
 /// Bytes of the active cursor PNG, when a valid one exists.
 pub fn saved_cursor_in(dir: &Path) -> Option<Vec<u8>> {
     let data = fs::read(active_cursor_path_in(dir)).ok()?;
-    if is_png(&data) { Some(data) } else { None }
+    if is_png(&data) {
+        Some(data)
+    } else {
+        None
+    }
 }
 
 pub fn saved_cursor() -> Option<Vec<u8>> {
@@ -2640,7 +3023,12 @@ fn cursor_source_bytes_in(dir: &Path, src: &CursorSource) -> Option<Vec<u8>> {
     }
 }
 
-fn write_active_cursor(dir: &Path, src: &CursorSource, src_png: &[u8], px: u16) -> Result<(), &'static str> {
+fn write_active_cursor(
+    dir: &Path,
+    src: &CursorSource,
+    src_png: &[u8],
+    px: u16,
+) -> Result<(), &'static str> {
     let out = normalized_cursor(src_png, px)?;
     let d = cursors_dir_in(dir);
     if fs::create_dir_all(&d).is_err() || fs::write(d.join(CUSTOM_CURSOR), out).is_err() {
@@ -2661,11 +3049,15 @@ pub fn select_cursor_source_in(dir: &Path, src: &CursorSource) -> Result<(), &'s
             if *i == 0 {
                 return select_aura_in(dir);
             }
-            let Some((_, png)) = CURSOR_VARIANTS.get(*i) else { return Err("unknown cursor.") };
+            let Some((_, png)) = CURSOR_VARIANTS.get(*i) else {
+                return Err("unknown cursor.");
+            };
             write_active_cursor(dir, src, png, px)
         }
         CursorSource::Library(slug) => {
-            let Some(png) = library_cursor_bytes_in(dir, slug) else { return Err("that cursor is not saved.") };
+            let Some(png) = library_cursor_bytes_in(dir, slug) else {
+                return Err("that cursor is not saved.");
+            };
             write_active_cursor(dir, src, &png, px)
         }
         CursorSource::Custom => Err("unknown cursor."),
@@ -2796,7 +3188,9 @@ fn refit_source_in(dir: &Path, src: &CursorSource, px: u16) -> Result<(), &'stat
     if *src == CursorSource::Aura {
         return select_aura_in(dir);
     }
-    let Some(bytes) = cursor_source_bytes_in(dir, src) else { return Ok(()) };
+    let Some(bytes) = cursor_source_bytes_in(dir, src) else {
+        return Ok(());
+    };
     let out = normalized_cursor(&bytes, px)?;
     if fs::write(active_cursor_path_in(dir), out).is_err() {
         return Err("could not save the active cursor.");
@@ -2845,7 +3239,8 @@ fn restore_cursor_in(dir: &Path, previous: Option<&[u8]>) -> Result<(), &'static
     let path = active_cursor_path_in(dir);
     match previous {
         Some(bytes) => {
-            if fs::create_dir_all(cursors_dir_in(dir)).is_err() || fs::write(&path, bytes).is_err() {
+            if fs::create_dir_all(cursors_dir_in(dir)).is_err() || fs::write(&path, bytes).is_err()
+            {
                 return Err("could not restore the saved cursor.");
             }
             Ok(())
@@ -2874,7 +3269,10 @@ pub struct CursorSnapshot {
 
 pub fn cursor_snapshot() -> CursorSnapshot {
     let dir = data_dir();
-    CursorSnapshot { active: saved_cursor_in(&dir), source: app_settings_in(&dir).cursor }
+    CursorSnapshot {
+        active: saved_cursor_in(&dir),
+        source: app_settings_in(&dir).cursor,
+    }
 }
 
 pub fn restore_cursor_snapshot(snap: &CursorSnapshot) -> Result<(), &'static str> {
@@ -2928,12 +3326,24 @@ fn b64_encode(data: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
         out.push(TABLE[(n >> 18) as usize & 63] as char);
         out.push(TABLE[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 { TABLE[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if chunk.len() > 2 { TABLE[n as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            TABLE[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -3030,7 +3440,12 @@ fn export_bundle_in(dir: &Path) -> String {
         None => Json::Null,
     };
     let flags = effective_flags_in(dir);
-    let settings = Json::Obj(flags.iter().map(|f| (f.key.clone(), f.value.to_json())).collect());
+    let settings = Json::Obj(
+        flags
+            .iter()
+            .map(|f| (f.key.clone(), f.value.to_json()))
+            .collect(),
+    );
     // Export everything saved, including cloud items hidden for this session:
     // they come back on restart, so a profile must carry them too.
     let library: Vec<Json> = cursor_library_all_in(dir)
@@ -3038,7 +3453,10 @@ fn export_bundle_in(dir: &Path) -> String {
         .filter_map(|e| {
             let png = library_cursor_bytes_in(dir, &e.slug)?;
             let cloud = library_cursor_is_cloud_in(dir, &e.slug);
-            let mut fields = vec![("name".to_string(), Json::Str(e.slug)), ("data".to_string(), Json::Str(b64_encode(&png)))];
+            let mut fields = vec![
+                ("name".to_string(), Json::Str(e.slug)),
+                ("data".to_string(), Json::Str(b64_encode(&png))),
+            ];
             if cloud {
                 fields.push(("cloud".to_string(), Json::Bool(true)));
             }
@@ -3049,7 +3467,10 @@ fn export_bundle_in(dir: &Path) -> String {
         .into_iter()
         .filter_map(|f| {
             let bytes = fs::read(&f.path).ok()?;
-            let mut fields = vec![("name".to_string(), Json::Str(f.name)), ("data".to_string(), Json::Str(b64_encode(&bytes)))];
+            let mut fields = vec![
+                ("name".to_string(), Json::Str(f.name)),
+                ("data".to_string(), Json::Str(b64_encode(&bytes))),
+            ];
             if font_cloud_marker_in(dir, &f.slug).is_file() {
                 fields.push(("cloud".to_string(), Json::Bool(true)));
             }
@@ -3058,12 +3479,18 @@ fn export_bundle_in(dir: &Path) -> String {
         .collect();
     let mut pairs: Vec<(String, Json)> = vec![
         ("app".to_string(), Json::Str("Miden".to_string())),
-        ("version".to_string(), Json::Str(env!("CARGO_PKG_VERSION").to_string())),
+        (
+            "version".to_string(),
+            Json::Str(env!("CARGO_PKG_VERSION").to_string()),
+        ),
         ("fps".to_string(), Json::Num(s.fps.to_string())),
         ("font".to_string(), Json::Str(s.font.clone())),
         ("overlay".to_string(), Json::Bool(s.overlay)),
         ("textSize".to_string(), Json::Num(s.text_size.to_string())),
-        ("cursorSize".to_string(), Json::Num(s.cursor_size.to_string())),
+        (
+            "cursorSize".to_string(),
+            Json::Num(s.cursor_size.to_string()),
+        ),
         ("cursorSource".to_string(), Json::Str(src.id())),
         ("cursorName".to_string(), Json::Str(src.label())),
         ("cursor".to_string(), cursor),
@@ -3131,7 +3558,12 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                 text_size = Some(n.max(TEXT_SIZE_MIN as u16) as u8);
             }
             "clientSettings" => match value {
-                Json::Obj(inner) => flags = FlagsPart::Custom(flags_from_pairs(inner).map_err(|_| "clientSettings has an empty or duplicate flag.")?),
+                Json::Obj(inner) => {
+                    flags = FlagsPart::Custom(
+                        flags_from_pairs(inner)
+                            .map_err(|_| "clientSettings has an empty or duplicate flag.")?,
+                    )
+                }
                 Json::Null => flags = FlagsPart::Default,
                 _ => return Err("clientSettings must be a JSON object."),
             },
@@ -3174,12 +3606,16 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                 _ => return Err("cursorName must be text."),
             },
             "cursorLibrary" => {
-                let Json::Arr(items) = value else { return Err("cursorLibrary must be a list.") };
+                let Json::Arr(items) = value else {
+                    return Err("cursorLibrary must be a list.");
+                };
                 if items.len() > CURSOR_LIBRARY_MAX {
                     return Err("cursorLibrary holds too many cursors.");
                 }
                 for item in items {
-                    let Json::Obj(fields) = item else { return Err("cursorLibrary entries must be objects.") };
+                    let Json::Obj(fields) = item else {
+                        return Err("cursorLibrary entries must be objects.");
+                    };
                     let (mut name, mut data, mut cloud) = (None, None, false);
                     for (k, v) in fields {
                         match (k.as_str(), v) {
@@ -3189,7 +3625,9 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                             _ => {}
                         }
                     }
-                    let (Some(name), Some(data)) = (name, data) else { return Err("cursorLibrary entries need a name and data.") };
+                    let (Some(name), Some(data)) = (name, data) else {
+                        return Err("cursorLibrary entries need a name and data.");
+                    };
                     let png = b64_decode(&data).ok_or("cursorLibrary data is not valid base64.")?;
                     if png.len() as u64 > MAX_CURSOR_BYTES {
                         return Err("a cursorLibrary PNG is larger than 2 MB.");
@@ -3201,12 +3639,16 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                 }
             }
             "fonts" => {
-                let Json::Arr(items) = value else { return Err("fonts must be a list.") };
+                let Json::Arr(items) = value else {
+                    return Err("fonts must be a list.");
+                };
                 if items.len() > CUSTOM_FONT_MAX {
                     return Err("fonts holds too many fonts.");
                 }
                 for item in items {
-                    let Json::Obj(fields) = item else { return Err("fonts entries must be objects.") };
+                    let Json::Obj(fields) = item else {
+                        return Err("fonts entries must be objects.");
+                    };
                     let (mut name, mut data, mut cloud) = (None, None, false);
                     for (k, v) in fields {
                         match (k.as_str(), v) {
@@ -3216,7 +3658,9 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
                             _ => {}
                         }
                     }
-                    let (Some(name), Some(data)) = (name, data) else { return Err("fonts entries need a name and data.") };
+                    let (Some(name), Some(data)) = (name, data) else {
+                        return Err("fonts entries need a name and data.");
+                    };
                     let bytes = b64_decode(&data).ok_or("font data is not valid base64.")?;
                     if bytes.len() as u64 > MAX_FONT_BYTES {
                         return Err("a font is larger than 8 MB.");
@@ -3243,7 +3687,10 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
         // Built-in names, fonts carried by the bundle and fonts already saved
         // here are accepted; anything else is refused.
         let built_in = font_choice(&name).is_some();
-        let in_bundle = fonts.iter().any(|(n, _, _)| n.eq_ignore_ascii_case(name.trim()) || pretty_name(&slugify(n)).eq_ignore_ascii_case(name.trim()));
+        let in_bundle = fonts.iter().any(|(n, _, _)| {
+            n.eq_ignore_ascii_case(name.trim())
+                || pretty_name(&slugify(n)).eq_ignore_ascii_case(name.trim())
+        });
         if !(built_in || in_bundle || font_source(&name).is_some()) {
             return Err("font is not a known font name.");
         }
@@ -3262,7 +3709,19 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, &'static str> {
     if empty {
         return Err("no Miden settings found in the file.");
     }
-    Ok(Bundle { fps, flags, cursor, font, overlay, cursor_size, cursor_source, cursor_name, cursor_library, fonts, text_size })
+    Ok(Bundle {
+        fps,
+        flags,
+        cursor,
+        font,
+        overlay,
+        cursor_size,
+        cursor_source,
+        cursor_name,
+        cursor_library,
+        fonts,
+        text_size,
+    })
 }
 
 fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
@@ -3270,11 +3729,17 @@ fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
     // font whose name is already taken by a different local file is saved
     // under a free name, and that name is what gets activated below.
     let mut saved_fonts: Vec<(String, String)> = Vec::new();
-    let before_fonts: Vec<String> = custom_fonts_all_in(dir).into_iter().map(|f| f.slug).collect();
+    let before_fonts: Vec<String> = custom_fonts_all_in(dir)
+        .into_iter()
+        .map(|f| f.slug)
+        .collect();
     for (name, bytes, cloud) in &bundle.fonts {
         let saved = add_custom_font_in(dir, bytes, name)?;
         if *cloud {
-            if let Some(entry) = custom_fonts_all_in(dir).into_iter().find(|f| f.name.eq_ignore_ascii_case(&saved)) {
+            if let Some(entry) = custom_fonts_all_in(dir)
+                .into_iter()
+                .find(|f| f.name.eq_ignore_ascii_case(&saved))
+            {
                 let marker = font_cloud_marker_in(dir, &entry.slug);
                 if !before_fonts.contains(&entry.slug) {
                     let _ = fs::write(marker, b"cloud");
@@ -3317,7 +3782,13 @@ fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
             }
         }
     }
-    let map_slug = |slug: &str| library_map.iter().find(|(orig, _)| orig == slug).map(|(_, saved)| saved.clone()).unwrap_or_else(|| slug.to_string());
+    let map_slug = |slug: &str| {
+        library_map
+            .iter()
+            .find(|(orig, _)| orig == slug)
+            .map(|(_, saved)| saved.clone())
+            .unwrap_or_else(|| slug.to_string())
+    };
     if let Some(fps) = bundle.fps {
         set_app_fps_in(dir, fps)?;
     }
@@ -3331,10 +3802,14 @@ fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
         s.cursor_size = px;
         write_app_settings_in(dir, &s)?;
     }
-    let wanted_source = bundle.cursor_source.as_deref().and_then(CursorSource::parse).map(|src| match src {
-        CursorSource::Library(slug) => CursorSource::Library(map_slug(&slug)),
-        other => other,
-    });
+    let wanted_source = bundle
+        .cursor_source
+        .as_deref()
+        .and_then(CursorSource::parse)
+        .map(|src| match src {
+            CursorSource::Library(slug) => CursorSource::Library(map_slug(&slug)),
+            other => other,
+        });
     match &bundle.cursor {
         CursorPart::Bundled => select_default_cursor_in(dir)?,
         CursorPart::Png(png) => {
@@ -3347,7 +3822,10 @@ fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
             if usable {
                 select_cursor_source_in(dir, wanted_source.as_ref().unwrap())?;
             } else {
-                let hint = bundle.cursor_name.clone().unwrap_or_else(|| "Imported".to_string());
+                let hint = bundle
+                    .cursor_name
+                    .clone()
+                    .unwrap_or_else(|| "Imported".to_string());
                 let slug = add_library_cursor_in(dir, &hint, png)?;
                 select_cursor_source_in(dir, &CursorSource::Library(slug))?;
             }
@@ -3370,7 +3848,10 @@ fn apply_bundle_in(dir: &Path, bundle: &Bundle) -> Result<(), &'static str> {
         FontPart::Named(name) => {
             let target = saved_fonts
                 .iter()
-                .find(|(orig, _)| orig.eq_ignore_ascii_case(name.trim()) || pretty_name(&slugify(orig)).eq_ignore_ascii_case(name.trim()))
+                .find(|(orig, _)| {
+                    orig.eq_ignore_ascii_case(name.trim())
+                        || pretty_name(&slugify(orig)).eq_ignore_ascii_case(name.trim())
+                })
                 .map(|(_, saved)| saved.clone())
                 .unwrap_or_else(|| name.clone());
             set_app_font_in(dir, &target)?;
@@ -3428,10 +3909,11 @@ mod tests {
 
     /// A complete 1x1 transparent PNG.
     const TINY_PNG: &[u8] = &[
-        0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D', b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
-        0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, b'I', b'D', b'A', b'T', 0x78, 0x9C, 0x63,
-        0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, b'I', b'E', b'N', b'D', 0xAE, 0x42,
-        0x60, 0x82,
+        0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D',
+        b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, b'I', b'D', b'A', b'T', 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, b'I',
+        b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82,
     ];
 
     fn gallery_png(i: usize) -> &'static [u8] {
@@ -3440,9 +3922,16 @@ mod tests {
 
     #[test]
     fn parses_json_values_and_rejects_garbage() {
-        let v = parse_json("{\"A\": \"x\\\\\\\" y\", \"B\": [1, true, null], \"C\": {\"D\": -2.5e3}}").unwrap();
-        let Json::Obj(pairs) = v else { panic!("expected object") };
-        assert_eq!(pairs[0], ("A".to_string(), Json::Str("x\\\" y".to_string())));
+        let v =
+            parse_json("{\"A\": \"x\\\\\\\" y\", \"B\": [1, true, null], \"C\": {\"D\": -2.5e3}}")
+                .unwrap();
+        let Json::Obj(pairs) = v else {
+            panic!("expected object")
+        };
+        assert_eq!(
+            pairs[0],
+            ("A".to_string(), Json::Str("x\\\" y".to_string()))
+        );
         assert!(parse_json("\u{feff}{\"K\": \"caf\u{e9} \\u263a\"}").is_ok());
         assert!(parse_json("\"\\uD83D\\uDE00\"").is_ok());
         assert!(parse_json("[]").is_ok());
@@ -3464,8 +3953,17 @@ mod tests {
         assert!(default.ends_with("\"DFIntCSGLevelOfDetailSwitchingDistanceL34\": \"0\"\n}"));
         assert_eq!(flags[0].key, "DFFlagDebugOverrideDPIScale");
         // Resolution and detail flags that made the game look low resolution are gone.
-        for removed in ["DFIntMaxFrameBufferSize", "RenderTextureTotalBudgetCount", "FIntTerrainArraySliceSize", "FIntDebugTextureManagerSkipMips", "DFIntDebugFRMQualityLevelOverride"] {
-            assert!(!flags.iter().any(|f| f.key == removed), "{removed} must not be set");
+        for removed in [
+            "DFIntMaxFrameBufferSize",
+            "RenderTextureTotalBudgetCount",
+            "FIntTerrainArraySliceSize",
+            "FIntDebugTextureManagerSkipMips",
+            "DFIntDebugFRMQualityLevelOverride",
+        ] {
+            assert!(
+                !flags.iter().any(|f| f.key == removed),
+                "{removed} must not be set"
+            );
         }
         assert!(flags_are_default(&flags));
         // Writing the default flags back yields the shipped bytes exactly.
@@ -3477,7 +3975,10 @@ mod tests {
     #[test]
     fn flags_are_sorted_and_layout_matches_the_default_style() {
         let flags = parse_flags("{ \"b\": \"2\", \"A\": 5, \"C\": true }").unwrap();
-        assert_eq!(flags.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), vec!["A", "b", "C"]);
+        assert_eq!(
+            flags.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(),
+            vec!["A", "b", "C"]
+        );
         assert_eq!(flags[0].value.text(), "5");
         let text = flags_text(&flags);
         assert_eq!(text, "{\n  \"A\": 5,\n  \"b\": \"2\",\n  \"C\": true\n}");
@@ -3511,7 +4012,10 @@ mod tests {
         assert_eq!(effective_flags_in(&dir).len(), 24);
         // Loading normalizes a messy custom file back to the clean layout.
         fs::write(settings_file_in(&dir), "{\"Z\":\"1\",\"A\":\"2\"}").unwrap();
-        assert_eq!(settings_text_in(&dir), "{\n  \"A\": \"2\",\n  \"Z\": \"1\"\n}");
+        assert_eq!(
+            settings_text_in(&dir),
+            "{\n  \"A\": \"2\",\n  \"Z\": \"1\"\n}"
+        );
 
         // Saving the default flags again clears the custom file.
         save_flags_in(&dir, &default_flags()).unwrap();
@@ -3525,9 +4029,14 @@ mod tests {
     fn png_check_rejects_corrupt_and_fake_files() {
         assert!(is_png(TINY_PNG));
         assert!(!is_png(b"not a png"));
-        assert!(!is_png(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 7]));
+        assert!(!is_png(&[
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 7
+        ]));
         assert!(!is_png(&TINY_PNG[..30]), "a truncated PNG must be rejected");
-        assert!(!is_png(&TINY_PNG[..TINY_PNG.len() - 1]), "a cut IEND must be rejected");
+        assert!(
+            !is_png(&TINY_PNG[..TINY_PNG.len() - 1]),
+            "a cut IEND must be rejected"
+        );
         let mut bad_crc = TINY_PNG.to_vec();
         bad_crc[29] ^= 0xFF;
         assert!(!is_png(&bad_crc), "a bad chunk CRC must be rejected");
@@ -3544,11 +4053,21 @@ mod tests {
         // A fresh profile starts on anonymous 45 without writing a PNG.
         assert_eq!(cursor_source_in(&dir), default_cursor_source());
         assert_eq!(cursor_source_in(&dir).label(), "anonymous 45");
-        assert_eq!(cursor_variant_index_in(&dir), crate::assets::DEFAULT_CURSOR_VARIANT);
+        assert_eq!(
+            cursor_variant_index_in(&dir),
+            crate::assets::DEFAULT_CURSOR_VARIANT
+        );
         assert!(!has_custom_cursor_in(&dir));
         let default_png = cursor_bytes_in(&dir, CURSOR_SLOTS[0]);
         assert_eq!(crate::png::visible_px(&default_png), Some(target as u32));
-        assert_eq!(default_png, normalized_cursor(CURSOR_VARIANTS[crate::assets::DEFAULT_CURSOR_VARIANT].1, target).unwrap());
+        assert_eq!(
+            default_png,
+            normalized_cursor(
+                CURSOR_VARIANTS[crate::assets::DEFAULT_CURSOR_VARIANT].1,
+                target
+            )
+            .unwrap()
+        );
 
         // Pick a gallery variant: the saved PNG is resized to the aura size.
         select_cursor_source_in(&dir, &CursorSource::Variant(3)).unwrap();
@@ -3556,8 +4075,16 @@ mod tests {
         assert_eq!(cursor_variant_index_in(&dir), 3);
         let saved = saved_cursor_in(&dir).expect("active cursor saved");
         assert!(is_png(&saved));
-        assert_eq!(crate::png::visible_px(&saved), Some(target as u32), "resized to Miden Aura's visible size");
-        assert_eq!(crate::png::decode(&saved).unwrap().w, 32, "default cursor keeps the 32 px canvas");
+        assert_eq!(
+            crate::png::visible_px(&saved),
+            Some(target as u32),
+            "resized to Miden Aura's visible size"
+        );
+        assert_eq!(
+            crate::png::decode(&saved).unwrap().w,
+            32,
+            "default cursor keeps the 32 px canvas"
+        );
         // The active PNG replaces the four KeyboardMouse slots; other slots stay bundled.
         for (rel, _) in assets::CURSORS {
             let got = cursor_bytes_in(&dir, rel);
@@ -3574,9 +4101,14 @@ mod tests {
         assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
         assert_eq!(app_settings_in(&dir).cursor, "aura");
         assert!(!has_custom_cursor_in(&dir));
-        assert_eq!(cursor_bytes_in(&dir, CURSOR_SLOTS[0]), bundled_cursor(CURSOR_SLOTS[0]).unwrap().to_vec());
+        assert_eq!(
+            cursor_bytes_in(&dir, CURSOR_SLOTS[0]),
+            bundled_cursor(CURSOR_SLOTS[0]).unwrap().to_vec()
+        );
         assert!(select_cursor_source_in(&dir, &CursorSource::Variant(999)).is_err());
-        assert!(select_cursor_source_in(&dir, &CursorSource::Library("missing".to_string())).is_err());
+        assert!(
+            select_cursor_source_in(&dir, &CursorSource::Library("missing".to_string())).is_err()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3584,45 +4116,77 @@ mod tests {
     fn cursor_library_adds_selects_removes_and_refits_on_size_change() {
         let dir = temp_dir("library");
         fs::create_dir_all(&dir).unwrap();
-        assert_eq!(add_library_cursor_in(&dir, "Prism Hex", b"nope"), Err("not a valid PNG image."));
+        assert_eq!(
+            add_library_cursor_in(&dir, "Prism Hex", b"nope"),
+            Err("not a valid PNG image.")
+        );
         let slug = add_library_cursor_in(&dir, "Prism Hex", gallery_png(3)).unwrap();
         assert_eq!(slug, "prism-hex");
         let second = add_library_cursor_in(&dir, "Prism Hex", gallery_png(5)).unwrap();
         assert_eq!(second, "prism-hex-2", "a duplicate name gets a new slug");
-        assert_eq!(add_library_cursor_in(&dir, "Prism Hex", gallery_png(3)).unwrap(), "prism-hex-3", "library keeps every distinct PNG");
+        assert_eq!(
+            add_library_cursor_in(&dir, "Prism Hex", gallery_png(3)).unwrap(),
+            "prism-hex-3",
+            "library keeps every distinct PNG"
+        );
         let lib = cursor_library_in(&dir);
         assert_eq!(lib.len(), 3);
         assert_eq!(lib[0].name, "Prism Hex");
 
         select_cursor_source_in(&dir, &CursorSource::Library("prism-hex".to_string())).unwrap();
-        assert_eq!(cursor_source_in(&dir), CursorSource::Library("prism-hex".to_string()));
+        assert_eq!(
+            cursor_source_in(&dir),
+            CursorSource::Library("prism-hex".to_string())
+        );
         assert_eq!(cursor_variant_index_in(&dir), CURSOR_VARIANTS.len());
         assert_eq!(cursor_source_in(&dir).label(), "Prism Hex");
-        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(default_cursor_size() as u32));
+        assert_eq!(
+            crate::png::visible_px(&saved_cursor_in(&dir).unwrap()),
+            Some(default_cursor_size() as u32)
+        );
 
         // The size slider re-fits the active cursor at once and persists.
         set_cursor_size_in(&dir, 44).unwrap();
         assert_eq!(cursor_size_in(&dir), 44);
         let big = crate::png::decode(&saved_cursor_in(&dir).unwrap()).unwrap();
         assert_eq!((big.w, big.h), (48, 48), "canvas grows with the cursor");
-        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(44));
-        assert!(fs::read_to_string(dir.join("miden.json")).unwrap().contains("\"cursorSize\": 44"));
+        assert_eq!(
+            crate::png::visible_px(&saved_cursor_in(&dir).unwrap()),
+            Some(44)
+        );
+        assert!(fs::read_to_string(dir.join("miden.json"))
+            .unwrap()
+            .contains("\"cursorSize\": 44"));
         assert!(set_cursor_size_in(&dir, 3).is_err());
         assert!(set_cursor_size_in(&dir, 99).is_err());
         // Back to the default size removes the override from miden.json.
         set_cursor_size_in(&dir, default_cursor_size()).unwrap();
-        assert!(!fs::read_to_string(dir.join("miden.json")).unwrap().contains("cursorSize"));
-        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(default_cursor_size() as u32));
+        assert!(!fs::read_to_string(dir.join("miden.json"))
+            .unwrap()
+            .contains("cursorSize"));
+        assert_eq!(
+            crate::png::visible_px(&saved_cursor_in(&dir).unwrap()),
+            Some(default_cursor_size() as u32)
+        );
 
         // Removing an inactive library cursor keeps the active one.
         assert_eq!(remove_library_cursor_in(&dir, "prism-hex-2"), Ok(false));
-        assert_eq!(cursor_source_in(&dir), CursorSource::Library("prism-hex".to_string()));
+        assert_eq!(
+            cursor_source_in(&dir),
+            CursorSource::Library("prism-hex".to_string())
+        );
         // Removing the active one brings the default cursor (anonymous 45) back.
         assert_eq!(remove_library_cursor_in(&dir, "prism-hex"), Ok(true));
         assert_eq!(cursor_source_in(&dir), default_cursor_source());
-        assert_eq!(app_settings_in(&dir).cursor, format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT));
+        assert_eq!(
+            app_settings_in(&dir).cursor,
+            format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT)
+        );
         assert!(has_custom_cursor_in(&dir));
-        assert_eq!(remove_library_cursor_in(&dir, "prism-hex"), Err("unknown cursor."));
+        assert_eq!(
+            remove_library_cursor_in(&dir, "prism-hex"),
+            Err("unknown cursor.")
+        );
         assert_eq!(cursor_library_in(&dir).len(), 1);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -3632,7 +4196,11 @@ mod tests {
         let dir = temp_dir("aurasize");
         fs::create_dir_all(&dir).unwrap();
         let target = default_cursor_size();
-        let big = if target < CURSOR_SIZE_MAX { target + 6 } else { target - 6 };
+        let big = if target < CURSOR_SIZE_MAX {
+            target + 6
+        } else {
+            target - 6
+        };
         select_cursor_source_in(&dir, &CursorSource::Aura).unwrap();
         set_cursor_size_in(&dir, big).unwrap();
         assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
@@ -3643,9 +4211,15 @@ mod tests {
         assert_eq!(cursor_bytes_in(&dir, CURSOR_SLOTS[0]), saved);
         // Picking another cursor uses the new size too.
         select_cursor_source_in(&dir, &CursorSource::Variant(2)).unwrap();
-        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(big as u32));
+        assert_eq!(
+            crate::png::visible_px(&saved_cursor_in(&dir).unwrap()),
+            Some(big as u32)
+        );
         select_cursor_source_in(&dir, &CursorSource::Aura).unwrap();
-        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(big as u32));
+        assert_eq!(
+            crate::png::visible_px(&saved_cursor_in(&dir).unwrap()),
+            Some(big as u32)
+        );
         // Back at the default size Aura is bundled again: no PNG, explicit id.
         set_cursor_size_in(&dir, target).unwrap();
         assert_eq!(cursor_source_in(&dir), CursorSource::Aura);
@@ -3675,7 +4249,10 @@ mod tests {
         assert_eq!(app_settings_in(&dir).fps, 1004);
         set_app_fps_in(&dir, 240).unwrap();
         assert_eq!(app_settings_in(&dir).fps, 240);
-        assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"fps\": 240\n}");
+        assert_eq!(
+            fs::read_to_string(dir.join("miden.json")).unwrap(),
+            "{\n  \"fps\": 240\n}"
+        );
         set_app_fps_in(&dir, 1).unwrap();
         assert_eq!(app_settings_in(&dir).fps, 1, "1 FPS is a valid cap");
         set_app_fps_in(&dir, 240).unwrap();
@@ -3714,7 +4291,10 @@ mod tests {
         assert_eq!(text_size_name(4), "Largest");
         set_app_text_size_in(&dir, 3).unwrap();
         assert_eq!(app_settings_in(&dir).text_size, 3);
-        assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"textSize\": 3\n}");
+        assert_eq!(
+            fs::read_to_string(dir.join("miden.json")).unwrap(),
+            "{\n  \"textSize\": 3\n}"
+        );
         assert!(set_app_text_size_in(&dir, 5).is_err());
         // 0 is no longer a value: Small (the default) removes the override file.
         assert!(set_app_text_size_in(&dir, 0).is_err());
@@ -3733,7 +4313,10 @@ mod tests {
         assert_eq!(app_settings_in(&dir).fps, 1004);
         set_app_font_in(&dir, "montserrat").unwrap();
         assert_eq!(app_settings_in(&dir).font, "Montserrat");
-        assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"font\": \"Montserrat\"\n}");
+        assert_eq!(
+            fs::read_to_string(dir.join("miden.json")).unwrap(),
+            "{\n  \"font\": \"Montserrat\"\n}"
+        );
         set_app_fps_in(&dir, 144).unwrap();
         assert_eq!(app_settings_in(&dir).font, "Montserrat");
         assert_eq!(app_settings_in(&dir).fps, 144);
@@ -3742,10 +4325,16 @@ mod tests {
         // Minimal is a normal non-default choice and is recorded in the file.
         set_app_font_in(&dir, "Minimal").unwrap();
         assert_eq!(app_settings_in(&dir).font, "Minimal");
-        assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"fps\": 144,\n  \"font\": \"Minimal\"\n}");
+        assert_eq!(
+            fs::read_to_string(dir.join("miden.json")).unwrap(),
+            "{\n  \"fps\": 144,\n  \"font\": \"Minimal\"\n}"
+        );
         // Back to Outfit with a custom FPS: only fps stays in the file.
         set_app_font_in(&dir, "Outfit").unwrap();
-        assert_eq!(fs::read_to_string(dir.join("miden.json")).unwrap(), "{\n  \"fps\": 144\n}");
+        assert_eq!(
+            fs::read_to_string(dir.join("miden.json")).unwrap(),
+            "{\n  \"fps\": 144\n}"
+        );
         set_app_fps_in(&dir, 1004).unwrap();
         assert!(!dir.join("miden.json").exists());
         for f in FONTS {
@@ -3762,24 +4351,44 @@ mod tests {
         assert!(!is_font(TINY_PNG));
         assert!(!is_font(b"just some text that is not a font"));
         assert!(is_font(assets::FONT_MINIMAL));
-        assert!(!is_font(&assets::FONT_MINIMAL[..200]), "a truncated font is rejected");
-        assert_eq!(add_custom_font_in(&dir, TINY_PNG, "fake"), Err("not a valid TTF or OTF font file."));
+        assert!(
+            !is_font(&assets::FONT_MINIMAL[..200]),
+            "a truncated font is rejected"
+        );
+        assert_eq!(
+            add_custom_font_in(&dir, TINY_PNG, "fake"),
+            Err("not a valid TTF or OTF font file.")
+        );
 
-        let fitted_minimal = fit_font_to_default(assets::FONT_MINIMAL).unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
+        let fitted_minimal = fit_font_to_default(assets::FONT_MINIMAL)
+            .unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
         let name = add_custom_font_in(&dir, assets::FONT_MINIMAL, "My Display.ttf").unwrap();
         assert_eq!(name, "My Display");
-        let files: Vec<String> = fs::read_dir(fonts_dir_in(&dir)).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
-        assert_eq!(files, vec!["my-display.otf"], "an OTTO font is saved as .otf");
+        let files: Vec<String> = fs::read_dir(fonts_dir_in(&dir))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(
+            files,
+            vec!["my-display.otf"],
+            "an OTTO font is saved as .otf"
+        );
         let list = custom_fonts_in(&dir);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].name, "My Display");
         assert_eq!(fs::read(&list[0].path).unwrap(), fitted_minimal);
         // The same bytes again reuse the saved font instead of duplicating it.
-        assert_eq!(add_custom_font_in(&dir, assets::FONT_MINIMAL, "other name").unwrap(), "My Display");
+        assert_eq!(
+            add_custom_font_in(&dir, assets::FONT_MINIMAL, "other name").unwrap(),
+            "My Display"
+        );
         assert_eq!(custom_fonts_in(&dir).len(), 1);
 
         // A custom font resolves by name and can be the active font.
-        assert_eq!(font_source_in(&dir, "my display"), Some(FontSource::Custom("My Display".to_string())));
+        assert_eq!(
+            font_source_in(&dir, "my display"),
+            Some(FontSource::Custom("My Display".to_string()))
+        );
         set_app_font_in(&dir, "My Display").unwrap();
         assert_eq!(app_settings_in(&dir).font, "My Display");
         assert!(font_names_in(&dir).contains(&"My Display".to_string()));
@@ -3793,7 +4402,10 @@ mod tests {
         assert_eq!(remove_custom_font_in(&dir, "My Display"), Ok(true));
         assert_eq!(app_settings_in(&dir).font, "Outfit");
         assert!(!font_names_in(&dir).contains(&"My Display".to_string()));
-        assert_eq!(remove_custom_font_in(&dir, "My Display"), Err("unknown font."));
+        assert_eq!(
+            remove_custom_font_in(&dir, "My Display"),
+            Err("unknown font.")
+        );
         assert_eq!(remove_custom_font_in(&dir, "Roboto 2"), Ok(false));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -3810,22 +4422,43 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].name, "ABeeZee");
         assert_eq!(list[0].slug, "abeezee");
-        assert!(custom_font_is_cloud_in(&dir, "abeezee"), "cloud origin is marked");
-        assert_eq!(font_source_in(&dir, "abeezee"), Some(FontSource::Custom("ABeeZee".to_string())));
+        assert!(
+            custom_font_is_cloud_in(&dir, "abeezee"),
+            "cloud origin is marked"
+        );
+        assert_eq!(
+            font_source_in(&dir, "abeezee"),
+            Some(FontSource::Custom("ABeeZee".to_string()))
+        );
         // Saving the same cloud font again reuses the exact name.
-        assert_eq!(add_cloud_custom_font_in(&dir, &cloud, "ABeeZee").unwrap(), "ABeeZee");
+        assert_eq!(
+            add_cloud_custom_font_in(&dir, &cloud, "ABeeZee").unwrap(),
+            "ABeeZee"
+        );
         assert_eq!(custom_fonts_in(&dir).len(), 1);
         // Removing the font also removes its cloud and name sidecars.
         assert_eq!(remove_custom_font_in(&dir, "ABeeZee"), Ok(false));
         assert_eq!(custom_fonts_in(&dir).len(), 0);
-        let leftovers: Vec<String> = fs::read_dir(fonts_dir_in(&dir)).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
-        assert!(leftovers.is_empty(), "sidecars are removed too: {leftovers:?}");
+        let leftovers: Vec<String> = fs::read_dir(fonts_dir_in(&dir))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "sidecars are removed too: {leftovers:?}"
+        );
         // A hand-added font keeps its custom origin and name even when the
         // cloud list offers the same bytes.
         let manual = add_custom_font_in(&dir, assets::FONT_MINIMAL, "My Display").unwrap();
         assert_eq!(manual, "My Display");
-        assert_eq!(add_cloud_custom_font_in(&dir, assets::FONT_MINIMAL, "ABeeZee").unwrap(), "My Display");
-        assert!(!custom_font_is_cloud_in(&dir, "My Display"), "hand-added fonts stay custom");
+        assert_eq!(
+            add_cloud_custom_font_in(&dir, assets::FONT_MINIMAL, "ABeeZee").unwrap(),
+            "My Display"
+        );
+        assert!(
+            !custom_font_is_cloud_in(&dir, "My Display"),
+            "hand-added fonts stay custom"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3833,7 +4466,15 @@ mod tests {
     fn numbers_must_follow_json_syntax() {
         assert!(parse_json("{\"a\": -12.5e+3}").is_ok());
         assert!(parse_json("{\"a\": 0.25}").is_ok());
-        for bad in ["{\"a\": 1-2}", "{\"a\": 1e}", "{\"a\": 01}", "{\"a\": 1.}", "{\"a\": -}", "{\"a\": +1}", "{\"a\": 1.2.3}"] {
+        for bad in [
+            "{\"a\": 1-2}",
+            "{\"a\": 1e}",
+            "{\"a\": 01}",
+            "{\"a\": 1.}",
+            "{\"a\": -}",
+            "{\"a\": +1}",
+            "{\"a\": 1.2.3}",
+        ] {
             assert!(parse_json(bad).is_err(), "{bad} must be rejected");
         }
     }
@@ -3841,7 +4482,9 @@ mod tests {
     #[test]
     fn base64_round_trips() {
         for len in 0..8 {
-            let data: Vec<u8> = (0..len as u8).map(|i| i.wrapping_mul(37).wrapping_add(11)).collect();
+            let data: Vec<u8> = (0..len as u8)
+                .map(|i| i.wrapping_mul(37).wrapping_add(11))
+                .collect();
             let encoded = b64_encode(&data);
             assert_eq!(encoded.len() % 4, 0);
             assert_eq!(b64_decode(&encoded).unwrap(), data);
@@ -3875,8 +4518,14 @@ mod tests {
         let slug_b = add_library_cursor_in(&dir, "Aqua Ring", gallery_png(8)).unwrap();
         set_cursor_size_in(&dir, 40).unwrap();
         select_cursor_source_in(&dir, &CursorSource::Library(slug_a.clone())).unwrap();
-        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(40));
-        assert_eq!((slug_a.as_str(), slug_b.as_str()), ("prism-hex", "aqua-ring"));
+        assert_eq!(
+            crate::png::visible_px(&saved_cursor_in(&dir).unwrap()),
+            Some(40)
+        );
+        assert_eq!(
+            (slug_a.as_str(), slug_b.as_str()),
+            ("prism-hex", "aqua-ring")
+        );
 
         let active_png = saved_cursor_in(&dir).unwrap();
         let text = export_bundle_in(&dir);
@@ -3914,12 +4563,25 @@ mod tests {
         assert!(!s.overlay);
         assert_eq!(s.cursor_size, 40);
         assert_eq!(s.cursor, "l:prism-hex");
-        assert_eq!(cursor_source_in(&dir), CursorSource::Library("prism-hex".to_string()));
-        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(40));
+        assert_eq!(
+            cursor_source_in(&dir),
+            CursorSource::Library("prism-hex".to_string())
+        );
+        assert_eq!(
+            crate::png::visible_px(&saved_cursor_in(&dir).unwrap()),
+            Some(40)
+        );
         assert_eq!(cursor_library_in(&dir).len(), 2);
         assert_eq!(custom_fonts_in(&dir).len(), 1);
-        assert_eq!(effective_flags_in(&dir)[0].value, Value::Text("True".to_string()));
-        assert_eq!(export_bundle_in(&dir), text, "export, import and export again give the same file");
+        assert_eq!(
+            effective_flags_in(&dir)[0].value,
+            Value::Text("True".to_string())
+        );
+        assert_eq!(
+            export_bundle_in(&dir),
+            text,
+            "export, import and export again give the same file"
+        );
 
         // A bundle with nulls brings the defaults back for those parts.
         let default_bundle = "{\"fps\": 1004, \"cursor\": null, \"font\": null, \"clientSettings\": null, \"cursorSize\": 8}";
@@ -3927,18 +4589,30 @@ mod tests {
         let s = app_settings_in(&dir);
         assert_eq!(s.fps, 1004);
         assert_eq!(s.font, "Outfit");
-        assert_eq!(s.cursor, format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT));
+        assert_eq!(
+            s.cursor,
+            format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT)
+        );
         assert_eq!(s.cursor_size, 8);
         assert_eq!(cursor_source_in(&dir), default_cursor_source());
-        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(8));
+        assert_eq!(
+            crate::png::visible_px(&saved_cursor_in(&dir).unwrap()),
+            Some(8)
+        );
         assert!(!settings_custom_in(&dir));
         // Without a cursorSize the bundle keeps the saved size, so a null
         // cursor becomes the default cursor at that size.
         set_cursor_size_in(&dir, 30).unwrap();
         apply_bundle_in(&dir, &parse_bundle("{\"cursor\": null}").unwrap()).unwrap();
-        assert_eq!(app_settings_in(&dir).cursor, format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT));
+        assert_eq!(
+            app_settings_in(&dir).cursor,
+            format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT)
+        );
         assert_eq!(cursor_source_in(&dir), default_cursor_source());
-        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(30));
+        assert_eq!(
+            crate::png::visible_px(&saved_cursor_in(&dir).unwrap()),
+            Some(30)
+        );
         set_cursor_size_in(&dir, 8).unwrap();
         assert!(has_custom_cursor_in(&dir));
 
@@ -3948,20 +4622,34 @@ mod tests {
         let parsed = parse_bundle(&legacy).unwrap();
         assert_eq!(parsed.cursor, CursorPart::Png(gallery_png(4).to_vec()));
         apply_bundle_in(&dir, &parsed).unwrap();
-        assert_eq!(cursor_source_in(&dir), CursorSource::Library("imported".to_string()));
-        assert_eq!(crate::png::visible_px(&saved_cursor_in(&dir).unwrap()), Some(cursor_size_in(&dir) as u32));
+        assert_eq!(
+            cursor_source_in(&dir),
+            CursorSource::Library("imported".to_string())
+        );
+        assert_eq!(
+            crate::png::visible_px(&saved_cursor_in(&dir).unwrap()),
+            Some(cursor_size_in(&dir) as u32)
+        );
 
         // Bad bundles are rejected whole, with nothing written.
         let font_b64 = b64_encode(assets::FONT_MINIMAL);
         let good_png = b64_encode(gallery_png(2));
-        let bad_font = format!("{{\"fonts\": [{{\"name\": \"x\", \"data\": \"{}\"}}]}}", b64_encode(TINY_PNG));
-        let bad_lib = format!("{{\"cursorLibrary\": [{{\"name\": \"x\", \"data\": \"{}\"}}]}}", b64_encode(b"nope"));
+        let bad_font = format!(
+            "{{\"fonts\": [{{\"name\": \"x\", \"data\": \"{}\"}}]}}",
+            b64_encode(TINY_PNG)
+        );
+        let bad_lib = format!(
+            "{{\"cursorLibrary\": [{{\"name\": \"x\", \"data\": \"{}\"}}]}}",
+            b64_encode(b"nope")
+        );
         let bad_size = "{\"cursorSize\": 5}";
         let bad_source = "{\"cursorSource\": \"v:99\"}";
         let good_font = format!("{{\"fonts\": [{{\"name\": \"Bebas Neue\", \"data\": \"{font_b64}\"}}], \"font\": \"Bebas Neue\"}}");
         let known_font = parse_bundle(&good_font).unwrap();
         assert_eq!(known_font.font, FontPart::Named("Bebas Neue".to_string()));
-        let good_lib = format!("{{\"cursorLibrary\": [{{\"name\": \"Aqua Ring\", \"data\": \"{good_png}\"}}]}}");
+        let good_lib = format!(
+            "{{\"cursorLibrary\": [{{\"name\": \"Aqua Ring\", \"data\": \"{good_png}\"}}]}}"
+        );
         assert_eq!(parse_bundle(&good_lib).unwrap().cursor_library.len(), 1);
         for bad in [
             "not json".to_string(),
@@ -3985,7 +4673,8 @@ mod tests {
             assert!(parse_bundle(&bad).is_err(), "must reject: {bad}");
         }
         // Unknown extra fields are ignored; a partial bundle applies its part.
-        let partial = parse_bundle("{\"app\": \"Miden\", \"version\": \"9\", \"fps\": 144}").unwrap();
+        let partial =
+            parse_bundle("{\"app\": \"Miden\", \"version\": \"9\", \"fps\": 144}").unwrap();
         assert_eq!(
             partial,
             Bundle {
@@ -4021,8 +4710,14 @@ mod tests {
         let other_font: &[u8] = assets::FONT_OUTFIT;
         // Local state: a "Bebas Neue" made from Minimal, and a saved
         // "prism-hex" cursor that is gallery image 3.
-        assert_eq!(add_custom_font_in(&dir, assets::FONT_MINIMAL, "Bebas Neue").unwrap(), "Bebas Neue");
-        assert_eq!(add_library_cursor_in(&dir, "prism-hex", gallery_png(3)).unwrap(), "prism-hex");
+        assert_eq!(
+            add_custom_font_in(&dir, assets::FONT_MINIMAL, "Bebas Neue").unwrap(),
+            "Bebas Neue"
+        );
+        assert_eq!(
+            add_library_cursor_in(&dir, "prism-hex", gallery_png(3)).unwrap(),
+            "prism-hex"
+        );
         // A bundle with another font named "Bebas Neue" and another cursor
         // named "prism-hex" (gallery image 8).
         let text = format!(
@@ -4033,12 +4728,27 @@ mod tests {
         );
         apply_bundle_in(&dir, &parse_bundle(&text).unwrap()).unwrap();
         let s = app_settings_in(&dir);
-        assert_eq!(s.font, "Bebas Neue 2", "the imported font is activated, not the local one");
+        assert_eq!(
+            s.font, "Bebas Neue 2",
+            "the imported font is activated, not the local one"
+        );
         assert_eq!(custom_fonts_in(&dir).len(), 2);
-        assert_eq!(s.cursor, "l:prism-hex-2", "the imported cursor is activated, not the local one");
-        assert_eq!(library_cursor_bytes_in(&dir, "prism-hex-2").as_deref(), Some(gallery_png(8)));
-        assert_eq!(library_cursor_bytes_in(&dir, "prism-hex").as_deref(), Some(gallery_png(3)));
-        assert_eq!(cursor_source_in(&dir), CursorSource::Library("prism-hex-2".to_string()));
+        assert_eq!(
+            s.cursor, "l:prism-hex-2",
+            "the imported cursor is activated, not the local one"
+        );
+        assert_eq!(
+            library_cursor_bytes_in(&dir, "prism-hex-2").as_deref(),
+            Some(gallery_png(8))
+        );
+        assert_eq!(
+            library_cursor_bytes_in(&dir, "prism-hex").as_deref(),
+            Some(gallery_png(3))
+        );
+        assert_eq!(
+            cursor_source_in(&dir),
+            CursorSource::Library("prism-hex-2".to_string())
+        );
         // The same bundle without local collisions keeps the plain names.
         reset_all_in(&dir).unwrap();
         apply_bundle_in(&dir, &parse_bundle(&text).unwrap()).unwrap();
@@ -4073,12 +4783,24 @@ mod tests {
         let export = export_bundle_in(&dir);
         assert!(!export.contains(".cloud"));
         let bundle = parse_bundle(&export).unwrap();
-        assert!(matches!(bundle.cursor, CursorPart::Png(_)), "active cloud cursor PNG is in the bundle");
-        assert_eq!(bundle.cursor_source.as_deref(), Some(format!("l:{slug}").as_str()));
+        assert!(
+            matches!(bundle.cursor, CursorPart::Png(_)),
+            "active cloud cursor PNG is in the bundle"
+        );
+        assert_eq!(
+            bundle.cursor_source.as_deref(),
+            Some(format!("l:{slug}").as_str())
+        );
         assert_eq!(bundle.font, FontPart::Named(font_name.clone()));
         assert_eq!(bundle.cursor_library.len(), 2);
-        assert!(bundle.cursor_library.iter().any(|(n, _, c)| n == &slug && *c));
-        assert!(bundle.cursor_library.iter().any(|(n, _, c)| n == &custom_slug && !*c));
+        assert!(bundle
+            .cursor_library
+            .iter()
+            .any(|(n, _, c)| n == &slug && *c));
+        assert!(bundle
+            .cursor_library
+            .iter()
+            .any(|(n, _, c)| n == &custom_slug && !*c));
         assert_eq!(bundle.fonts.len(), 1);
         assert!(bundle.fonts[0].2);
         assert_eq!(bundle.text_size, Some(TEXT_SIZE_DEFAULT));
@@ -4091,12 +4813,17 @@ mod tests {
             s.insert("bebas-neue".to_string());
         }
         assert!(cursor_library_in(&dir).iter().all(|e| e.slug != slug));
-        assert!(cursor_library_in(&dir).iter().any(|e| e.slug == custom_slug));
+        assert!(cursor_library_in(&dir)
+            .iter()
+            .any(|e| e.slug == custom_slug));
         assert!(custom_fonts_in(&dir).is_empty());
         // Export still carries everything saved, hidden cloud items included
         // (marked cloud), so a profile moved to another PC keeps them too.
         let hidden_export = parse_bundle(&export_bundle_in(&dir)).unwrap();
-        assert!(hidden_export.cursor_library.iter().any(|(n, _, c)| n == &slug && *c));
+        assert!(hidden_export
+            .cursor_library
+            .iter()
+            .any(|(n, _, c)| n == &slug && *c));
         assert_eq!(hidden_export.fonts.len(), 1);
         assert!(hidden_export.fonts[0].2);
         assert!(library_cursor_bytes_in(&dir, &slug).is_some());
@@ -4104,7 +4831,10 @@ mod tests {
         assert!(cursor_library_in(&dir).iter().any(|e| e.slug == slug));
         assert_eq!(custom_fonts_in(&dir).len(), 1);
         // Saving the same cloud item again reuses the file instead of duplicating.
-        assert_eq!(add_cloud_library_cursor_in(&dir, "Cursor by Alice", png).unwrap(), slug);
+        assert_eq!(
+            add_cloud_library_cursor_in(&dir, "Cursor by Alice", png).unwrap(),
+            slug
+        );
         assert_eq!(cursor_library_all_in(&dir).len(), 2);
 
         // Export -> Import on a fresh profile keeps bytes, names and cloud flags.
@@ -4150,15 +4880,30 @@ mod tests {
         assert!(ldir.join("anonymous-45.png").is_file());
         assert!(!ldir.join("anonymous-45.cloud").exists());
         assert!(ldir.join("anonymous-45-2.cloud").is_file());
-        assert_eq!(library_cursor_bytes_in(&dir, "anonymous-45-2").as_deref(), Some(png));
-        assert_eq!(library_cursor_bytes_in(&dir, "gemmakujo-2").as_deref(), Some(gallery_png(6)));
+        assert_eq!(
+            library_cursor_bytes_in(&dir, "anonymous-45-2").as_deref(),
+            Some(png)
+        );
+        assert_eq!(
+            library_cursor_bytes_in(&dir, "gemmakujo-2").as_deref(),
+            Some(gallery_png(6))
+        );
         let entries = cursor_library_in(&dir);
-        assert!(entries.iter().all(|e| !e.name.to_ascii_lowercase().contains("cursor by")), "{entries:?}");
+        assert!(
+            entries
+                .iter()
+                .all(|e| !e.name.to_ascii_lowercase().contains("cursor by")),
+            "{entries:?}"
+        );
         assert!(entries.iter().any(|e| e.name == "Anonymous 45 2"));
         let s = app_settings_in(&dir);
         assert_eq!(s.cursor, "l:gemmakujo-2");
         assert_eq!(s.favorite_cursors, vec!["l:anonymous-45-2", "aura"]);
-        assert_eq!(migrate_cursor_names_in(&dir), 0, "a second pass changes nothing");
+        assert_eq!(
+            migrate_cursor_names_in(&dir),
+            0,
+            "a second pass changes nothing"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4172,20 +4917,32 @@ mod tests {
         fs::write(&old_png, gallery_png(4)).unwrap();
         fs::write(cursor_cloud_marker_in(&dir, "anonymous-45"), b"cloud").unwrap();
         // Fit first so the tail stays on the file (an unfitted CFF font is rebuilt).
-        let mut old_default_bytes = fit_font_to_default(assets::FONT_MINIMAL).unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
+        let mut old_default_bytes = fit_font_to_default(assets::FONT_MINIMAL)
+            .unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
         old_default_bytes.extend_from_slice(b"-old-black-ops");
         let _ = add_cloud_custom_font_in(&dir, &old_default_bytes, "black-ops-one").unwrap();
         let dir_fonts = fonts_dir_in(&dir);
         let cloud_font = custom_fonts_all_in(&dir)[0].clone();
         fs::write(font_name_marker_in(&dir, &cloud_font.slug), "Black Ops One").unwrap();
-        assert_eq!(add_cloud_custom_font_in(&dir, assets::FONT_OUTFIT, "Outfit").unwrap(), "Outfit");
+        assert_eq!(
+            add_cloud_custom_font_in(&dir, assets::FONT_OUTFIT, "Outfit").unwrap(),
+            "Outfit"
+        );
         // A normal cloud font and a hand-imported anonymous 45 stay.
         let kept_font = add_cloud_custom_font_in(&dir, assets::FONT_MINIMAL, "Kumbh Sans").unwrap();
         let mut s = AppSettings::default();
         s.cursor = "l:anonymous-45".to_string();
-        s.favorite_cursors = vec!["v:17".to_string(), "l:anonymous-45".to_string(), "v:18".to_string()];
+        s.favorite_cursors = vec![
+            "v:17".to_string(),
+            "l:anonymous-45".to_string(),
+            "v:18".to_string(),
+        ];
         s.font = "Black Ops One".to_string();
-        s.favorite_fonts = vec!["Black Ops One".to_string(), "Outfit".to_string(), "Kumbh Sans".to_string()];
+        s.favorite_fonts = vec![
+            "Black Ops One".to_string(),
+            "Outfit".to_string(),
+            "Kumbh Sans".to_string(),
+        ];
         write_app_settings_in(&dir, &s).unwrap();
 
         assert!(migrate_builtin_cloud_items_in(&dir) >= 3);
@@ -4193,42 +4950,84 @@ mod tests {
         assert!(!cursor_cloud_marker_in(&dir, "anonymous-45").exists());
         assert!(!dir_fonts.join(format!("{}.ttf", cloud_font.slug)).exists());
         assert!(!dir_fonts.join(format!("{}.otf", cloud_font.slug)).exists());
-        assert!(!dir_fonts.join(format!("{}.cloud", cloud_font.slug)).exists());
-        assert!(!dir_fonts.join("outfit-2.ttf").exists(), "the old cloud Outfit copy is gone");
+        assert!(!dir_fonts
+            .join(format!("{}.cloud", cloud_font.slug))
+            .exists());
+        assert!(
+            !dir_fonts.join("outfit-2.ttf").exists(),
+            "the old cloud Outfit copy is gone"
+        );
         assert!(!dir_fonts.join("outfit-2.cloud").exists());
         let names: Vec<String> = custom_fonts_in(&dir).into_iter().map(|f| f.name).collect();
-        assert_eq!(names, vec![kept_font.clone()], "only the non-built-in cloud font stays");
+        assert_eq!(
+            names,
+            vec![kept_font.clone()],
+            "only the non-built-in cloud font stays"
+        );
         let s = app_settings_in(&dir);
-        assert_eq!(s.cursor, format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT));
-        assert_eq!(s.favorite_cursors, vec!["v:17".to_string(), "v:18".to_string()]);
+        assert_eq!(
+            s.cursor,
+            format!("v:{}", crate::assets::DEFAULT_CURSOR_VARIANT)
+        );
+        assert_eq!(
+            s.favorite_cursors,
+            vec!["v:17".to_string(), "v:18".to_string()]
+        );
         assert_eq!(s.font, "Outfit");
         assert_eq!(font_source_in(&dir, &s.font), Some(FontSource::Outfit));
-        assert_eq!(s.favorite_fonts, vec!["Outfit".to_string(), "Kumbh Sans".to_string()]);
-        assert_eq!(migrate_builtin_cloud_items_in(&dir), 0, "a second pass changes nothing");
+        assert_eq!(
+            s.favorite_fonts,
+            vec!["Outfit".to_string(), "Kumbh Sans".to_string()]
+        );
+        assert_eq!(
+            migrate_builtin_cloud_items_in(&dir),
+            0,
+            "a second pass changes nothing"
+        );
 
         // An old bundled profile with Black Ops One active moves to Outfit too.
         // Write the raw file: the unknown font name is dropped by the settings reader.
-        fs::write(dir.join("miden.json"), "{\n  \"font\": \"Black Ops One\",\n  \"favoriteFonts\": [\"Black Ops One\"]\n}").unwrap();
+        fs::write(
+            dir.join("miden.json"),
+            "{\n  \"font\": \"Black Ops One\",\n  \"favoriteFonts\": [\"Black Ops One\"]\n}",
+        )
+        .unwrap();
         assert!(migrate_builtin_cloud_items_in(&dir) >= 1);
         let text = fs::read_to_string(dir.join("miden.json")).unwrap();
-        assert!(!text.contains("Black Ops One") && !text.contains("\"font\""), "{text}");
+        assert!(
+            !text.contains("Black Ops One") && !text.contains("\"font\""),
+            "{text}"
+        );
         let s = app_settings_in(&dir);
         assert_eq!(s.font, "Outfit");
         assert_eq!(s.favorite_fonts, vec!["Outfit".to_string()]);
 
         // A hand-imported font named Black Ops One has no cloud marker and stays.
-        let mut hand_bytes = fit_font_to_default(assets::FONT_MINIMAL).unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
+        let mut hand_bytes = fit_font_to_default(assets::FONT_MINIMAL)
+            .unwrap_or_else(|| assets::FONT_MINIMAL.to_vec());
         hand_bytes.extend_from_slice(b"-hand-black-ops");
-        assert_eq!(add_custom_font_in(&dir, &hand_bytes, "Black Ops One").unwrap(), "Black Ops One");
+        assert_eq!(
+            add_custom_font_in(&dir, &hand_bytes, "Black Ops One").unwrap(),
+            "Black Ops One"
+        );
         let mut s = AppSettings::default();
         s.font = "Black Ops One".to_string();
         s.favorite_fonts = vec!["Black Ops One".to_string()];
         write_app_settings_in(&dir, &s).unwrap();
-        assert_eq!(migrate_builtin_cloud_items_in(&dir), 0, "a hand-imported Black Ops One stays active");
+        assert_eq!(
+            migrate_builtin_cloud_items_in(&dir),
+            0,
+            "a hand-imported Black Ops One stays active"
+        );
         let s = app_settings_in(&dir);
         assert_eq!(s.font, "Black Ops One");
-        assert_eq!(font_source_in(&dir, &s.font), Some(FontSource::Custom("Black Ops One".to_string())));
-        assert!(custom_fonts_all_in(&dir).iter().any(|f| f.name == "Black Ops One"));
+        assert_eq!(
+            font_source_in(&dir, &s.font),
+            Some(FontSource::Custom("Black Ops One".to_string()))
+        );
+        assert!(custom_fonts_all_in(&dir)
+            .iter()
+            .any(|f| f.name == "Black Ops One"));
 
         // A hand-imported cursor named anonymous 45 has no cloud marker and stays.
         let custom_png = cursor_library_dir_in(&dir).join("anonymous-45.png");
@@ -4239,7 +5038,10 @@ mod tests {
         write_app_settings_in(&dir, &s).unwrap();
         assert_eq!(migrate_builtin_cloud_items_in(&dir), 0);
         assert!(custom_png.is_file());
-        assert_eq!(cursor_source_in(&dir), CursorSource::Library("anonymous-45".to_string()));
+        assert_eq!(
+            cursor_source_in(&dir),
+            CursorSource::Library("anonymous-45".to_string())
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4255,9 +5057,14 @@ mod tests {
         reset_all_in(&dir).unwrap();
         assert_eq!(app_settings_in(&dir).text_size, TEXT_SIZE_DEFAULT);
         assert_eq!(TEXT_SIZE_DEFAULT, 1);
-        assert!(!dir.join("miden.json").exists(), "Small is the default and needs no override");
+        assert!(
+            !dir.join("miden.json").exists(),
+            "Small is the default and needs no override"
+        );
         assert!(cursor_library_in(&dir).is_empty());
-        assert!(fs::read_dir(dir.join("cursors/library")).map(|mut d| d.next().is_none()).unwrap_or(true));
+        assert!(fs::read_dir(dir.join("cursors/library"))
+            .map(|mut d| d.next().is_none())
+            .unwrap_or(true));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4266,13 +5073,40 @@ mod tests {
         let _hidden = hidden_guard();
         let dir = temp_dir("favorites");
         fs::create_dir_all(&dir).unwrap();
-        set_cursor_favorites_in(&dir, &["l:aura".to_string(), "v:02".to_string(), "v:2".to_string(), "v:0".to_string(), "bad".to_string(), "v:2".to_string()]).unwrap();
-        set_font_favorites_in(&dir, &["Minimal".to_string(), " Roboto ".to_string(), "roboto".to_string(), "".to_string()]).unwrap();
+        set_cursor_favorites_in(
+            &dir,
+            &[
+                "l:aura".to_string(),
+                "v:02".to_string(),
+                "v:2".to_string(),
+                "v:0".to_string(),
+                "bad".to_string(),
+                "v:2".to_string(),
+            ],
+        )
+        .unwrap();
+        set_font_favorites_in(
+            &dir,
+            &[
+                "Minimal".to_string(),
+                " Roboto ".to_string(),
+                "roboto".to_string(),
+                "".to_string(),
+            ],
+        )
+        .unwrap();
         let s = app_settings_in(&dir);
-        assert_eq!(s.favorite_cursors, vec!["l:aura", "v:2"], "invalid ids like v:0, v:02 and bad are dropped and duplicates removed");
+        assert_eq!(
+            s.favorite_cursors,
+            vec!["l:aura", "v:2"],
+            "invalid ids like v:0, v:02 and bad are dropped and duplicates removed"
+        );
         assert_eq!(s.favorite_fonts, vec!["Minimal", "Roboto"]);
         let text = fs::read_to_string(dir.join("miden.json")).unwrap();
-        assert!(text.contains("\"favoriteCursors\"") && text.contains("\"favoriteFonts\""), "{text}");
+        assert!(
+            text.contains("\"favoriteCursors\"") && text.contains("\"favoriteFonts\""),
+            "{text}"
+        );
         // A fresh read keeps both lists (restart-safe persistence).
         assert_eq!(app_settings_in(&dir).favorite_cursors, s.favorite_cursors);
         assert_eq!(app_settings_in(&dir).favorite_fonts, s.favorite_fonts);
@@ -4294,7 +5128,8 @@ mod tests {
         let mut out = vec![0u8; 218];
         out[0..4].copy_from_slice(b"OTTO");
         out[4..6].copy_from_slice(&3u16.to_be_bytes());
-        let tables: [(&[u8; 4], usize, usize); 3] = [(b"OS/2", 64, 96), (b"cmap", 160, 4), (b"head", 164, 54)];
+        let tables: [(&[u8; 4], usize, usize); 3] =
+            [(b"OS/2", 64, 96), (b"cmap", 160, 4), (b"head", 164, 54)];
         for (i, (tag, off, len)) in tables.iter().enumerate() {
             let rec = 12 + i * 16;
             out[rec..rec + 4].copy_from_slice(*tag);
@@ -4328,9 +5163,19 @@ mod tests {
         assert_eq!(font_upm(&fitted), 1210);
         let (_, os2, _) = font_table(&fitted, b"OS/2").unwrap();
         let ratio = be16(&fitted, os2 + 88).unwrap() as f32 / font_upm(&fitted) as f32;
-        assert!((ratio - 0.694).abs() < 0.002, "cap ratio matches Outfit: {ratio}");
-        assert_eq!(font_checksum(&fitted), 0xB1B0_AFBA, "font checksum stays valid");
-        assert!(fit_font_to_default(&fitted).is_none(), "a fitted font is stable");
+        assert!(
+            (ratio - 0.694).abs() < 0.002,
+            "cap ratio matches Outfit: {ratio}"
+        );
+        assert_eq!(
+            font_checksum(&fitted),
+            0xB1B0_AFBA,
+            "font checksum stays valid"
+        );
+        assert!(
+            fit_font_to_default(&fitted).is_none(),
+            "a fitted font is stable"
+        );
         assert!(fit_font_to_default(b"not a font").is_none());
 
         // A real CFF OpenType font (Minimal with a taller cap height) also gets
@@ -4340,8 +5185,15 @@ mod tests {
         cff_tall[os2 + 88..os2 + 90].copy_from_slice(&840u16.to_be_bytes());
         let fitted_cff = fit_font_to_default(&cff_tall).expect("a taller CFF font is fitted");
         assert_eq!(font_upm(&fitted_cff), 1210);
-        assert!(is_font(&fitted_cff), "the rebuilt sfnt keeps every required table");
-        assert_eq!(font_checksum(&fitted_cff), 0xB1B0_AFBA, "the rebuilt font checksum is valid");
+        assert!(
+            is_font(&fitted_cff),
+            "the rebuilt sfnt keeps every required table"
+        );
+        assert_eq!(
+            font_checksum(&fitted_cff),
+            0xB1B0_AFBA,
+            "the rebuilt font checksum is valid"
+        );
         let (_, cff_off, cff_len) = font_table(&fitted_cff, b"CFF ").unwrap();
         let cff = &fitted_cff[cff_off..cff_off + cff_len];
         let hdr = cff[2] as usize;
@@ -4349,14 +5201,32 @@ mod tests {
         assert_eq!(names.len(), 1);
         let (_, tops) = cff_index(cff, name_end).unwrap();
         let entries = cff_parse_dict(&cff[tops[0].0..tops[0].1]).unwrap();
-        let fm = entries.iter().find(|e| e.op == 0x0c07).expect("CFF FontMatrix is written");
+        let fm = entries
+            .iter()
+            .find(|e| e.op == 0x0c07)
+            .expect("CFF FontMatrix is written");
         assert_eq!(fm.nums.len(), 6);
-        assert!((fm.nums[0] - 1.0 / 1210.0).abs() < 1e-6, "FontMatrix x scale is 1/unitsPerEm");
-        assert!((fm.nums[3] - 1.0 / 1210.0).abs() < 1e-6, "FontMatrix y scale is 1/unitsPerEm");
-        assert_eq!((fm.nums[1], fm.nums[2], fm.nums[4], fm.nums[5]), (0.0, 0.0, 0.0, 0.0));
+        assert!(
+            (fm.nums[0] - 1.0 / 1210.0).abs() < 1e-6,
+            "FontMatrix x scale is 1/unitsPerEm"
+        );
+        assert!(
+            (fm.nums[3] - 1.0 / 1210.0).abs() < 1e-6,
+            "FontMatrix y scale is 1/unitsPerEm"
+        );
+        assert_eq!(
+            (fm.nums[1], fm.nums[2], fm.nums[4], fm.nums[5]),
+            (0.0, 0.0, 0.0, 0.0)
+        );
         let cff_ratio = font_cap_ratio(&fitted_cff).unwrap();
-        assert!((cff_ratio - 0.694).abs() < 0.002, "CFF cap ratio matches Outfit: {cff_ratio}");
-        assert!(fit_font_to_default(&fitted_cff).is_none(), "a fitted CFF font is stable");
+        assert!(
+            (cff_ratio - 0.694).abs() < 0.002,
+            "CFF cap ratio matches Outfit: {cff_ratio}"
+        );
+        assert!(
+            fit_font_to_default(&fitted_cff).is_none(),
+            "a fitted CFF font is stable"
+        );
 
         // Added fonts are stored fitted, deduplicate by fitted bytes, and old
         // saved fonts are refitted in place.
@@ -4369,8 +5239,15 @@ mod tests {
         assert_eq!(custom_fonts_in(&dir).len(), 1);
         fs::write(fonts_dir_in(&dir).join("legacy.ttf"), &raw).unwrap();
         assert_eq!(refit_custom_fonts_in(&dir), 1);
-        assert_eq!(font_upm(&fs::read(fonts_dir_in(&dir).join("legacy.ttf")).unwrap()), 1210);
-        assert_eq!(refit_custom_fonts_in(&dir), 0, "a second pass changes nothing");
+        assert_eq!(
+            font_upm(&fs::read(fonts_dir_in(&dir).join("legacy.ttf")).unwrap()),
+            1210
+        );
+        assert_eq!(
+            refit_custom_fonts_in(&dir),
+            0,
+            "a second pass changes nothing"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

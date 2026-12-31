@@ -1,7 +1,12 @@
 //! Windows bindings used by Miden: processes, registry, ACL folder locks, shell.
 //! Everything talks to the system DLLs directly; there are no external crates.
 
-#![allow(non_snake_case, non_camel_case_types, dead_code, clippy::missing_safety_doc)]
+#![allow(
+    non_snake_case,
+    non_camel_case_types,
+    dead_code,
+    clippy::missing_safety_doc
+)]
 
 use std::ffi::c_void;
 use std::mem::size_of;
@@ -160,24 +165,69 @@ extern "system" {
     pub fn GetModuleFileNameW(hModule: Hmodule, lpFilename: *mut u16, nSize: u32) -> u32;
     pub fn GetLastError() -> u32;
     pub fn CloseHandle(hObject: Handle) -> Bool;
-    pub fn CreateFileW(lpFileName: *const u16, dwDesiredAccess: u32, dwShareMode: u32, lpSecurityAttributes: *const c_void, dwCreationDisposition: u32, dwFlagsAndAttributes: u32, hTemplateFile: Handle) -> Handle;
-    pub fn ReadFile(hFile: Handle, lpBuffer: *mut c_void, nNumberOfBytesToRead: u32, lpNumberOfBytesRead: *mut u32, lpOverlapped: *mut c_void) -> Bool;
-    pub fn WriteFile(hFile: Handle, lpBuffer: *const c_void, nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: *mut u32, lpOverlapped: *mut c_void) -> Bool;
+    pub fn CreateFileW(
+        lpFileName: *const u16,
+        dwDesiredAccess: u32,
+        dwShareMode: u32,
+        lpSecurityAttributes: *const c_void,
+        dwCreationDisposition: u32,
+        dwFlagsAndAttributes: u32,
+        hTemplateFile: Handle,
+    ) -> Handle;
+    pub fn ReadFile(
+        hFile: Handle,
+        lpBuffer: *mut c_void,
+        nNumberOfBytesToRead: u32,
+        lpNumberOfBytesRead: *mut u32,
+        lpOverlapped: *mut c_void,
+    ) -> Bool;
+    pub fn WriteFile(
+        hFile: Handle,
+        lpBuffer: *const c_void,
+        nNumberOfBytesToWrite: u32,
+        lpNumberOfBytesWritten: *mut u32,
+        lpOverlapped: *mut c_void,
+    ) -> Bool;
     pub fn GetFileSizeEx(hFile: Handle, lpFileSize: *mut i64) -> Bool;
     pub fn GetFileAttributesW(lpFileName: *const u16) -> u32;
     pub fn SetFileAttributesW(lpFileName: *const u16, dwFileAttributes: u32) -> Bool;
     pub fn DeleteFileW(lpFileName: *const u16) -> Bool;
-    pub fn MoveFileExW(lpExistingFileName: *const u16, lpNewFileName: *const u16, dwFlags: u32) -> Bool;
+    pub fn MoveFileExW(
+        lpExistingFileName: *const u16,
+        lpNewFileName: *const u16,
+        dwFlags: u32,
+    ) -> Bool;
     pub fn CreateDirectoryW(lpPathName: *const u16, lpSecurityAttributes: *const c_void) -> Bool;
     pub fn GetCurrentProcess() -> Handle;
     pub fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: Bool, dwProcessId: u32) -> Handle;
-    pub fn QueryFullProcessImageNameW(hProcess: Handle, dwFlags: u32, lpExeName: *mut u16, lpdwSize: *mut u32) -> Bool;
+    pub fn QueryFullProcessImageNameW(
+        hProcess: Handle,
+        dwFlags: u32,
+        lpExeName: *mut u16,
+        lpdwSize: *mut u32,
+    ) -> Bool;
     pub fn SetPriorityClass(hProcess: Handle, dwPriorityClass: u32) -> Bool;
-    pub fn SetProcessInformation(hProcess: Handle, ProcessInformationClass: u32, ProcessInformation: *mut c_void, ProcessInformationSize: u32) -> Bool;
+    pub fn SetProcessInformation(
+        hProcess: Handle,
+        ProcessInformationClass: u32,
+        ProcessInformation: *mut c_void,
+        ProcessInformationSize: u32,
+    ) -> Bool;
     pub fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> Handle;
     pub fn Process32FirstW(hSnapshot: Handle, lppe: *mut ProcessEntry32W) -> Bool;
     pub fn Process32NextW(hSnapshot: Handle, lppe: *mut ProcessEntry32W) -> Bool;
-    pub fn CreateProcessW(lpApplicationName: *const u16, lpCommandLine: *mut u16, lpProcessAttributes: *const c_void, lpThreadAttributes: *const c_void, bInheritHandles: Bool, dwCreationFlags: u32, lpEnvironment: *const c_void, lpCurrentDirectory: *const u16, lpStartupInfo: *mut StartupInfoW, lpProcessInformation: *mut ProcessInformation) -> Bool;
+    pub fn CreateProcessW(
+        lpApplicationName: *const u16,
+        lpCommandLine: *mut u16,
+        lpProcessAttributes: *const c_void,
+        lpThreadAttributes: *const c_void,
+        bInheritHandles: Bool,
+        dwCreationFlags: u32,
+        lpEnvironment: *const c_void,
+        lpCurrentDirectory: *const u16,
+        lpStartupInfo: *mut StartupInfoW,
+        lpProcessInformation: *mut ProcessInformation,
+    ) -> Bool;
     pub fn Sleep(dwMilliseconds: u32);
     pub fn GetSystemTimeAsFileTime(lpSystemTimeAsFileTime: *mut FilTime);
     pub fn LoadLibraryW(lpLibFileName: *const u16) -> Hmodule;
@@ -185,37 +235,145 @@ extern "system" {
     pub fn LocalFree(hMem: *mut c_void) -> *mut c_void;
     pub fn WaitForSingleObject(hHandle: Handle, dwMilliseconds: u32) -> u32;
     pub fn ResumeThread(hThread: Handle) -> u32;
-    pub fn EnumWindows(lpEnumFunc: Option<unsafe extern "system" fn(Hwnd, isize) -> i32>, lParam: isize) -> i32;
+    pub fn EnumWindows(
+        lpEnumFunc: Option<unsafe extern "system" fn(Hwnd, isize) -> i32>,
+        lParam: isize,
+    ) -> i32;
     pub fn GetClassNameW(hWnd: Hwnd, lpClassName: *mut u16, nMaxCount: i32) -> i32;
     pub fn GetWindow(hWnd: Hwnd, uCmd: u32) -> Hwnd;
     pub fn SetWindowLongPtrW(hWnd: Hwnd, nIndex: i32, dwNewLong: isize) -> isize;
     pub fn IsWindowVisible(hWnd: Hwnd) -> i32;
     pub fn ShowWindow(hWnd: Hwnd, nCmdShow: i32) -> i32;
-    pub fn SetWindowPos(hWnd: Hwnd, hWndInsertAfter: Hwnd, X: i32, Y: i32, cx: i32, cy: i32, uFlags: u32) -> i32;
+    pub fn SetWindowPos(
+        hWnd: Hwnd,
+        hWndInsertAfter: Hwnd,
+        X: i32,
+        Y: i32,
+        cx: i32,
+        cy: i32,
+        uFlags: u32,
+    ) -> i32;
     pub fn GetExitCodeProcess(hProcess: Handle, lpExitCode: *mut u32) -> Bool;
     pub fn TerminateProcess(hProcess: Handle, uExitCode: u32) -> Bool;
 }
 
 #[link(name = "advapi32")]
 extern "system" {
-    fn RegCreateKeyExW(hKey: Hkey, lpSubKey: *const u16, Reserved: u32, lpClass: *mut u16, dwOptions: u32, samDesired: u32, lpSecurityAttributes: *const c_void, phkResult: *mut Hkey, lpdwDisposition: *mut u32) -> i32;
-    fn RegOpenKeyExW(hKey: Hkey, lpSubKey: *const u16, ulOptions: u32, samDesired: u32, phkResult: *mut Hkey) -> i32;
-    fn RegSetValueExW(hKey: Hkey, lpValueName: *const u16, Reserved: u32, dwType: u32, lpData: *const u8, cbData: u32) -> i32;
-    fn RegQueryValueExW(hKey: Hkey, lpValueName: *const u16, lpReserved: *mut u32, lpType: *mut u32, lpData: *mut u8, lpcbData: *mut u32) -> i32;
+    fn RegCreateKeyExW(
+        hKey: Hkey,
+        lpSubKey: *const u16,
+        Reserved: u32,
+        lpClass: *mut u16,
+        dwOptions: u32,
+        samDesired: u32,
+        lpSecurityAttributes: *const c_void,
+        phkResult: *mut Hkey,
+        lpdwDisposition: *mut u32,
+    ) -> i32;
+    fn RegOpenKeyExW(
+        hKey: Hkey,
+        lpSubKey: *const u16,
+        ulOptions: u32,
+        samDesired: u32,
+        phkResult: *mut Hkey,
+    ) -> i32;
+    fn RegSetValueExW(
+        hKey: Hkey,
+        lpValueName: *const u16,
+        Reserved: u32,
+        dwType: u32,
+        lpData: *const u8,
+        cbData: u32,
+    ) -> i32;
+    fn RegQueryValueExW(
+        hKey: Hkey,
+        lpValueName: *const u16,
+        lpReserved: *mut u32,
+        lpType: *mut u32,
+        lpData: *mut u8,
+        lpcbData: *mut u32,
+    ) -> i32;
     fn RegDeleteValueW(hKey: Hkey, lpValueName: *const u16) -> i32;
     fn RegDeleteTreeW(hKey: Hkey, lpSubKey: *const u16) -> i32;
-    fn RegEnumKeyExW(hKey: Hkey, dwIndex: u32, lpName: *mut u16, lpcchName: *mut u32, lpReserved: *mut u32, lpClass: *mut u16, lpcchClass: *mut u32, lpftLastWriteTime: *mut c_void) -> i32;
+    fn RegEnumKeyExW(
+        hKey: Hkey,
+        dwIndex: u32,
+        lpName: *mut u16,
+        lpcchName: *mut u32,
+        lpReserved: *mut u32,
+        lpClass: *mut u16,
+        lpcchClass: *mut u32,
+        lpftLastWriteTime: *mut c_void,
+    ) -> i32;
     fn RegCloseKey(hKey: Hkey) -> i32;
-    fn OpenProcessToken(ProcessHandle: Handle, DesiredAccess: u32, TokenHandle: *mut Handle) -> Bool;
-    fn GetTokenInformation(TokenHandle: Handle, TokenInformationClass: u32, TokenInformation: *mut c_void, TokenInformationLength: u32, ReturnLength: *mut u32) -> Bool;
-    fn DuplicateTokenEx(hExistingToken: Handle, dwDesiredAccess: u32, lpTokenAttributes: *const c_void, ImpersonationLevel: u32, TokenType: u32, phNewToken: *mut Handle) -> Bool;
-    fn CreateProcessWithTokenW(hToken: Handle, dwLogonFlags: u32, lpApplicationName: *const u16, lpCommandLine: *mut u16, dwCreationFlags: u32, lpEnvironment: *const c_void, lpCurrentDirectory: *const u16, lpStartupInfo: *mut StartupInfoW, lpProcessInformation: *mut ProcessInformation) -> Bool;
-    fn CreateWellKnownSid(wellKnownSidType: u32, domainSid: *mut c_void, pSid: *mut c_void, cbSid: *mut u32) -> Bool;
-    fn SetEntriesInAclW(cCountOfExplicitEntries: u32, pListOfExplicitEntries: *const ExplicitAccessW, OldAcl: *mut c_void, NewAcl: *mut *mut c_void) -> u32;
-    fn SetNamedSecurityInfoW(pObjectName: *mut u16, ObjectType: u32, SecurityInfo: u32, psidOwner: *mut c_void, psidGroup: *mut c_void, pDacl: *mut c_void, pSacl: *mut c_void) -> u32;
+    fn OpenProcessToken(
+        ProcessHandle: Handle,
+        DesiredAccess: u32,
+        TokenHandle: *mut Handle,
+    ) -> Bool;
+    fn GetTokenInformation(
+        TokenHandle: Handle,
+        TokenInformationClass: u32,
+        TokenInformation: *mut c_void,
+        TokenInformationLength: u32,
+        ReturnLength: *mut u32,
+    ) -> Bool;
+    fn DuplicateTokenEx(
+        hExistingToken: Handle,
+        dwDesiredAccess: u32,
+        lpTokenAttributes: *const c_void,
+        ImpersonationLevel: u32,
+        TokenType: u32,
+        phNewToken: *mut Handle,
+    ) -> Bool;
+    fn CreateProcessWithTokenW(
+        hToken: Handle,
+        dwLogonFlags: u32,
+        lpApplicationName: *const u16,
+        lpCommandLine: *mut u16,
+        dwCreationFlags: u32,
+        lpEnvironment: *const c_void,
+        lpCurrentDirectory: *const u16,
+        lpStartupInfo: *mut StartupInfoW,
+        lpProcessInformation: *mut ProcessInformation,
+    ) -> Bool;
+    fn CreateWellKnownSid(
+        wellKnownSidType: u32,
+        domainSid: *mut c_void,
+        pSid: *mut c_void,
+        cbSid: *mut u32,
+    ) -> Bool;
+    fn SetEntriesInAclW(
+        cCountOfExplicitEntries: u32,
+        pListOfExplicitEntries: *const ExplicitAccessW,
+        OldAcl: *mut c_void,
+        NewAcl: *mut *mut c_void,
+    ) -> u32;
+    fn SetNamedSecurityInfoW(
+        pObjectName: *mut u16,
+        ObjectType: u32,
+        SecurityInfo: u32,
+        psidOwner: *mut c_void,
+        psidGroup: *mut c_void,
+        pDacl: *mut c_void,
+        pSacl: *mut c_void,
+    ) -> u32;
     fn InitializeAcl(pAcl: *mut c_void, nAclLength: u32, dwAclRevision: u32) -> Bool;
-    fn GetNamedSecurityInfoW(pObjectName: *mut u16, ObjectType: u32, SecurityInfo: u32, ppsidOwner: *mut *mut c_void, ppsidGroup: *mut *mut c_void, ppDacl: *mut *mut c_void, ppSacl: *mut *mut c_void, ppSecurityDescriptor: *mut *mut c_void) -> u32;
-    fn GetSecurityDescriptorControl(pSecurityDescriptor: *mut c_void, pControl: *mut u16, lpdwRevision: *mut u32) -> Bool;
+    fn GetNamedSecurityInfoW(
+        pObjectName: *mut u16,
+        ObjectType: u32,
+        SecurityInfo: u32,
+        ppsidOwner: *mut *mut c_void,
+        ppsidGroup: *mut *mut c_void,
+        ppDacl: *mut *mut c_void,
+        ppSacl: *mut *mut c_void,
+        ppSecurityDescriptor: *mut *mut c_void,
+    ) -> u32;
+    fn GetSecurityDescriptorControl(
+        pSecurityDescriptor: *mut c_void,
+        pControl: *mut u16,
+        lpdwRevision: *mut u32,
+    ) -> Bool;
 }
 
 #[repr(C)]
@@ -239,10 +397,22 @@ struct ShellExecuteInfoW {
 
 #[link(name = "shell32")]
 extern "system" {
-    pub fn ShellExecuteW(hwnd: Hwnd, lpOperation: *const u16, lpFile: *const u16, lpParameters: *const u16, lpDirectory: *const u16, nShowCmd: i32) -> isize;
+    pub fn ShellExecuteW(
+        hwnd: Hwnd,
+        lpOperation: *const u16,
+        lpFile: *const u16,
+        lpParameters: *const u16,
+        lpDirectory: *const u16,
+        nShowCmd: i32,
+    ) -> isize;
     fn ShellExecuteExW(info: *mut ShellExecuteInfoW) -> Bool;
     fn SHChangeNotify(wEventId: i32, uFlags: u32, lpItem1: *const c_void, lpItem2: *const c_void);
-    fn SHGetKnownFolderPath(rfid: *const Guid, dwFlags: u32, hToken: *mut c_void, ppszPath: *mut *mut u16) -> i32;
+    fn SHGetKnownFolderPath(
+        rfid: *const Guid,
+        dwFlags: u32,
+        hToken: *mut c_void,
+        ppszPath: *mut *mut u16,
+    ) -> i32;
 }
 
 #[link(name = "ole32")]
@@ -263,9 +433,15 @@ struct Guid {
 /// the folder was moved to another drive.
 pub fn downloads_folder() -> Option<std::path::PathBuf> {
     // FOLDERID_Downloads {374DE290-123F-4565-9164-39C4925E467B}
-    const DOWNLOADS: Guid = Guid { data1: 0x374D_E290, data2: 0x123F, data3: 0x4565, data4: [0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B] };
+    const DOWNLOADS: Guid = Guid {
+        data1: 0x374D_E290,
+        data2: 0x123F,
+        data3: 0x4565,
+        data4: [0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B],
+    };
     let mut raw: *mut u16 = ptr::null_mut();
-    let ok = unsafe { SHGetKnownFolderPath(&DOWNLOADS, 0, ptr::null_mut(), &mut raw) } == 0 && !raw.is_null();
+    let ok = unsafe { SHGetKnownFolderPath(&DOWNLOADS, 0, ptr::null_mut(), &mut raw) } == 0
+        && !raw.is_null();
     if !ok {
         return None;
     }
@@ -276,20 +452,68 @@ pub fn downloads_folder() -> Option<std::path::PathBuf> {
         }
         let s = String::from_utf16_lossy(std::slice::from_raw_parts(raw, len));
         CoTaskMemFree(raw as *mut c_void);
-        if s.is_empty() { None } else { Some(std::path::PathBuf::from(s)) }
+        if s.is_empty() {
+            None
+        } else {
+            Some(std::path::PathBuf::from(s))
+        }
     }
 }
 
 #[link(name = "winhttp")]
 extern "system" {
-    fn WinHttpOpen(pszAgentW: *const u16, dwAccessType: u32, pszProxyW: *const u16, pszProxyBypassW: *const u16, dwFlags: u32) -> Handle;
-    fn WinHttpConnect(hSession: Handle, pswzServerName: *const u16, nServerPort: u16, dwReserved: u32) -> Handle;
-    fn WinHttpOpenRequest(hConnect: Handle, pwszVerb: *const u16, pwszObjectName: *const u16, pwszVersion: *const u16, pwszReferrer: *const u16, ppwszAcceptTypes: *const *const u16, dwFlags: u32) -> Handle;
-    fn WinHttpSendRequest(hRequest: Handle, lpszHeaders: *const u16, dwHeadersLength: u32, lpOptional: *mut c_void, dwOptionalLength: u32, dwTotalLength: u32, dwContext: usize) -> Bool;
+    fn WinHttpOpen(
+        pszAgentW: *const u16,
+        dwAccessType: u32,
+        pszProxyW: *const u16,
+        pszProxyBypassW: *const u16,
+        dwFlags: u32,
+    ) -> Handle;
+    fn WinHttpConnect(
+        hSession: Handle,
+        pswzServerName: *const u16,
+        nServerPort: u16,
+        dwReserved: u32,
+    ) -> Handle;
+    fn WinHttpOpenRequest(
+        hConnect: Handle,
+        pwszVerb: *const u16,
+        pwszObjectName: *const u16,
+        pwszVersion: *const u16,
+        pwszReferrer: *const u16,
+        ppwszAcceptTypes: *const *const u16,
+        dwFlags: u32,
+    ) -> Handle;
+    fn WinHttpSendRequest(
+        hRequest: Handle,
+        lpszHeaders: *const u16,
+        dwHeadersLength: u32,
+        lpOptional: *mut c_void,
+        dwOptionalLength: u32,
+        dwTotalLength: u32,
+        dwContext: usize,
+    ) -> Bool;
     fn WinHttpReceiveResponse(hRequest: Handle, lpReserved: *mut c_void) -> Bool;
-    fn WinHttpReadData(hRequest: Handle, lpBuffer: *mut c_void, dwNumberOfBytesToRead: u32, lpdwNumberOfBytesRead: *mut u32) -> Bool;
-    fn WinHttpQueryHeaders(hRequest: Handle, dwInfoLevel: u32, pwszName: *const u16, lpBuffer: *mut c_void, lpdwBufferLength: *mut u32, lpdwIndex: *mut u32) -> Bool;
-    fn WinHttpSetOption(hInternet: Handle, dwOption: u32, lpBuffer: *const c_void, dwBufferLength: u32) -> Bool;
+    fn WinHttpReadData(
+        hRequest: Handle,
+        lpBuffer: *mut c_void,
+        dwNumberOfBytesToRead: u32,
+        lpdwNumberOfBytesRead: *mut u32,
+    ) -> Bool;
+    fn WinHttpQueryHeaders(
+        hRequest: Handle,
+        dwInfoLevel: u32,
+        pwszName: *const u16,
+        lpBuffer: *mut c_void,
+        lpdwBufferLength: *mut u32,
+        lpdwIndex: *mut u32,
+    ) -> Bool;
+    fn WinHttpSetOption(
+        hInternet: Handle,
+        dwOption: u32,
+        lpBuffer: *const c_void,
+        dwBufferLength: u32,
+    ) -> Bool;
     fn WinHttpCloseHandle(hInternet: Handle) -> Bool;
 }
 
@@ -377,7 +601,13 @@ pub fn clear_readonly_tree(path: &Path) {
 /// pass removes it earlier.
 pub fn delete_on_reboot(path: &Path) -> bool {
     let w = wide_path(path);
-    unsafe { MoveFileExW(w.as_ptr(), std::ptr::null(), 0x4 /* MOVEFILE_DELAY_UNTIL_REBOOT */) != 0 }
+    unsafe {
+        MoveFileExW(
+            w.as_ptr(),
+            std::ptr::null(),
+            0x4, /* MOVEFILE_DELAY_UNTIL_REBOOT */
+        ) != 0
+    }
 }
 
 fn mark_readonly(path: &Path, is_dir: bool) {
@@ -409,7 +639,13 @@ pub fn is_elevated() -> bool {
         }
         let mut elevation: u32 = 0;
         let mut len: u32 = 0;
-        let ok = GetTokenInformation(token, TOKEN_ELEVATION, &mut elevation as *mut u32 as *mut c_void, 4, &mut len);
+        let ok = GetTokenInformation(
+            token,
+            TOKEN_ELEVATION,
+            &mut elevation as *mut u32 as *mut c_void,
+            4,
+            &mut len,
+        );
         CloseHandle(token);
         ok != 0 && elevation != 0
     }
@@ -437,7 +673,14 @@ fn explorer_primary_token() -> Option<Handle> {
             return None;
         }
         let mut primary: Handle = ptr::null_mut();
-        let dup = DuplicateTokenEx(token, MAXIMUM_ALLOWED, ptr::null(), SECURITY_IMPERSONATION, TOKEN_PRIMARY, &mut primary);
+        let dup = DuplicateTokenEx(
+            token,
+            MAXIMUM_ALLOWED,
+            ptr::null(),
+            SECURITY_IMPERSONATION,
+            TOKEN_PRIMARY,
+            &mut primary,
+        );
         CloseHandle(token);
         if dup == 0 {
             None
@@ -482,7 +725,17 @@ pub fn launch_player(player: &Path, cwd: &Path, args: &[String]) -> Result<u32, 
                 si.cb = size_of::<StartupInfoW>() as u32;
                 let mut pi: ProcessInformation = std::mem::zeroed();
                 let mut cmd_mut = cmd.clone();
-                let ok = CreateProcessWithTokenW(token, LOGON_WITH_PROFILE, app.as_ptr(), cmd_mut.as_mut_ptr(), CREATE_SUSPENDED, ptr::null(), dir.as_ptr(), &mut si, &mut pi);
+                let ok = CreateProcessWithTokenW(
+                    token,
+                    LOGON_WITH_PROFILE,
+                    app.as_ptr(),
+                    cmd_mut.as_mut_ptr(),
+                    CREATE_SUSPENDED,
+                    ptr::null(),
+                    dir.as_ptr(),
+                    &mut si,
+                    &mut pi,
+                );
                 CloseHandle(token);
                 if ok != 0 {
                     let pid = pi.dw_process_id;
@@ -504,7 +757,18 @@ pub fn launch_player(player: &Path, cwd: &Path, args: &[String]) -> Result<u32, 
         si.cb = size_of::<StartupInfoW>() as u32;
         let mut pi: ProcessInformation = std::mem::zeroed();
         let mut cmd_mut = cmd.clone();
-        let ok = CreateProcessW(app.as_ptr(), cmd_mut.as_mut_ptr(), ptr::null(), ptr::null(), 0, CREATE_SUSPENDED, ptr::null(), dir.as_ptr(), &mut si, &mut pi);
+        let ok = CreateProcessW(
+            app.as_ptr(),
+            cmd_mut.as_mut_ptr(),
+            ptr::null(),
+            ptr::null(),
+            0,
+            CREATE_SUSPENDED,
+            ptr::null(),
+            dir.as_ptr(),
+            &mut si,
+            &mut pi,
+        );
         if ok == 0 {
             return Err(format!("could not start Roblox (error {})", GetLastError()));
         }
@@ -567,7 +831,15 @@ unsafe extern "system" fn enum_reveal(hwnd: Hwnd, lparam: isize) -> i32 {
             SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
         }
         ShowWindow(hwnd, SW_SHOW);
-        SetWindowPos(hwnd, ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        SetWindowPos(
+            hwnd,
+            ptr::null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
         ctx.shown += 1;
     }
     1
@@ -602,14 +874,19 @@ pub fn processes_named_with_parent(name: &str) -> Vec<(u32, u32)> {
 
 /// Process ids whose executable name matches (case-insensitive).
 pub fn processes_named(name: &str) -> Vec<u32> {
-    processes_named_with_parent(name).into_iter().map(|(pid, _)| pid).collect()
+    processes_named_with_parent(name)
+        .into_iter()
+        .map(|(pid, _)| pid)
+        .collect()
 }
 
 /// Full exe paths of every running process with this image name.
 pub fn process_exe_paths(name: &str) -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
     for (pid, _) in processes_named_with_parent(name) {
-        let handle = unsafe { OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, 0, pid) };
+        let handle = unsafe {
+            OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, 0, pid)
+        };
         if handle.is_null() {
             continue;
         }
@@ -620,7 +897,9 @@ pub fn process_exe_paths(name: &str) -> Vec<std::path::PathBuf> {
             CloseHandle(handle);
         }
         if ok != 0 && len > 0 {
-            out.push(std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])));
+            out.push(std::path::PathBuf::from(String::from_utf16_lossy(
+                &buf[..len as usize],
+            )));
         }
     }
     out
@@ -634,7 +913,18 @@ pub fn run_hidden(command_line: &str) -> bool {
         let mut si: StartupInfoW = std::mem::zeroed();
         si.cb = size_of::<StartupInfoW>() as u32;
         let mut pi: ProcessInformation = std::mem::zeroed();
-        let ok = CreateProcessW(ptr::null(), cmd.as_mut_ptr(), ptr::null(), ptr::null(), 0, CREATE_NO_WINDOW, ptr::null(), ptr::null(), &mut si, &mut pi);
+        let ok = CreateProcessW(
+            ptr::null(),
+            cmd.as_mut_ptr(),
+            ptr::null(),
+            ptr::null(),
+            0,
+            CREATE_NO_WINDOW,
+            ptr::null(),
+            ptr::null(),
+            &mut si,
+            &mut pi,
+        );
         if ok == 0 {
             return false;
         }
@@ -647,20 +937,39 @@ pub fn run_hidden(command_line: &str) -> bool {
 // ---------- Shell ----------
 
 /// Open a file, folder or URL with ShellExecuteW. Verbs: "open", "runas".
-pub fn shell_execute(verb: &str, file: &str, params: Option<&str>, cwd: Option<&Path>, show: i32) -> bool {
+pub fn shell_execute(
+    verb: &str,
+    file: &str,
+    params: Option<&str>,
+    cwd: Option<&Path>,
+    show: i32,
+) -> bool {
     let op = wide(verb);
     let f = wide(file);
     let p = params.map(wide);
     let d = cwd.map(wide_path);
     unsafe {
-        let r = ShellExecuteW(ptr::null_mut(), op.as_ptr(), f.as_ptr(), p.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null()), d.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null()), show);
+        let r = ShellExecuteW(
+            ptr::null_mut(),
+            op.as_ptr(),
+            f.as_ptr(),
+            p.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null()),
+            d.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null()),
+            show,
+        );
         r > 32
     }
 }
 
 /// Like `shell_execute`, but waits for the started process and returns its
 /// exit code. Used for elevation handoffs so callers keep their exit status.
-pub fn shell_execute_wait(verb: &str, file: &str, params: Option<&str>, cwd: Option<&Path>, show: i32) -> Option<u32> {
+pub fn shell_execute_wait(
+    verb: &str,
+    file: &str,
+    params: Option<&str>,
+    cwd: Option<&Path>,
+    show: i32,
+) -> Option<u32> {
     const SEE_MASK_NOCLOSEPROCESS: u32 = 0x0000_0040;
     const INFINITE: u32 = 0xFFFF_FFFF;
     let op = wide(verb);
@@ -713,12 +1022,29 @@ pub fn reg_set_raw(root: RegRoot, subkey: &str, value: &str, kind: u32, bytes: &
     unsafe {
         let mut key: Hkey = ptr::null_mut();
         let sub = wide(subkey);
-        let rc = RegCreateKeyExW(root.raw(), sub.as_ptr(), 0, ptr::null_mut(), 0, KEY_WRITE, ptr::null(), &mut key, ptr::null_mut());
+        let rc = RegCreateKeyExW(
+            root.raw(),
+            sub.as_ptr(),
+            0,
+            ptr::null_mut(),
+            0,
+            KEY_WRITE,
+            ptr::null(),
+            &mut key,
+            ptr::null_mut(),
+        );
         if rc != ERROR_SUCCESS {
             return false;
         }
         let name = wide(value);
-        let rc = RegSetValueExW(key, name.as_ptr(), 0, kind, bytes.as_ptr(), bytes.len() as u32);
+        let rc = RegSetValueExW(
+            key,
+            name.as_ptr(),
+            0,
+            kind,
+            bytes.as_ptr(),
+            bytes.len() as u32,
+        );
         RegCloseKey(key);
         rc == ERROR_SUCCESS
     }
@@ -726,7 +1052,8 @@ pub fn reg_set_raw(root: RegRoot, subkey: &str, value: &str, kind: u32, bytes: &
 
 pub fn reg_set_sz(root: RegRoot, subkey: &str, value: &str, data: &str) -> bool {
     let bytes = wide(data);
-    let raw: &[u8] = unsafe { std::slice::from_raw_parts(bytes.as_ptr() as *const u8, bytes.len() * 2) };
+    let raw: &[u8] =
+        unsafe { std::slice::from_raw_parts(bytes.as_ptr() as *const u8, bytes.len() * 2) };
     reg_set_raw(root, subkey, value, REG_SZ, raw)
 }
 
@@ -745,13 +1072,27 @@ pub fn reg_get_raw(root: RegRoot, subkey: &str, value: &str) -> Option<(u32, Vec
         let name = wide(value);
         let mut kind: u32 = 0;
         let mut size: u32 = 0;
-        let rc = RegQueryValueExW(key, name.as_ptr(), ptr::null_mut(), &mut kind, ptr::null_mut(), &mut size);
+        let rc = RegQueryValueExW(
+            key,
+            name.as_ptr(),
+            ptr::null_mut(),
+            &mut kind,
+            ptr::null_mut(),
+            &mut size,
+        );
         if rc != ERROR_SUCCESS {
             RegCloseKey(key);
             return None;
         }
         let mut buf = vec![0u8; size.max(1) as usize];
-        let rc = RegQueryValueExW(key, name.as_ptr(), ptr::null_mut(), &mut kind, buf.as_mut_ptr(), &mut size);
+        let rc = RegQueryValueExW(
+            key,
+            name.as_ptr(),
+            ptr::null_mut(),
+            &mut kind,
+            buf.as_mut_ptr(),
+            &mut size,
+        );
         RegCloseKey(key);
         if rc != ERROR_SUCCESS {
             return None;
@@ -766,7 +1107,10 @@ pub fn reg_get_sz(root: RegRoot, subkey: &str, value: &str) -> Option<String> {
     if kind != REG_SZ || bytes.len() < 2 {
         return None;
     }
-    let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
     Some(from_wide(&units))
 }
 
@@ -804,7 +1148,16 @@ pub fn reg_subkeys(root: RegRoot, subkey: &str) -> Vec<String> {
         for index in 0..512u32 {
             let mut buf = [0u16; 256];
             let mut len = buf.len() as u32;
-            let rc = RegEnumKeyExW(key, index, buf.as_mut_ptr(), &mut len, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+            let rc = RegEnumKeyExW(
+                key,
+                index,
+                buf.as_mut_ptr(),
+                &mut len,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            );
             if rc != ERROR_SUCCESS {
                 break;
             }
@@ -826,15 +1179,33 @@ pub fn lock_dir(path: &Path) -> bool {
         let mut sid_admins = [0u64; 12];
         let mut sid_users = [0u64; 12];
         let mut size: u32 = 68;
-        if CreateWellKnownSid(WIN_LOCAL_SYSTEM_SID, ptr::null_mut(), sid_system.as_mut_ptr() as *mut c_void, &mut size) == 0 {
+        if CreateWellKnownSid(
+            WIN_LOCAL_SYSTEM_SID,
+            ptr::null_mut(),
+            sid_system.as_mut_ptr() as *mut c_void,
+            &mut size,
+        ) == 0
+        {
             return false;
         }
         size = 68;
-        if CreateWellKnownSid(WIN_BUILTIN_ADMINISTRATORS_SID, ptr::null_mut(), sid_admins.as_mut_ptr() as *mut c_void, &mut size) == 0 {
+        if CreateWellKnownSid(
+            WIN_BUILTIN_ADMINISTRATORS_SID,
+            ptr::null_mut(),
+            sid_admins.as_mut_ptr() as *mut c_void,
+            &mut size,
+        ) == 0
+        {
             return false;
         }
         size = 68;
-        if CreateWellKnownSid(WIN_BUILTIN_USERS_SID, ptr::null_mut(), sid_users.as_mut_ptr() as *mut c_void, &mut size) == 0 {
+        if CreateWellKnownSid(
+            WIN_BUILTIN_USERS_SID,
+            ptr::null_mut(),
+            sid_users.as_mut_ptr() as *mut c_void,
+            &mut size,
+        ) == 0
+        {
             return false;
         }
 
@@ -842,16 +1213,30 @@ pub fn lock_dir(path: &Path) -> bool {
             access_permissions: mask,
             access_mode: GRANT_ACCESS,
             inheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-            trustee: TrusteeW { multiple_trustee: ptr::null_mut(), multiple_trustee_operation: 0, trustee_form: TRUSTEE_IS_SID, trustee_type: TRUSTEE_IS_WELL_KNOWN_GROUP, name: sid },
+            trustee: TrusteeW {
+                multiple_trustee: ptr::null_mut(),
+                multiple_trustee_operation: 0,
+                trustee_form: TRUSTEE_IS_SID,
+                trustee_type: TRUSTEE_IS_WELL_KNOWN_GROUP,
+                name: sid,
+            },
         };
         let entries = [
             entry(sid_system.as_mut_ptr() as *mut c_void, FILE_ALL_ACCESS),
             entry(sid_admins.as_mut_ptr() as *mut c_void, FILE_ALL_ACCESS),
-            entry(sid_users.as_mut_ptr() as *mut c_void, FILE_GENERIC_READ_EXECUTE),
+            entry(
+                sid_users.as_mut_ptr() as *mut c_void,
+                FILE_GENERIC_READ_EXECUTE,
+            ),
         ];
 
         let mut acl: *mut c_void = ptr::null_mut();
-        let rc = SetEntriesInAclW(entries.len() as u32, entries.as_ptr(), ptr::null_mut(), &mut acl);
+        let rc = SetEntriesInAclW(
+            entries.len() as u32,
+            entries.as_ptr(),
+            ptr::null_mut(),
+            &mut acl,
+        );
         if rc != 0 || acl.is_null() {
             return false;
         }
@@ -881,7 +1266,12 @@ pub fn lock_dir(path: &Path) -> bool {
 pub fn unlock_dir(path: &Path) -> bool {
     let ok = unsafe {
         let mut acl_buf = [0u64; 8];
-        if InitializeAcl(acl_buf.as_mut_ptr() as *mut c_void, (acl_buf.len() * 8) as u32, 2 /* ACL_REVISION */) == 0 {
+        if InitializeAcl(
+            acl_buf.as_mut_ptr() as *mut c_void,
+            (acl_buf.len() * 8) as u32,
+            2, /* ACL_REVISION */
+        ) == 0
+        {
             return false;
         }
         let mut w = wide_path(path);
@@ -937,15 +1327,35 @@ pub fn run_wait_pid(command_line: &str, hidden: bool, timeout_ms: u32) -> Option
         si.cb = size_of::<StartupInfoW>() as u32;
         let mut pi: ProcessInformation = std::mem::zeroed();
         let flags = if hidden { CREATE_NO_WINDOW } else { 0 };
-        if CreateProcessW(ptr::null(), cmd.as_mut_ptr(), ptr::null(), ptr::null(), 0, flags, ptr::null(), ptr::null(), &mut si, &mut pi) == 0 {
+        if CreateProcessW(
+            ptr::null(),
+            cmd.as_mut_ptr(),
+            ptr::null(),
+            ptr::null(),
+            0,
+            flags,
+            ptr::null(),
+            ptr::null(),
+            &mut si,
+            &mut pi,
+        ) == 0
+        {
             return None;
         }
         let mut code = 0u32;
         let waited = WaitForSingleObject(pi.h_process, timeout_ms);
-        let ok = if waited == 0 { GetExitCodeProcess(pi.h_process, &mut code) != 0 } else { false };
+        let ok = if waited == 0 {
+            GetExitCodeProcess(pi.h_process, &mut code) != 0
+        } else {
+            false
+        };
         CloseHandle(pi.h_thread);
         CloseHandle(pi.h_process);
-        if ok { Some((pi.dw_process_id, code)) } else { None }
+        if ok {
+            Some((pi.dw_process_id, code))
+        } else {
+            None
+        }
     }
 }
 
@@ -970,7 +1380,14 @@ pub fn terminate_pid(pid: u32) -> bool {
 
 // ---------- HTTPS download (WinHTTP) ----------
 
-unsafe fn download_inner(host_w: &[u16], path_w: &[u16], verb: &[u16], agent: &[u16], part: &Path, dest: &Path) -> Result<u64, String> {
+unsafe fn download_inner(
+    host_w: &[u16],
+    path_w: &[u16],
+    verb: &[u16],
+    agent: &[u16],
+    part: &Path,
+    dest: &Path,
+) -> Result<u64, String> {
     const SECURE: u32 = 0x0080_0000;
     const QUERY_STATUS: u32 = 19 | 0x2000_0000;
     // Automatic proxy detection first, plain default proxy as a fallback.
@@ -986,20 +1403,40 @@ unsafe fn download_inner(host_w: &[u16], path_w: &[u16], verb: &[u16], agent: &[
         WinHttpCloseHandle(session);
         return Err("could not reach the download server".to_string());
     }
-    let request = WinHttpOpenRequest(connect, verb.as_ptr(), path_w.as_ptr(), ptr::null(), ptr::null(), ptr::null(), SECURE);
+    let request = WinHttpOpenRequest(
+        connect,
+        verb.as_ptr(),
+        path_w.as_ptr(),
+        ptr::null(),
+        ptr::null(),
+        ptr::null(),
+        SECURE,
+    );
     let mut out: Result<u64, String> = Err("could not connect to the download server".to_string());
     if !request.is_null() {
         // Follow HTTPS redirects (GitHub release assets redirect to a CDN).
         const WINHTTP_OPTION_REDIRECT_POLICY: u32 = 114;
         const DISALLOW_HTTPS_TO_HTTP: u32 = 1;
         let policy = DISALLOW_HTTPS_TO_HTTP;
-        WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy as *const u32 as *const c_void, 4);
+        WinHttpSetOption(
+            request,
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            &policy as *const u32 as *const c_void,
+            4,
+        );
         let received = WinHttpSendRequest(request, ptr::null(), 0, ptr::null_mut(), 0, 0, 0) != 0
             && WinHttpReceiveResponse(request, ptr::null_mut()) != 0;
         if received {
             let mut status: u32 = 0;
             let mut size: u32 = 4;
-            let queried = WinHttpQueryHeaders(request, QUERY_STATUS, ptr::null(), &mut status as *mut u32 as *mut c_void, &mut size, ptr::null_mut()) != 0;
+            let queried = WinHttpQueryHeaders(
+                request,
+                QUERY_STATUS,
+                ptr::null(),
+                &mut status as *mut u32 as *mut c_void,
+                &mut size,
+                ptr::null_mut(),
+            ) != 0;
             if queried && (200..300).contains(&status) {
                 out = Err("could not save the download".to_string());
                 if let Ok(mut file) = std::fs::File::create(part) {
@@ -1008,7 +1445,13 @@ unsafe fn download_inner(host_w: &[u16], path_w: &[u16], verb: &[u16], agent: &[
                     let mut failed = false;
                     loop {
                         let mut read: u32 = 0;
-                        if WinHttpReadData(request, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut read) == 0 {
+                        if WinHttpReadData(
+                            request,
+                            buf.as_mut_ptr() as *mut c_void,
+                            buf.len() as u32,
+                            &mut read,
+                        ) == 0
+                        {
                             failed = true;
                             break;
                         }
@@ -1055,9 +1498,18 @@ pub fn download_file(host: &str, path: &str, dest: &Path) -> Result<u64, String>
 /// fonts from the cloud library). Refuses responses larger than `max_bytes`.
 /// `host_port` may carry a port (used for a local catalog mirror); `secure`
 /// picks HTTPS with port 443 by default.
-pub fn http_get(host_port: &str, path: &str, secure: bool, max_bytes: usize) -> Result<Vec<u8>, String> {
+pub fn http_get(
+    host_port: &str,
+    path: &str,
+    secure: bool,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
     let (host, port) = match host_port.rsplit_once(':') {
-        Some((h, p)) => (h, p.parse::<u16>().map_err(|_| "bad cloud address".to_string())?),
+        Some((h, p)) => (
+            h,
+            p.parse::<u16>()
+                .map_err(|_| "bad cloud address".to_string())?,
+        ),
         None => (host_port, if secure { 443 } else { 80 }),
     };
     let agent = wide("Miden");
@@ -1067,7 +1519,15 @@ pub fn http_get(host_port: &str, path: &str, secure: bool, max_bytes: usize) -> 
     unsafe { http_get_inner(&host_w, port, &path_w, &verb, &agent, secure, max_bytes) }
 }
 
-unsafe fn http_get_inner(host_w: &[u16], port: u16, path_w: &[u16], verb: &[u16], agent: &[u16], secure: bool, max_bytes: usize) -> Result<Vec<u8>, String> {
+unsafe fn http_get_inner(
+    host_w: &[u16],
+    port: u16,
+    path_w: &[u16],
+    verb: &[u16],
+    agent: &[u16],
+    secure: bool,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
     let flags: u32 = if secure { 0x0080_0000 } else { 0 };
     const QUERY_STATUS: u32 = 19 | 0x2000_0000;
     let mut session = WinHttpOpen(agent.as_ptr(), 4, ptr::null(), ptr::null(), 0);
@@ -1082,7 +1542,15 @@ unsafe fn http_get_inner(host_w: &[u16], port: u16, path_w: &[u16], verb: &[u16]
         WinHttpCloseHandle(session);
         return Err("could not reach the cloud server".to_string());
     }
-    let request = WinHttpOpenRequest(connect, verb.as_ptr(), path_w.as_ptr(), ptr::null(), ptr::null(), ptr::null(), flags);
+    let request = WinHttpOpenRequest(
+        connect,
+        verb.as_ptr(),
+        path_w.as_ptr(),
+        ptr::null(),
+        ptr::null(),
+        ptr::null(),
+        flags,
+    );
     let mut out: Result<Vec<u8>, String> = Err("could not reach the cloud server".to_string());
     if !request.is_null() {
         let received = WinHttpSendRequest(request, ptr::null(), 0, ptr::null_mut(), 0, 0, 0) != 0
@@ -1090,14 +1558,27 @@ unsafe fn http_get_inner(host_w: &[u16], port: u16, path_w: &[u16], verb: &[u16]
         if received {
             let mut status: u32 = 0;
             let mut size: u32 = 4;
-            let queried = WinHttpQueryHeaders(request, QUERY_STATUS, ptr::null(), &mut status as *mut u32 as *mut c_void, &mut size, ptr::null_mut()) != 0;
+            let queried = WinHttpQueryHeaders(
+                request,
+                QUERY_STATUS,
+                ptr::null(),
+                &mut status as *mut u32 as *mut c_void,
+                &mut size,
+                ptr::null_mut(),
+            ) != 0;
             if queried && (200..300).contains(&status) {
                 let mut data = Vec::new();
                 let mut buf = [0u8; 32768];
                 let mut failed = false;
                 loop {
                     let mut read: u32 = 0;
-                    if WinHttpReadData(request, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut read) == 0 {
+                    if WinHttpReadData(
+                        request,
+                        buf.as_mut_ptr() as *mut c_void,
+                        buf.len() as u32,
+                        &mut read,
+                    ) == 0
+                    {
                         failed = true;
                         break;
                     }
@@ -1173,14 +1654,20 @@ mod tests {
     #[test]
     fn shell_execute_wait_returns_the_child_exit_code() {
         let params = "/d /c exit 7";
-        assert_eq!(shell_execute_wait("open", "cmd.exe", Some(params), None, 0), Some(7));
+        assert_eq!(
+            shell_execute_wait("open", "cmd.exe", Some(params), None, 0),
+            Some(7)
+        );
     }
 
     #[test]
     fn command_line_quotes_uris_and_keeps_flags_bare() {
         let exe = Path::new("C:\\Program Files\\Roblox\\RobloxPlayerBeta.exe");
         let line = player_command_line(exe, &["-app".to_string()]);
-        assert_eq!(line, "\"C:\\Program Files\\Roblox\\RobloxPlayerBeta.exe\" -app");
+        assert_eq!(
+            line,
+            "\"C:\\Program Files\\Roblox\\RobloxPlayerBeta.exe\" -app"
+        );
         let uri = "roblox-player:1+launchmode:play+gameinfo:abc".to_string();
         let line = player_command_line(exe, &[uri.clone()]);
         assert_eq!(line, format!("\"{}\" \"{}\"", exe.display(), uri));

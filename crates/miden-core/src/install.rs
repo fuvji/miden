@@ -63,7 +63,10 @@ fn start_menu_programs() -> PathBuf {
 }
 
 fn legacy_public_desktop() -> PathBuf {
-    std::env::var_os("PUBLIC").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Users\\Public")).join("Desktop")
+    std::env::var_os("PUBLIC")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\Users\\Public"))
+        .join("Desktop")
 }
 
 fn legacy_start_menu_programs() -> PathBuf {
@@ -111,30 +114,73 @@ fn install_from_version(source_exe: &Path, version: &str) -> Result<Report, Stri
     fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let target = dir.join("Miden.exe");
     let target_uninstall = dir.join(UNINSTALL_EXE);
-    let src_dir = source_exe.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
-    let src_uninstall = [src_dir.join(UNINSTALL_EXE), src_dir.join("uninstall-miden.exe")]
-        .into_iter()
-        .find(|p| p.is_file())
-        .ok_or_else(|| "Uninstall Miden.exe must sit next to Miden.exe".to_string())?;
+    let src_dir = source_exe
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let src_uninstall = [
+        src_dir.join(UNINSTALL_EXE),
+        src_dir.join("uninstall-miden.exe"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+    .ok_or_else(|| "Uninstall Miden.exe must sit next to Miden.exe".to_string())?;
 
     let mut report = Report::default();
     cleanup_stale(&dir, &mut report);
     copy_exe(source_exe, &target, "Miden.exe", &mut report)?;
-    copy_exe(&src_uninstall, &target_uninstall, UNINSTALL_EXE, &mut report)?;
-    if fs::write(dir.join("COPYRIGHT.txt"), include_bytes!("../../../COPYRIGHT.txt")).is_ok() {
+    copy_exe(
+        &src_uninstall,
+        &target_uninstall,
+        UNINSTALL_EXE,
+        &mut report,
+    )?;
+    if fs::write(
+        dir.join("COPYRIGHT.txt"),
+        include_bytes!("../../../COPYRIGHT.txt"),
+    )
+    .is_ok()
+    {
         report.step("Installed COPYRIGHT.txt (Miden by @epufk)");
     }
 
     let mut made = 0u32;
-    if write_shortcut(&user_desktop().join("Miden.lnk"), &target, &dir, "", "Miden", Some(&target)).is_ok() {
+    if write_shortcut(
+        &user_desktop().join("Miden.lnk"),
+        &target,
+        &dir,
+        "",
+        "Miden",
+        Some(&target),
+    )
+    .is_ok()
+    {
         made += 1;
     }
     let start = start_menu_programs();
     let _ = fs::create_dir_all(&start);
-    if write_shortcut(&start.join("Miden.lnk"), &target, &dir, "", "Miden", Some(&target)).is_ok() {
+    if write_shortcut(
+        &start.join("Miden.lnk"),
+        &target,
+        &dir,
+        "",
+        "Miden",
+        Some(&target),
+    )
+    .is_ok()
+    {
         made += 1;
     }
-    if write_shortcut(&start.join("Uninstall Miden.lnk"), &target_uninstall, &dir, "--pause", "Uninstall Miden", Some(&target_uninstall)).is_ok() {
+    if write_shortcut(
+        &start.join("Uninstall Miden.lnk"),
+        &target_uninstall,
+        &dir,
+        "--pause",
+        "Uninstall Miden",
+        Some(&target_uninstall),
+    )
+    .is_ok()
+    {
         made += 1;
     }
     if made > 0 {
@@ -150,13 +196,16 @@ fn install_from_version(source_exe: &Path, version: &str) -> Result<Report, Stri
     }
 
     if register_uri_handlers(&dir) {
-        report.step("Set Miden as the default handler for browser Roblox links (roblox-player, roblox)");
+        report.step(
+            "Set Miden as the default handler for browser Roblox links (roblox-player, roblox)",
+        );
     } else {
         report.note("Could not register the browser Roblox link handler");
     }
 
     if register_keep_task(&target) {
-        report.step("Added the Miden Keep task: re-optimizes and re-locks Roblox after every update");
+        report
+            .step("Added the Miden Keep task: re-optimizes and re-locks Roblox after every update");
     } else {
         report.note("Could not add the Miden Keep scheduled task");
     }
@@ -202,7 +251,9 @@ fn cleanup_legacy(report: &mut Report) {
         if harden::remove_path(&legacy).is_some() {
             removed = true;
         } else {
-            report.note("An old Program Files copy is still in use; remove it after this window closes");
+            report.note(
+                "An old Program Files copy is still in use; remove it after this window closes",
+            );
         }
     }
     if removed {
@@ -219,11 +270,19 @@ fn current_user() -> Option<String> {
         return None;
     }
     let domain = std::env::var("USERDOMAIN").unwrap_or_default();
-    Some(if domain.is_empty() { name } else { format!("{domain}\\{name}") })
+    Some(if domain.is_empty() {
+        name
+    } else {
+        format!("{domain}\\{name}")
+    })
 }
 
 fn keep_task_xml(exe: &Path, user: &str) -> String {
-    let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let escape = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
     let cmd = escape(&exe.to_string_lossy());
     let user = escape(user);
     format!(
@@ -264,7 +323,9 @@ fn keep_task_xml(exe: &Path, user: &str) -> String {
 /// privileges at logon and every 5 minutes, calls `Miden.exe --keep`, and
 /// skips while Roblox is running or updating.
 pub fn register_keep_task(exe: &Path) -> bool {
-    let Some(user) = current_user() else { return false };
+    let Some(user) = current_user() else {
+        return false;
+    };
     let xml = keep_task_xml(exe, &user);
     let path = std::env::temp_dir().join("miden-keep-task.xml");
     let mut bytes = Vec::with_capacity(xml.len() * 2 + 2);
@@ -275,8 +336,12 @@ pub fn register_keep_task(exe: &Path) -> bool {
     if fs::write(&path, &bytes).is_err() {
         return false;
     }
-    let comspec = std::env::var("ComSpec").unwrap_or_else(|_| "C:\\Windows\\System32\\cmd.exe".to_string());
-    let line = format!("\"{comspec}\" /d /c schtasks /Create /F /TN \"{KEEP_TASK}\" /XML \"{}\"", path.display());
+    let comspec =
+        std::env::var("ComSpec").unwrap_or_else(|_| "C:\\Windows\\System32\\cmd.exe".to_string());
+    let line = format!(
+        "\"{comspec}\" /d /c schtasks /Create /F /TN \"{KEEP_TASK}\" /XML \"{}\"",
+        path.display()
+    );
     let code = win::run_wait(&line, true, 30_000);
     let _ = fs::remove_file(&path);
     code == Some(0)
@@ -284,7 +349,8 @@ pub fn register_keep_task(exe: &Path) -> bool {
 
 /// Delete the Miden Keep task. True when a task was removed.
 pub fn remove_keep_task() -> bool {
-    let comspec = std::env::var("ComSpec").unwrap_or_else(|_| "C:\\Windows\\System32\\cmd.exe".to_string());
+    let comspec =
+        std::env::var("ComSpec").unwrap_or_else(|_| "C:\\Windows\\System32\\cmd.exe".to_string());
     let line = format!("\"{comspec}\" /d /c schtasks /Delete /F /TN \"{KEEP_TASK}\"");
     win::run_wait(&line, true, 15_000) == Some(0)
 }
@@ -296,14 +362,17 @@ fn copy_exe(src: &Path, dst: &Path, label: &str, report: &mut Report) -> Result<
     win::clear_readonly_tree(dst);
     match fs::copy(src, dst) {
         Ok(_) => {
-            report.step(format!("Installed {label} to your account folder (LocalAppData)"));
+            report.step(format!(
+                "Installed {label} to your account folder (LocalAppData)"
+            ));
             Ok(())
         }
         // The old build is still running (for example the Keep pass that is
         // installing this update). Windows lets us rename a running exe, so
         // put the new file in its place. The parked copy is removed on the
         // next start or Keep pass, with delete-on-reboot as a fallback.
-        Err(e) if is_in_use(&e) && dst.is_file() => replace_running(src, dst, label, report).map_err(|err| format!("cannot copy {label}: {err}")),
+        Err(e) if is_in_use(&e) && dst.is_file() => replace_running(src, dst, label, report)
+            .map_err(|err| format!("cannot copy {label}: {err}")),
         Err(e) => Err(format!("cannot copy {label}: {e}")),
     }
 }
@@ -313,8 +382,16 @@ fn is_in_use(error: &std::io::Error) -> bool {
     matches!(error.raw_os_error(), Some(32) | Some(5))
 }
 
-fn replace_running(src: &Path, dst: &Path, label: &str, report: &mut Report) -> std::io::Result<()> {
-    let name = dst.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Miden.exe".to_string());
+fn replace_running(
+    src: &Path,
+    dst: &Path,
+    label: &str,
+    report: &mut Report,
+) -> std::io::Result<()> {
+    let name = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Miden.exe".to_string());
     let dir = dst.parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let mut free = None;
     for n in 1..=99u32 {
@@ -324,7 +401,12 @@ fn replace_running(src: &Path, dst: &Path, label: &str, report: &mut Report) -> 
             break;
         }
     }
-    let parked = free.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::Other, "no free name for the running copy"))?;
+    let parked = free.ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::Other,
+            "no free name for the running copy",
+        )
+    })?;
     fs::rename(dst, &parked)?;
     if let Err(e) = fs::copy(src, dst) {
         // Put the old file back so the app keeps working.
@@ -332,9 +414,14 @@ fn replace_running(src: &Path, dst: &Path, label: &str, report: &mut Report) -> 
         return Err(e);
     }
     if !win::delete_on_reboot(&parked) {
-        report.note(format!("{} stays until it can be removed", parked.display()));
+        report.note(format!(
+            "{} stays until it can be removed",
+            parked.display()
+        ));
     }
-    report.step(format!("Updated {label} in place (the old running copy is removed on the next start or Keep pass)"));
+    report.step(format!(
+        "Updated {label} in place (the old running copy is removed on the next start or Keep pass)"
+    ));
     Ok(())
 }
 
@@ -346,14 +433,20 @@ fn cleanup_stale(dir: &Path, report: &mut Report) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             let lower = name.to_ascii_lowercase();
-            let stale = lower == "uninstall-miden.exe" || lower == "miden-cli.exe" || lower == "midenlaunch.exe" || lower == "license" || is_parked_copy(&name);
+            let stale = lower == "uninstall-miden.exe"
+                || lower == "miden-cli.exe"
+                || lower == "midenlaunch.exe"
+                || lower == "license"
+                || is_parked_copy(&name);
             if stale && fs::remove_file(entry.path()).is_ok() {
                 removed += 1;
             }
         }
     }
     if removed > 0 {
-        report.step(format!("Removed {removed} leftover files from an older Miden version"));
+        report.step(format!(
+            "Removed {removed} leftover files from an older Miden version"
+        ));
     }
 }
 
@@ -364,7 +457,9 @@ fn is_parked_copy(name: &str) -> bool {
     let Some((base, number)) = lower.rsplit_once(".old-") else {
         return false;
     };
-    (base == "miden.exe" || base == "uninstall miden.exe") && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+    (base == "miden.exe" || base == "uninstall miden.exe")
+        && !number.is_empty()
+        && number.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Remove parked copies of a replaced Miden executable from the install
@@ -410,7 +505,9 @@ fn set_sz_changed(root: RegRoot, key: &str, value: &str, data: &str, changed: &m
 
 fn set_dword_changed(root: RegRoot, key: &str, value: &str, data: u32, changed: &mut bool) -> bool {
     let same = win::reg_get_raw(root, key, value)
-        .map(|(kind, bytes)| kind == win::REG_DWORD && bytes.as_slice() == data.to_le_bytes().as_slice())
+        .map(|(kind, bytes)| {
+            kind == win::REG_DWORD && bytes.as_slice() == data.to_le_bytes().as_slice()
+        })
         .unwrap_or(false);
     if same {
         return true;
@@ -452,12 +549,42 @@ fn command_executable(cmd: &str) -> Option<&str> {
 /// Write the URL protocol values and open command for one scheme or ProgID key.
 fn write_url_handler(key: &str, launch: &str, icon: &str, changed: &mut bool) -> bool {
     let mut ok = true;
-    ok &= set_sz_changed(RegRoot::CurrentUser, key, "", "URL:Roblox Protocol", changed);
+    ok &= set_sz_changed(
+        RegRoot::CurrentUser,
+        key,
+        "",
+        "URL:Roblox Protocol",
+        changed,
+    );
     ok &= set_sz_changed(RegRoot::CurrentUser, key, "URL Protocol", "", changed);
-    ok &= set_sz_changed(RegRoot::CurrentUser, key, "FriendlyAppName", APP_NAME, changed);
-    ok &= set_dword_changed(RegRoot::CurrentUser, key, "EditFlags", URL_EDIT_FLAGS, changed);
-    ok &= set_sz_changed(RegRoot::CurrentUser, &format!("{key}\\DefaultIcon"), "", icon, changed);
-    ok &= set_sz_changed(RegRoot::CurrentUser, &format!("{key}\\shell\\open\\command"), "", launch, changed);
+    ok &= set_sz_changed(
+        RegRoot::CurrentUser,
+        key,
+        "FriendlyAppName",
+        APP_NAME,
+        changed,
+    );
+    ok &= set_dword_changed(
+        RegRoot::CurrentUser,
+        key,
+        "EditFlags",
+        URL_EDIT_FLAGS,
+        changed,
+    );
+    ok &= set_sz_changed(
+        RegRoot::CurrentUser,
+        &format!("{key}\\DefaultIcon"),
+        "",
+        icon,
+        changed,
+    );
+    ok &= set_sz_changed(
+        RegRoot::CurrentUser,
+        &format!("{key}\\shell\\open\\command"),
+        "",
+        launch,
+        changed,
+    );
     ok
 }
 
@@ -476,7 +603,11 @@ pub fn register_uri_handlers(dir: &Path) -> bool {
     let icon = format!("\"{}\",0", exe.display());
     for scheme in URI_SCHEMES {
         let command_key = format!("Software\\Classes\\{scheme}\\shell\\open\\command");
-        save_previous_command(RegRoot::CurrentUser, &command_key, &format!("protocol_{scheme}"));
+        save_previous_command(
+            RegRoot::CurrentUser,
+            &command_key,
+            &format!("protocol_{scheme}"),
+        );
 
         // Direct URL scheme handler (what Windows and browsers launch).
         let base = format!("Software\\Classes\\{scheme}");
@@ -504,10 +635,22 @@ pub fn register_uri_handlers(dir: &Path) -> bool {
                 &machine_cmd,
                 &format!("protocol_{scheme}_hklm"),
             );
-            let _ = set_sz_changed(RegRoot::LocalMachine, &machine_cmd, "", &launch, &mut changed);
+            let _ = set_sz_changed(
+                RegRoot::LocalMachine,
+                &machine_cmd,
+                "",
+                &launch,
+                &mut changed,
+            );
         }
     }
-    ok &= set_sz_changed(RegRoot::CurrentUser, CAPABILITIES_KEY, "ApplicationName", APP_NAME, &mut changed);
+    ok &= set_sz_changed(
+        RegRoot::CurrentUser,
+        CAPABILITIES_KEY,
+        "ApplicationName",
+        APP_NAME,
+        &mut changed,
+    );
     ok &= set_sz_changed(
         RegRoot::CurrentUser,
         CAPABILITIES_KEY,
@@ -515,8 +658,20 @@ pub fn register_uri_handlers(dir: &Path) -> bool {
         "Miden - a light, optimized Roblox client",
         &mut changed,
     );
-    ok &= set_sz_changed(RegRoot::CurrentUser, CAPABILITIES_KEY, "ApplicationIcon", &icon, &mut changed);
-    ok &= set_sz_changed(RegRoot::CurrentUser, REGISTERED_APPS_KEY, APP_NAME, CAPABILITIES_KEY, &mut changed);
+    ok &= set_sz_changed(
+        RegRoot::CurrentUser,
+        CAPABILITIES_KEY,
+        "ApplicationIcon",
+        &icon,
+        &mut changed,
+    );
+    ok &= set_sz_changed(
+        RegRoot::CurrentUser,
+        REGISTERED_APPS_KEY,
+        APP_NAME,
+        CAPABILITIES_KEY,
+        &mut changed,
+    );
     if changed {
         win::refresh_shell_icons();
     }
@@ -530,11 +685,16 @@ fn unregister_uri_handlers(report: &mut Report) -> bool {
     for scheme in URI_SCHEMES {
         let base = format!("Software\\Classes\\{scheme}");
         let command_key = format!("{base}\\shell\\open\\command");
-        let saved = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, &format!("protocol_{scheme}"));
+        let saved = win::reg_get_sz(
+            RegRoot::CurrentUser,
+            STATE_KEY,
+            &format!("protocol_{scheme}"),
+        );
         let ours = win::reg_get_sz(RegRoot::CurrentUser, &command_key, "")
             .map(|cmd| {
                 let lower = cmd.to_lowercase();
-                lower.contains("midenlaunch") || (lower.contains("miden.exe") && lower.contains("programs\\miden"))
+                lower.contains("midenlaunch")
+                    || (lower.contains("miden.exe") && lower.contains("programs\\miden"))
             })
             .unwrap_or(false);
         if saved.is_some() || ours {
@@ -544,18 +704,28 @@ fn unregister_uri_handlers(report: &mut Report) -> bool {
             }
             removed = true;
         }
-        if win::reg_delete_tree(RegRoot::CurrentUser, &format!("Software\\Classes\\{}", uri_prog_id(scheme))) {
+        if win::reg_delete_tree(
+            RegRoot::CurrentUser,
+            &format!("Software\\Classes\\{}", uri_prog_id(scheme)),
+        ) {
             removed = true;
         }
         // Put back the machine-wide open command saved before Miden took it
         // over. Roblox updates can remove the saved version folder, so fall
         // back to the newest installed Roblox player; delete the value when
         // Roblox itself was uninstalled or Miden created it.
-        if let Some(saved) = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, &format!("protocol_{scheme}_hklm")) {
+        if let Some(saved) = win::reg_get_sz(
+            RegRoot::CurrentUser,
+            STATE_KEY,
+            &format!("protocol_{scheme}_hklm"),
+        ) {
             let machine_cmd = format!("SOFTWARE\\Classes\\{scheme}\\shell\\open\\command");
             let mut restored = false;
             if let Some(cmd) = saved.strip_prefix("sz:") {
-                if command_executable(cmd).map(|exe| Path::new(exe).is_file()).unwrap_or(false) {
+                if command_executable(cmd)
+                    .map(|exe| Path::new(exe).is_file())
+                    .unwrap_or(false)
+                {
                     restored = win::reg_set_sz(RegRoot::LocalMachine, &machine_cmd, "", cmd);
                 } else if let Some(install) = discover::find_latest() {
                     let fallback = format!("\"{}\" \"%1\"", install.player.display());
@@ -668,7 +838,10 @@ pub fn uninstall() -> Report {
         }
         if freed > 0 {
             report.removed_bytes += freed;
-            report.step(format!("Removed Miden program files ({})", human_bytes(freed)));
+            report.step(format!(
+                "Removed Miden program files ({})",
+                human_bytes(freed)
+            ));
         }
 
         if running_inside {
@@ -731,11 +904,19 @@ fn erase_roblox(report: &mut Report) {
         }
     }
     // Desktop and Start Menu shortcuts that point at Roblox.
-    for dir in [user_desktop(), start_menu_programs(), legacy_public_desktop(), legacy_start_menu_programs()] {
+    for dir in [
+        user_desktop(),
+        start_menu_programs(),
+        legacy_public_desktop(),
+        legacy_start_menu_programs(),
+    ] {
         if let Ok(entries) = fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-                if name.starts_with("roblox") && (name.ends_with(".lnk") || name.ends_with(".url")) && harden::remove_path(&entry.path()).is_some() {
+                if name.starts_with("roblox")
+                    && (name.ends_with(".lnk") || name.ends_with(".url"))
+                    && harden::remove_path(&entry.path()).is_some()
+                {
                     removed += 1;
                 }
             }
@@ -759,10 +940,15 @@ fn erase_roblox(report: &mut Report) {
     if removed > 0 || keys > 0 {
         report.removed_bytes += bytes;
         report.removed_items += removed;
-        report.step(format!("Removed Roblox Player and all its files, shortcuts and registry keys ({} freed)", human_bytes(bytes)));
+        report.step(format!(
+            "Removed Roblox Player and all its files, shortcuts and registry keys ({} freed)",
+            human_bytes(bytes)
+        ));
     }
     if discover::find_all().iter().any(|i| i.root.exists()) {
-        report.note("Some Roblox files could not be removed; close Roblox and run Uninstall Miden again");
+        report.note(
+            "Some Roblox files could not be removed; close Roblox and run Uninstall Miden again",
+        );
     }
 }
 
@@ -779,7 +965,8 @@ fn close_miden_windows() {
 }
 
 fn schedule_self_delete(dir: &Path, exe_name: &str) {
-    let comspec = std::env::var("ComSpec").unwrap_or_else(|_| "C:\\Windows\\System32\\cmd.exe".to_string());
+    let comspec =
+        std::env::var("ComSpec").unwrap_or_else(|_| "C:\\Windows\\System32\\cmd.exe".to_string());
     let self_path = dir.join(exe_name);
     let miden = dir.join("Miden.exe");
     // ping gives the uninstaller time to exit before cmd deletes the folder.
@@ -803,10 +990,30 @@ fn register_uninstall_at(key: &str, dir: &Path, exe: &Path, version: &str) -> bo
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayName", APP_NAME);
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayVersion", version);
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "Publisher", "@epufk");
-    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayIcon", &format!("{},0", exe.display()));
-    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "InstallLocation", &dir.to_string_lossy());
-    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "UninstallString", &format!("\"{}\"", uninstall.display()));
-    ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "QuietUninstallString", &format!("\"{}\" --quiet", uninstall.display()));
+    ok &= win::reg_set_sz(
+        RegRoot::CurrentUser,
+        key,
+        "DisplayIcon",
+        &format!("{},0", exe.display()),
+    );
+    ok &= win::reg_set_sz(
+        RegRoot::CurrentUser,
+        key,
+        "InstallLocation",
+        &dir.to_string_lossy(),
+    );
+    ok &= win::reg_set_sz(
+        RegRoot::CurrentUser,
+        key,
+        "UninstallString",
+        &format!("\"{}\"", uninstall.display()),
+    );
+    ok &= win::reg_set_sz(
+        RegRoot::CurrentUser,
+        key,
+        "QuietUninstallString",
+        &format!("\"{}\" --quiet", uninstall.display()),
+    );
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "URLInfoAbout", WEBSITE);
     ok &= win::reg_set_sz(RegRoot::CurrentUser, key, "HelpLink", WEBSITE);
     ok &= win::reg_set_dword(RegRoot::CurrentUser, key, "NoModify", 1);
@@ -826,7 +1033,9 @@ fn sync_uninstall_version() -> bool {
 
 fn sync_uninstall_version_at(key: &str) -> bool {
     match win::reg_get_sz(RegRoot::CurrentUser, key, "DisplayVersion") {
-        Some(seen) if seen != VERSION => win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayVersion", VERSION),
+        Some(seen) if seen != VERSION => {
+            win::reg_set_sz(RegRoot::CurrentUser, key, "DisplayVersion", VERSION)
+        }
         _ => false,
     }
 }
@@ -841,16 +1050,37 @@ struct Guid {
     data4: [u8; 8],
 }
 
-const CLSID_SHELL_LINK: Guid = Guid { data1: 0x0002_1401, data2: 0, data3: 0, data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46] };
-const IID_ISHELL_LINK_W: Guid = Guid { data1: 0x0002_14F9, data2: 0, data3: 0, data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46] };
-const IID_IPERSIST_FILE: Guid = Guid { data1: 0x0000_010B, data2: 0, data3: 0, data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46] };
+const CLSID_SHELL_LINK: Guid = Guid {
+    data1: 0x0002_1401,
+    data2: 0,
+    data3: 0,
+    data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46],
+};
+const IID_ISHELL_LINK_W: Guid = Guid {
+    data1: 0x0002_14F9,
+    data2: 0,
+    data3: 0,
+    data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46],
+};
+const IID_IPERSIST_FILE: Guid = Guid {
+    data1: 0x0000_010B,
+    data2: 0,
+    data3: 0,
+    data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46],
+};
 const RPC_E_CHANGED_MODE: i32 = -2_147_417_850;
 
 #[link(name = "ole32")]
 extern "system" {
     fn CoInitializeEx(pvReserved: *mut std::ffi::c_void, dwCoInit: u32) -> i32;
     fn CoUninitialize();
-    fn CoCreateInstance(rclsid: *const Guid, pUnkOuter: *mut std::ffi::c_void, dwClsContext: u32, riid: *const Guid, ppv: *mut *mut std::ffi::c_void) -> i32;
+    fn CoCreateInstance(
+        rclsid: *const Guid,
+        pUnkOuter: *mut std::ffi::c_void,
+        dwClsContext: u32,
+        riid: *const Guid,
+        ppv: *mut *mut std::ffi::c_void,
+    ) -> i32;
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -883,9 +1113,19 @@ impl Drop for ComPtr {
 }
 
 /// Create a real Windows shortcut (.lnk) with the shell's own IShellLinkW.
-pub fn write_shortcut(path: &Path, target: &Path, workdir: &Path, arguments: &str, description: &str, icon: Option<&Path>) -> std::io::Result<()> {
+pub fn write_shortcut(
+    path: &Path,
+    target: &Path,
+    workdir: &Path,
+    arguments: &str,
+    description: &str,
+    icon: Option<&Path>,
+) -> std::io::Result<()> {
     unsafe {
-        let init = CoInitializeEx(std::ptr::null_mut(), 0x2 /* COINIT_APARTMENTTHREADED */);
+        let init = CoInitializeEx(
+            std::ptr::null_mut(),
+            0x2, /* COINIT_APARTMENTTHREADED */
+        );
         if init < 0 && init != RPC_E_CHANGED_MODE {
             return Err(com_error("could not start COM"));
         }
@@ -897,19 +1137,33 @@ pub fn write_shortcut(path: &Path, target: &Path, workdir: &Path, arguments: &st
     }
 }
 
-unsafe fn write_shortcut_inner(path: &Path, target: &Path, workdir: &Path, arguments: &str, description: &str, icon: Option<&Path>) -> std::io::Result<()> {
+unsafe fn write_shortcut_inner(
+    path: &Path,
+    target: &Path,
+    workdir: &Path,
+    arguments: &str,
+    description: &str,
+    icon: Option<&Path>,
+) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let mut link_raw: *mut std::ffi::c_void = std::ptr::null_mut();
-    let hr = CoCreateInstance(&CLSID_SHELL_LINK, std::ptr::null_mut(), 1, &IID_ISHELL_LINK_W, &mut link_raw);
+    let hr = CoCreateInstance(
+        &CLSID_SHELL_LINK,
+        std::ptr::null_mut(),
+        1,
+        &IID_ISHELL_LINK_W,
+        &mut link_raw,
+    );
     if hr < 0 || link_raw.is_null() {
         return Err(com_error("could not create ShellLink"));
     }
     let link = ComPtr(link_raw);
 
     let target_w = wide(&target.to_string_lossy());
-    let set_path: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16) -> i32 = link.call(20);
+    let set_path: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16) -> i32 =
+        link.call(20);
     let hr = set_path(link.0, target_w.as_ptr());
     if hr < 0 {
         return Err(com_error("SetPath failed"));
@@ -929,19 +1183,25 @@ unsafe fn write_shortcut_inner(path: &Path, target: &Path, workdir: &Path, argum
     }
     if let Some(icon_path) = icon {
         let text = wide(&icon_path.to_string_lossy());
-        let f: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, i32) -> i32 = link.call(17);
+        let f: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, i32) -> i32 =
+            link.call(17);
         f(link.0, text.as_ptr(), 0);
     }
 
     let mut persist_raw: *mut std::ffi::c_void = std::ptr::null_mut();
-    let query: unsafe extern "system" fn(*mut std::ffi::c_void, *const Guid, *mut *mut std::ffi::c_void) -> i32 = link.call(0);
+    let query: unsafe extern "system" fn(
+        *mut std::ffi::c_void,
+        *const Guid,
+        *mut *mut std::ffi::c_void,
+    ) -> i32 = link.call(0);
     let hr = query(link.0, &IID_IPERSIST_FILE, &mut persist_raw);
     if hr < 0 || persist_raw.is_null() {
         return Err(com_error("QueryInterface failed"));
     }
     let persist = ComPtr(persist_raw);
     let file = wide(&path.to_string_lossy());
-    let save: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, i32) -> i32 = persist.call(6);
+    let save: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, i32) -> i32 =
+        persist.call(6);
     let hr = save(persist.0, file.as_ptr(), 1);
     if hr < 0 {
         return Err(com_error("saving the shortcut failed"));
@@ -978,7 +1238,9 @@ pub struct UpdateRelease {
 /// releases/latest JSON. Returns None for an unexpected shape or an unsafe URL.
 pub fn parse_latest_release(text: &str) -> Option<UpdateRelease> {
     let json = crate::payload::parse_json(text).ok()?;
-    let crate::payload::Json::Obj(pairs) = json else { return None };
+    let crate::payload::Json::Obj(pairs) = json else {
+        return None;
+    };
     let mut tag: Option<String> = None;
     let mut url: Option<String> = None;
     for (key, value) in pairs {
@@ -986,13 +1248,17 @@ pub fn parse_latest_release(text: &str) -> Option<UpdateRelease> {
             ("tag_name", crate::payload::Json::Str(s)) => tag = Some(s),
             ("assets", crate::payload::Json::Arr(list)) => {
                 for asset in list {
-                    let crate::payload::Json::Obj(fields) = asset else { continue };
+                    let crate::payload::Json::Obj(fields) = asset else {
+                        continue;
+                    };
                     let mut name: Option<String> = None;
                     let mut link: Option<String> = None;
                     for (k, v) in fields {
                         match (k.as_str(), v) {
                             ("name", crate::payload::Json::Str(s)) => name = Some(s),
-                            ("browser_download_url", crate::payload::Json::Str(s)) => link = Some(s),
+                            ("browser_download_url", crate::payload::Json::Str(s)) => {
+                                link = Some(s)
+                            }
                             _ => {}
                         }
                     }
@@ -1005,11 +1271,19 @@ pub fn parse_latest_release(text: &str) -> Option<UpdateRelease> {
         }
     }
     let version = tag?.trim().trim_start_matches('v').trim().to_string();
-    if version.is_empty() || version.len() > 24 || !version.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+    if version.is_empty()
+        || version.len() > 24
+        || !version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    {
         return None;
     }
     let url = url?;
-    if !url.starts_with("https://github.com/") || !url.ends_with("/miden-windows-x64.zip") || url.bytes().any(|b| b.is_ascii_whitespace() || b == b'"') {
+    if !url.starts_with("https://github.com/")
+        || !url.ends_with("/miden-windows-x64.zip")
+        || url.bytes().any(|b| b.is_ascii_whitespace() || b == b'"')
+    {
         return None;
     }
     Some(UpdateRelease { version, url })
@@ -1017,8 +1291,15 @@ pub fn parse_latest_release(text: &str) -> Option<UpdateRelease> {
 
 fn version_parts(text: &str) -> (u64, u64, u64) {
     let clean = text.trim().trim_start_matches('v');
-    let mut nums = clean.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse::<u64>().unwrap_or(0));
-    (nums.next().unwrap_or(0), nums.next().unwrap_or(0), nums.next().unwrap_or(0))
+    let mut nums = clean
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse::<u64>().unwrap_or(0));
+    (
+        nums.next().unwrap_or(0),
+        nums.next().unwrap_or(0),
+        nums.next().unwrap_or(0),
+    )
 }
 
 /// True when `remote` is a strictly newer major.minor.patch version.
@@ -1046,7 +1327,13 @@ fn state_clear(value: &str) {
 /// download finishes when the user next launches the app. After a failed
 /// check the GUI launch retries at once, while the Keep task waits 15 minutes
 /// so an offline PC does not run a failing check every five minutes.
-fn update_due(now: u64, last_ok: Option<u64>, last_attempt: Option<u64>, pending: bool, launch: bool) -> bool {
+fn update_due(
+    now: u64,
+    last_ok: Option<u64>,
+    last_attempt: Option<u64>,
+    pending: bool,
+    launch: bool,
+) -> bool {
     if pending {
         return true;
     }
@@ -1095,7 +1382,10 @@ pub fn auto_update_on_launch() -> Result<Option<String>, String> {
 fn auto_update(force: bool, launch: bool) -> Result<Option<String>, String> {
     let current = std::env::current_exe().map_err(|e| format!("cannot find Miden.exe: {e}"))?;
     let installed = install_dir().join("Miden.exe");
-    let is_installed = same_file(&current, &installed) || current.to_string_lossy().eq_ignore_ascii_case(&installed.to_string_lossy());
+    let is_installed = same_file(&current, &installed)
+        || current
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&installed.to_string_lossy());
     if !is_installed && !force {
         return Ok(None);
     }
@@ -1108,7 +1398,8 @@ fn auto_update(force: bool, launch: bool) -> Result<Option<String>, String> {
     // An earlier self-update parked the old exe because it was still running.
     // This process runs from the new copy, so remove the parked one now.
     remove_parked_copies();
-    let current_version = std::env::var("MIDEN_UPDATE_CURRENT").unwrap_or_else(|_| VERSION.to_string());
+    let current_version =
+        std::env::var("MIDEN_UPDATE_CURRENT").unwrap_or_else(|_| VERSION.to_string());
     // A silent update runs from the old binary. If an older build installed the
     // copy that is running now, its version sits in Apps & Features; repair it
     // on this pass, before the six-hour check gate can skip the update work.
@@ -1129,32 +1420,60 @@ fn auto_update(force: bool, launch: bool) -> Result<Option<String>, String> {
             }
             _ => false,
         };
-        if !update_due(now, state_secs(UPDATE_CHECK_VALUE), state_secs(UPDATE_ATTEMPT_VALUE), pending, launch) {
+        if !update_due(
+            now,
+            state_secs(UPDATE_CHECK_VALUE),
+            state_secs(UPDATE_ATTEMPT_VALUE),
+            pending,
+            launch,
+        ) {
             return Ok(None);
         }
         // Only the attempt stamp moves now. The check stamp moves after a
         // successful check or install, so a failure is retried next launch.
-        win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_ATTEMPT_VALUE, &now.to_string());
+        win::reg_set_sz(
+            RegRoot::CurrentUser,
+            STATE_KEY,
+            UPDATE_ATTEMPT_VALUE,
+            &now.to_string(),
+        );
     }
     let body = win::http_get("api.github.com", RELEASE_API_PATH, true, 256 * 1024)
         .map_err(|e| format!("update check failed: {e}"))?;
     let text = String::from_utf8_lossy(&body);
-    let release = parse_latest_release(&text).ok_or_else(|| "the update server sent an unexpected reply".to_string())?;
+    let release = parse_latest_release(&text)
+        .ok_or_else(|| "the update server sent an unexpected reply".to_string())?;
     if !is_newer_version(&release.version, &current_version) {
         state_clear(UPDATE_PENDING_VALUE);
-        win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_CHECK_VALUE, &now_secs().to_string());
+        win::reg_set_sz(
+            RegRoot::CurrentUser,
+            STATE_KEY,
+            UPDATE_CHECK_VALUE,
+            &now_secs().to_string(),
+        );
         return Ok(None);
     }
     // Remember that a newer release exists but is not installed yet. Every
     // run (Keep and each launch) retries until the install succeeds.
-    win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_PENDING_VALUE, &release.version);
-    let path = release.url.strip_prefix("https://github.com/").ok_or_else(|| "bad update link".to_string())?;
-    let work = std::env::temp_dir().join("Miden").join(format!("update-{}", std::process::id()));
+    win::reg_set_sz(
+        RegRoot::CurrentUser,
+        STATE_KEY,
+        UPDATE_PENDING_VALUE,
+        &release.version,
+    );
+    let path = release
+        .url
+        .strip_prefix("https://github.com/")
+        .ok_or_else(|| "bad update link".to_string())?;
+    let work = std::env::temp_dir()
+        .join("Miden")
+        .join(format!("update-{}", std::process::id()));
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work).map_err(|e| format!("cannot create update temp folder: {e}"))?;
     let zip = work.join("miden-windows-x64.zip");
     let result = (|| -> Result<String, String> {
-        win::download_file("github.com", &format!("/{path}"), &zip).map_err(|e| format!("update download failed: {e}"))?;
+        win::download_file("github.com", &format!("/{path}"), &zip)
+            .map_err(|e| format!("update download failed: {e}"))?;
         let out = work.join("out");
         if !crate::ops::extract_zip(&zip, &out) {
             return Err("could not unpack the Miden update".to_string());
@@ -1171,7 +1490,12 @@ fn auto_update(force: bool, launch: bool) -> Result<Option<String>, String> {
     match &result {
         Ok(_) => {
             state_clear(UPDATE_PENDING_VALUE);
-            win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, UPDATE_CHECK_VALUE, &now_secs().to_string());
+            win::reg_set_sz(
+                RegRoot::CurrentUser,
+                STATE_KEY,
+                UPDATE_CHECK_VALUE,
+                &now_secs().to_string(),
+            );
         }
         Err(_) => {
             // Keep the pending version and the old check stamp: the next
@@ -1187,9 +1511,18 @@ mod tests {
 
     #[test]
     fn command_executable_reads_quoted_and_bare_paths() {
-        assert_eq!(command_executable("\"C:\\Program Files\\Roblox\\RobloxPlayerBeta.exe\" %1"), Some("C:\\Program Files\\Roblox\\RobloxPlayerBeta.exe"));
-        assert_eq!(command_executable("C:\\Windows\\notepad.exe %1"), Some("C:\\Windows\\notepad.exe"));
-        assert_eq!(command_executable("  \"C:\\a b\\x.exe\" \"%1\""), Some("C:\\a b\\x.exe"));
+        assert_eq!(
+            command_executable("\"C:\\Program Files\\Roblox\\RobloxPlayerBeta.exe\" %1"),
+            Some("C:\\Program Files\\Roblox\\RobloxPlayerBeta.exe")
+        );
+        assert_eq!(
+            command_executable("C:\\Windows\\notepad.exe %1"),
+            Some("C:\\Windows\\notepad.exe")
+        );
+        assert_eq!(
+            command_executable("  \"C:\\a b\\x.exe\" \"%1\""),
+            Some("C:\\a b\\x.exe")
+        );
         assert_eq!(command_executable("\"\" %1"), None);
         assert_eq!(command_executable("   "), None);
     }
@@ -1198,25 +1531,55 @@ mod tests {
         unsafe {
             let init = CoInitializeEx(std::ptr::null_mut(), 0x2);
             let mut link_raw: *mut std::ffi::c_void = std::ptr::null_mut();
-            let hr = CoCreateInstance(&CLSID_SHELL_LINK, std::ptr::null_mut(), 1, &IID_ISHELL_LINK_W, &mut link_raw);
+            let hr = CoCreateInstance(
+                &CLSID_SHELL_LINK,
+                std::ptr::null_mut(),
+                1,
+                &IID_ISHELL_LINK_W,
+                &mut link_raw,
+            );
             assert!(hr >= 0, "CoCreateInstance failed: {hr}");
             let link = ComPtr(link_raw);
             let mut persist_raw: *mut std::ffi::c_void = std::ptr::null_mut();
-            let query: unsafe extern "system" fn(*mut std::ffi::c_void, *const Guid, *mut *mut std::ffi::c_void) -> i32 = link.call(0);
+            let query: unsafe extern "system" fn(
+                *mut std::ffi::c_void,
+                *const Guid,
+                *mut *mut std::ffi::c_void,
+            ) -> i32 = link.call(0);
             assert!(query(link.0, &IID_IPERSIST_FILE, &mut persist_raw) >= 0);
             let persist = ComPtr(persist_raw);
             let file = wide(&path.to_string_lossy());
-            let load: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, u32) -> i32 = persist.call(5);
-            assert!(load(persist.0, file.as_ptr(), 0) >= 0, "IPersistFile::Load failed");
+            let load: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, u32) -> i32 =
+                persist.call(5);
+            assert!(
+                load(persist.0, file.as_ptr(), 0) >= 0,
+                "IPersistFile::Load failed"
+            );
 
             let mut target = [0u16; 520];
-            let get_path: unsafe extern "system" fn(*mut std::ffi::c_void, *mut u16, i32, *mut std::ffi::c_void, u32) -> i32 = link.call(3);
-            assert!(get_path(link.0, target.as_mut_ptr(), target.len() as i32, std::ptr::null_mut(), 0) >= 0);
+            let get_path: unsafe extern "system" fn(
+                *mut std::ffi::c_void,
+                *mut u16,
+                i32,
+                *mut std::ffi::c_void,
+                u32,
+            ) -> i32 = link.call(3);
+            assert!(
+                get_path(
+                    link.0,
+                    target.as_mut_ptr(),
+                    target.len() as i32,
+                    std::ptr::null_mut(),
+                    0
+                ) >= 0
+            );
             let mut args = [0u16; 520];
-            let get_args: unsafe extern "system" fn(*mut std::ffi::c_void, *mut u16, i32) -> i32 = link.call(10);
+            let get_args: unsafe extern "system" fn(*mut std::ffi::c_void, *mut u16, i32) -> i32 =
+                link.call(10);
             assert!(get_args(link.0, args.as_mut_ptr(), args.len() as i32) >= 0);
             let mut workdir = [0u16; 520];
-            let get_dir: unsafe extern "system" fn(*mut std::ffi::c_void, *mut u16, i32) -> i32 = link.call(8);
+            let get_dir: unsafe extern "system" fn(*mut std::ffi::c_void, *mut u16, i32) -> i32 =
+                link.call(8);
             assert!(get_dir(link.0, workdir.as_mut_ptr(), workdir.len() as i32) >= 0);
 
             if init == 0 {
@@ -1235,22 +1598,45 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("miden-parked-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        for name in ["Miden.exe", "Miden.exe.old-1", "Miden.exe.old-27", "Uninstall Miden.exe.old-3"] {
+        for name in [
+            "Miden.exe",
+            "Miden.exe.old-1",
+            "Miden.exe.old-27",
+            "Uninstall Miden.exe.old-3",
+        ] {
             fs::write(dir.join(name), b"stub").unwrap();
         }
-        for keep in ["notes.old-1.txt", "Miden.exe.old-x", "Miden.exe.old-", "Miden.exe.backup"] {
+        for keep in [
+            "notes.old-1.txt",
+            "Miden.exe.old-x",
+            "Miden.exe.old-",
+            "Miden.exe.backup",
+        ] {
             fs::write(dir.join(keep), b"keep").unwrap();
         }
         fs::create_dir_all(dir.join("Miden.exe.old-4")).unwrap();
 
         assert_eq!(remove_parked_copies_in(&dir), 3);
-        for gone in ["Miden.exe.old-1", "Miden.exe.old-27", "Uninstall Miden.exe.old-3"] {
+        for gone in [
+            "Miden.exe.old-1",
+            "Miden.exe.old-27",
+            "Uninstall Miden.exe.old-3",
+        ] {
             assert!(!dir.join(gone).exists(), "{gone} must be removed");
         }
-        for keep in ["Miden.exe", "notes.old-1.txt", "Miden.exe.old-x", "Miden.exe.old-", "Miden.exe.backup"] {
+        for keep in [
+            "Miden.exe",
+            "notes.old-1.txt",
+            "Miden.exe.old-x",
+            "Miden.exe.old-",
+            "Miden.exe.backup",
+        ] {
             assert!(dir.join(keep).is_file(), "{keep} must stay");
         }
-        assert!(dir.join("Miden.exe.old-4").is_dir(), "directories are left alone");
+        assert!(
+            dir.join("Miden.exe.old-4").is_dir(),
+            "directories are left alone"
+        );
         // A second pass is a clean no-op, and a missing folder is fine.
         assert_eq!(remove_parked_copies_in(&dir), 0);
         assert_eq!(remove_parked_copies_in(&dir.join("missing")), 0);
@@ -1262,32 +1648,83 @@ mod tests {
         let sample = r#"{"tag_name":"v1.10.0","assets":[{"name":"miden-linux-x64.tar.gz","browser_download_url":"https://github.com/fuvji/miden/releases/download/v1.10.0/miden-linux-x64.tar.gz"},{"name":"miden-windows-x64.zip","browser_download_url":"https://github.com/fuvji/miden/releases/download/v1.10.0/miden-windows-x64.zip"}]}"#;
         let release = parse_latest_release(sample).unwrap();
         assert_eq!(release.version, "1.10.0");
-        assert_eq!(release.url, "https://github.com/fuvji/miden/releases/download/v1.10.0/miden-windows-x64.zip");
+        assert_eq!(
+            release.url,
+            "https://github.com/fuvji/miden/releases/download/v1.10.0/miden-windows-x64.zip"
+        );
         assert!(is_newer_version(&release.version, "1.9.0"));
         assert!(!is_newer_version("1.9.0", "1.9.0"));
         assert!(!is_newer_version("1.8.9", "1.9.0"));
         assert!(is_newer_version("2.0.0", "1.99.99"));
         assert!(parse_latest_release("{\"tag_name\":\"v1.9.0\",\"assets\":[]}").is_none());
         let evil = r#"{"tag_name":"v9.0.0","assets":[{"name":"miden-windows-x64.zip","browser_download_url":"https://evil.example/miden-windows-x64.zip"}]}"#;
-        assert!(parse_latest_release(evil).is_none(), "only GitHub release links are accepted");
+        assert!(
+            parse_latest_release(evil).is_none(),
+            "only GitHub release links are accepted"
+        );
     }
 
     #[test]
     fn update_gate_retries_failed_checks_and_pending_installs() {
         let now = 1_000_000u64;
         // Fresh successful check: nothing to do for six hours.
-        assert!(!update_due(now, Some(now - 60), Some(now - 60), false, true));
-        assert!(!update_due(now, Some(now - 60), Some(now - 60), false, false));
-        assert!(update_due(now + UPDATE_CHECK_SECS, Some(now), Some(now), false, false));
+        assert!(!update_due(
+            now,
+            Some(now - 60),
+            Some(now - 60),
+            false,
+            true
+        ));
+        assert!(!update_due(
+            now,
+            Some(now - 60),
+            Some(now - 60),
+            false,
+            false
+        ));
+        assert!(update_due(
+            now + UPDATE_CHECK_SECS,
+            Some(now),
+            Some(now),
+            false,
+            false
+        ));
         // Failed check (no check stamp): Keep waits 15 minutes, launch retries at once.
         assert!(update_due(now, None, None, false, true));
         assert!(!update_due(now, None, Some(now - 30), false, false));
-        assert!(!update_due(now, None, Some(now - UPDATE_FAIL_RETRY_SECS + 1), false, false));
-        assert!(update_due(now, None, Some(now - UPDATE_FAIL_RETRY_SECS), false, false));
-        assert!(update_due(now, None, Some(now - 30), false, true), "launch retries a failed check");
+        assert!(!update_due(
+            now,
+            None,
+            Some(now - UPDATE_FAIL_RETRY_SECS + 1),
+            false,
+            false
+        ));
+        assert!(update_due(
+            now,
+            None,
+            Some(now - UPDATE_FAIL_RETRY_SECS),
+            false,
+            false
+        ));
+        assert!(
+            update_due(now, None, Some(now - 30), false, true),
+            "launch retries a failed check"
+        );
         // Expired success stamp with a newer failed attempt follows the same rules.
-        assert!(!update_due(now, Some(now - UPDATE_CHECK_SECS - 5), Some(now - 30), false, false));
-        assert!(update_due(now, Some(now - UPDATE_CHECK_SECS - 5), Some(now - 30), false, true));
+        assert!(!update_due(
+            now,
+            Some(now - UPDATE_CHECK_SECS - 5),
+            Some(now - 30),
+            false,
+            false
+        ));
+        assert!(update_due(
+            now,
+            Some(now - UPDATE_CHECK_SECS - 5),
+            Some(now - 30),
+            false,
+            true
+        ));
         // A pending update is retried on every run, even inside the 6 hour window.
         assert!(update_due(now, Some(now - 60), Some(now - 60), true, true));
         assert!(update_due(now, Some(now - 60), Some(now - 60), true, false));
@@ -1306,9 +1743,15 @@ mod tests {
         write_shortcut(&lnk, &exe, &dir, "--pause", "Miden shortcut", Some(&exe)).unwrap();
         let (target, args, workdir) = read_shortcut(&lnk);
         // The shell resolves short 8.3 names, so compare canonical paths.
-        assert_eq!(fs::canonicalize(&target).unwrap(), fs::canonicalize(&exe).unwrap());
+        assert_eq!(
+            fs::canonicalize(&target).unwrap(),
+            fs::canonicalize(&exe).unwrap()
+        );
         assert_eq!(args, "--pause");
-        assert_eq!(fs::canonicalize(&workdir).unwrap(), fs::canonicalize(&dir).unwrap());
+        assert_eq!(
+            fs::canonicalize(&workdir).unwrap(),
+            fs::canonicalize(&dir).unwrap()
+        );
         let bytes = fs::read(&lnk).unwrap();
         assert_eq!(&bytes[0..4], &0x4Cu32.to_le_bytes());
         let _ = fs::remove_dir_all(&dir);
@@ -1316,7 +1759,10 @@ mod tests {
 
     #[test]
     fn update_registers_the_release_version_and_repairs_old_entries() {
-        let root = format!("Software\\Miden\\State\\test-uninstall-{}", std::process::id());
+        let root = format!(
+            "Software\\Miden\\State\\test-uninstall-{}",
+            std::process::id()
+        );
         let _ = win::reg_delete_tree(RegRoot::CurrentUser, &root);
         let dir = std::env::temp_dir().join(format!("miden-uninstall-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -1327,13 +1773,22 @@ mod tests {
         // An update runs from the old binary and installs the new release:
         // Apps & Features gets the release version, not the old VERSION.
         assert!(register_uninstall_at(&root, &dir, &exe, "9.9.9"));
-        assert_eq!(win::reg_get_sz(RegRoot::CurrentUser, &root, "DisplayVersion").as_deref(), Some("9.9.9"));
-        assert_ne!(win::reg_get_sz(RegRoot::CurrentUser, &root, "DisplayVersion").as_deref(), Some(VERSION));
+        assert_eq!(
+            win::reg_get_sz(RegRoot::CurrentUser, &root, "DisplayVersion").as_deref(),
+            Some("9.9.9")
+        );
+        assert_ne!(
+            win::reg_get_sz(RegRoot::CurrentUser, &root, "DisplayVersion").as_deref(),
+            Some(VERSION)
+        );
 
         // A build installed by an older updater repairs the entry on its next
         // pass, then leaves the current version alone.
         assert!(sync_uninstall_version_at(&root));
-        assert_eq!(win::reg_get_sz(RegRoot::CurrentUser, &root, "DisplayVersion").as_deref(), Some(VERSION));
+        assert_eq!(
+            win::reg_get_sz(RegRoot::CurrentUser, &root, "DisplayVersion").as_deref(),
+            Some(VERSION)
+        );
         assert!(!sync_uninstall_version_at(&root));
         // Nothing to repair when there is no Apps & Features entry.
         assert!(!sync_uninstall_version_at(&format!("{root}-missing")));
