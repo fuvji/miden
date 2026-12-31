@@ -1682,6 +1682,21 @@ fn clean_post_play_in(base: &Path, report: &mut Report) {
             }
         }
     }
+    // GPU and shader caches live next to the user profile (Miden never wipes
+    // them while a game runs: the rebuild causes stutter).
+    for rel in ["GPUCache", "ShaderCache", "GrShaderCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache"] {
+        batch.purge(&base.join(rel));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        for rel in ["D3DSCache", "Microsoft/DirectX Shader Cache", "NVIDIA/DXCache", "NVIDIA/ComputeCache", "Microsoft/Edge/User Data/ShaderCache"] {
+            let dir = local.join(rel);
+            if dir.is_dir() {
+                for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                    batch.purge(&entry.path());
+                }
+            }
+        }
+    }
     batch.report(report, "Erased Roblox logs, traces and caches");
 }
 
