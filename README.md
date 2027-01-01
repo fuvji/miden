@@ -60,6 +60,16 @@ Measured December 2026 on Windows 11, Ryzen 7 5700G, RX 580, Roblox 0.751.0.7511
 
 Your numbers depend on your PC.
 
+## At the floor
+
+Where the wall is, so the next round does not repeat it (1.17.9, December 2026):
+
+- **`Miden.exe`:** 1,197,568 bytes, 62,464 bytes under the 1,260,032-byte limit. The two fonts are zlib-packed and unpacked once; embedded PNGs are already compressed; dead code and unused sections are gone. rust-lld identical-code folding crashes on this binary; lld is not used.
+- **`Miden-Setup.exe`:** 2,649,578 bytes on the release page (2,662,780 B built locally with Inno Setup 6.7.4). About 2.05 MB is Inno's own loader; both files add 612,322 B, and the uninstaller only 58,992 B. `lzma2/max` equals `ultra64`; wizard style, icon and language files do not change the size. Inno stays at 6.7.4 (an older compiler gives up security fixes for 237 KB), and a different installer tool is a rewrite for one download.
+- **Start and exit:** `--version` about 7 ms of process time (about 36 ms including Git Bash), `--status` about 490–700 ms warm in runs with wide noise; a cold disk adds the first OS read. Parallel or single-pass scan changes added bytes and no measurable time.
+- **Memory:** five panels open peak about 40 MB. Row bitmaps for the Fonts panel were tried and reverted (41.0 MB vs 38.7–40.7 MB, +3.6 KB exe); the remaining cost is Windows GDI+ keeping parsed preview font data.
+- **Left out on purpose:** bloat cache (disk or memory), older Inno Installer, different setup tool, row-bitmap font cache, lld/ICF, and counting fewer bloat folders (the number the UI shows must stay true).
+
 ## Install
 
 Windows 10/11 x64: download `Miden-Setup.exe` from [Releases](https://github.com/fuvji/Miden/releases/latest) and run it, or use one command:
