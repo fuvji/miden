@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.10 (At the Floor, December 2026)
+
+- **README:** new "At the floor" section with the exe size, Setup size, start and exit times, what is already removed and what is left out on purpose.
+- **Parity:** `docs/PARITY.md` already lists one reason per Windows-only gap; nothing in it can close without Windows APIs.
+- **Manual check passed:** five panels, one game launch, two quick launches, silent update 1.17.4 -> 1.17.9.
+- **Exe:** 1,197,568 B, unchanged.
+
 ## 1.17.9 (Headless Reopen Test, December 2026)
 
 - **Reopen logic tested without a window:** the lock name, the window search and the reopen message now sit in `miden-core/src/reopen.rs` behind a small `Host` trait. Five headless tests cover the lock name (same label as before), first launch, second launch, window appearing late and a missing window. CI runs them with `cargo test -p miden-core` on every target.
