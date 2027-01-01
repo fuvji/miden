@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.9 (Headless Reopen Test, December 2026)
+
+- **Reopen logic tested without a window:** the lock name, the window search and the reopen message now sit in `miden-core/src/reopen.rs` behind a small `Host` trait. Five headless tests cover the lock name (same label as before), first launch, second launch, window appearing late and a missing window. CI runs them with `cargo test -p miden-core` on every target.
+- **Window test stays local:** the real-window reopen test runs only with `MIDEN_TEST_UI=1`. The CI step was removed because GitHub Windows runners have no interactive desktop (session 0).
+- **Size:** 1,197,568 B, unchanged (the moved code is the same size).
+
 ## 1.17.8 (CI Reopen Test, December 2026)
 
 - **CI reopen test step:** the Windows release job sets `MIDEN_TEST_UI=1` and runs `cargo test -p miden-app --test reopen`. The step is non-blocking for now: it failed once on the GitHub runner and the log is admin-only, so the result is reported without stopping the release.
