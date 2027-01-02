@@ -10,8 +10,26 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const WINDOWS_PLAYER: &str = "RobloxPlayerBeta.exe";
 const MAC_PLAYER: &str = "Contents/MacOS/RobloxPlayer";
 
-/// All detected installs, newest first.
+/// All detected installs, newest first, ranked with Roblox's live channel.
+/// Makes one cached HTTPS lookup when the cache expired, so use it on launch
+/// and install paths, not in timers.
 pub fn find_all() -> Vec<Install> {
+    let live = crate::deploy::latest_version();
+    find_all_ranked(live.as_deref())
+}
+
+/// All detected installs, newest first, from the disk only. No network, so
+/// the window timer and tweak checks stay instant.
+pub fn find_all_local() -> Vec<Install> {
+    find_all_ranked(None)
+}
+
+/// The newest detected install from the disk only (no network).
+pub fn find_latest_local() -> Option<Install> {
+    find_all_local().into_iter().next()
+}
+
+fn find_all_ranked(live: Option<&str>) -> Vec<Install> {
     let mut found: Vec<(Install, SystemTime)> = Vec::new();
 
     // An explicit root wins over auto detection. It is used for custom Wine
@@ -36,10 +54,9 @@ pub fn find_all() -> Vec<Install> {
     // old version folders around, and the deployment that Roblox publishes on
     // its channel is the one it will run. File time and name only break ties
     // when the channel is unreachable (offline) or versions are equal.
-    let live = crate::deploy::latest_version();
     found.sort_by(|a, b| {
         let rank = |install: &Install| -> u8 {
-            match &live {
+            match live {
                 Some(v) if install.version.eq_ignore_ascii_case(v) => 0,
                 _ => 1,
             }
@@ -71,7 +88,7 @@ pub fn find_all() -> Vec<Install> {
     result
 }
 
-/// The newest detected install.
+/// The newest detected install, ranked with Roblox's live channel.
 pub fn find_latest() -> Option<Install> {
     find_all().into_iter().next()
 }

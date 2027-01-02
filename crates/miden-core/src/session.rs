@@ -367,7 +367,7 @@ pub fn watch(backup: Option<&Path>, full_cleanup: bool, overlay: bool) -> Sessio
         if Instant::now() >= appear_deadline {
             break;
         }
-        std::thread::sleep(Duration::from_millis(15));
+        std::thread::sleep(Duration::from_millis(50));
     }
 
     if !tracked.is_empty() || !roblox_pids().is_empty() {

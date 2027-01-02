@@ -37,7 +37,7 @@
 - **1.20 MB, one native .exe.** No runtime, no dependencies, no telemetry.
 - **Junk gone.** Studio art, test places, extra fonts, shaders, sky, sounds, thumbnails, mobile touch buttons and the console keyboard go. Logs, crash dumps, caches, `RobloxPlayerBeta.exe.WebView2`, `RobloxStudioInstaller.exe`, `%TEMP%\Roblox` and Miden's own empty `%TEMP%\Miden` folder are erased after play and while Roblox is closed. Controller prompt glyphs and the virtual cursor stay, so a gamepad keeps working.
 - **Locked.** Seven folders per build, including the version root, get a protected ACL. Miden Keep re-tunes and re-locks every new build at logon and every 5 minutes.
-- **Fast.** 29 allowlisted ClientSettings flags, Above Normal priority, power throttling off, GPU preference, Game Mode, borderless fullscreen and a 1–1004 FPS cap.
+- **Fast.** 29 allowlisted ClientSettings flags, Above Normal CPU priority and High I/O priority for Roblox, power throttling off, full CPU budget for games, network throttling off, GPU preference, Game Mode, borderless fullscreen and a 1–1004 FPS cap.
 - **Performance stats.** FPS, frame time, 1% low, CPU, GPU and RAM in one slim fullscreen strip. RAM shows in GB from 0.9G up, so 998 MB reads 0.9G. No network probes and no extra thread.
 - **Your look.** 2 built-in and 361 cloud cursors. 13 built-in and 2,026 cloud fonts (every open-license Google Fonts family; Outfit default). Roblox Default pinned first, favorites first, smart search, custom imports and a text size slider. Every cursor auto-fits to one size with its aim point (pointer tip or shape centre) on Roblox's exact hotspot; every font auto-fits to one visual size. Cursor tiles and the preview fit the visible shape, not its padding. Emote wheels are logo-free translucent glass; spawn ForceField art is a 512 px BC3/DXT5 cool aurora bubble with soul motes, a dark inner limb and a 36% alpha cap.
 - **Clean profile.** Every change auto-saves, applies and re-locks. Export/import one JSON file or reset all. Roblox's config folder stays writable with clean-start settings.
@@ -62,9 +62,9 @@ Your numbers depend on your PC.
 
 ## At the floor
 
-Where the wall is, so the next round does not repeat it (1.17.9, December 2026):
+Where the wall is, so the next round does not repeat it (1.18.0, January 2027):
 
-- **`Miden.exe`:** 1,197,568 bytes, 62,464 bytes under the 1,260,032-byte limit. The two fonts are zlib-packed and unpacked once; embedded PNGs are already compressed; dead code and unused sections are gone. rust-lld identical-code folding crashes on this binary; lld is not used.
+- **`Miden.exe`:** 1,193,984 bytes, 66,048 bytes under the 1,260,032-byte limit (3,584 bytes smaller than 1.17.10). The two fonts are zlib-packed and unpacked once; embedded PNGs are already compressed; dead code and unused sections are gone. rust-lld identical-code folding crashes on this binary; lld is not used.
 - **`Miden-Setup.exe`:** 2,649,578 bytes on the release page (2,662,780 B built locally with Inno Setup 6.7.4). About 1.20 MB is Inno's own loader; both files add 612,322 B, and the uninstaller only 58,992 B. `lzma2/max` equals `ultra64`; wizard style, icon and language files do not change the size. Inno stays at 6.7.4 (an older compiler gives up security fixes for 237 KB), and a different installer tool is a rewrite for one download.
 - **Start and exit:** `--version` about 7 ms of process time (about 36 ms including Git Bash), `--status` about 490–700 ms warm in runs with wide noise; a cold disk adds the first OS read. Parallel or single-pass scan changes added bytes and no measurable time.
 - **Memory:** five panels open peak about 40 MB. Row bitmaps for the Fonts panel were tried and reverted (41.0 MB vs 38.7–40.7 MB, +3.6 KB exe); the remaining cost is Windows GDI+ keeping parsed preview font data.

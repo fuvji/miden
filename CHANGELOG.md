@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.18.0 (Instant Install, Stronger Tweaks, January 2027)
+
+- **Install applies at once, no relaunch and no user step:** `--install` no longer skips Roblox when a game is open. The Windows tweaks and AppCompat layer apply live to the running build; file cleanup, settings files and folder locks finish automatically after Roblox exits (window timer and Miden Keep). `ops::optimize_latest` runs the live pass on a running build instead of stopping.
+- **Stronger Windows tweaks:** Above Normal CPU priority and High I/O priority for `RobloxPlayerBeta.exe` (IFEO `CpuPriorityClass`/`IoPriority`), `SystemResponsiveness=0` so games get the full CPU budget, and `NetworkThrottlingIndex` off. Original values are saved and restored like the others. 7 -> 11 tweaks.
+- **Layer fix:** AppCompat layer is written once in the right mode (borderless with Performance stats, exclusive with capture overlays off); `matches_all` checks the desired mode, so Keep no longer repeats the full optimize every 5 minutes when capture overlays are off.
+- **Faster UI and Keep:** disk-only Roblox discovery (`discover::find_all_local`) for the window timer, `--status`, tweak checks and the Keep task: no HTTPS lookup on timers. WinHTTP resolve, connect, send and receive timeouts are set for every request, so a dead network never stalls a launch or update. The window timer takes one process snapshot per tick (not two) and scans Roblox folders every fifth tick; the session waits 50 ms (was 15 ms) for the first Roblox process.
+- **Dead code:** removed unused `deploy::differs`.
+- **Tests:** `cargo check --workspace --all-targets` and `cargo fmt --check` clean; `miden-core` 114 unit + 1 integration pass, `miden-app` 7 unit + 1 reopen pass (the `miden-uninstall` test binary needs elevation and was not run). `Miden.exe` 1,197,568 -> 1,193,984 bytes (-3,584).
+
 ## 1.17.10 (At the Floor, December 2026)
 
 - **README:** new "At the floor" section with the exe size, Setup size, start and exit times, what is already removed and what is left out on purpose.

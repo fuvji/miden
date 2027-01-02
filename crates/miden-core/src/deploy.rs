@@ -73,14 +73,6 @@ fn fetch_latest() -> Option<String> {
     None
 }
 
-/// True when `version` is not the folder name passed to `have`, i.e. a newer
-/// or different deploy exists while `have` is what is installed.
-pub fn differs(version: &str, have: &std::path::Path) -> bool {
-    have.file_name()
-        .map(|n| n.to_string_lossy() != version)
-        .unwrap_or(true)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

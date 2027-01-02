@@ -133,7 +133,8 @@ fn running_inside(running: &[String], root: &Path) -> bool {
 
 /// Optimize every detected Roblox install (all version folders on every root),
 /// newest first. Returns the newest install, the combined report and its
-/// verified state. A build that Roblox is running from is left alone.
+/// verified state. A build that Roblox is running from gets the live Windows
+/// tweaks and layers now; its files and locks finish once the game exits.
 pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status), String> {
     if update_in_progress() {
         return Err(
@@ -155,11 +156,12 @@ pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status
         if !install.root.is_dir() {
             continue;
         }
-        if running_inside(&running, &install.root) {
+        let sub = if running_inside(&running, &install.root) {
             skipped_running = true;
-            continue;
-        }
-        let sub = harden::optimize(install, &opts);
+            harden::optimize_live(install, &opts)
+        } else {
+            harden::optimize(install, &opts)
+        };
         combined.steps.extend(sub.steps);
         combined.notes.extend(sub.notes);
         combined.removed_bytes += sub.removed_bytes;
@@ -168,16 +170,8 @@ pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status
         combined.changed |= sub.changed;
     }
     let status = harden::verify(&newest);
-    if combined.steps.is_empty() && combined.notes.is_empty() && skipped_running {
-        // Nothing was done because Roblox runs from the only build. An already
-        // optimized build is fine as it is; otherwise tell the user to wait.
-        if !status.optimized {
-            return Err("Roblox is running.".to_string());
-        }
-        return Ok((newest, combined, status));
-    }
     if skipped_running {
-        combined.note("Roblox is running; skipped its build");
+        combined.note("Roblox is running: applied the Windows tweaks now; file cleanup and locks finish after Roblox exits");
     }
     Ok((newest, combined, status))
 }
@@ -259,7 +253,7 @@ pub fn ensure_roblox_latest(
     backup: Option<&Path>,
 ) -> Result<(Install, Report, Status, bool), String> {
     let mut installed = false;
-    if discover::find_latest().is_none() {
+    if discover::find_latest_local().is_none() {
         install_roblox()?;
         installed = true;
     }
@@ -419,7 +413,9 @@ pub fn keep_locked(backup: Option<&Path>) -> bool {
     if !crate::win::processes_named("RobloxPlayerBeta.exe").is_empty() {
         return false;
     }
-    let installs = discover::find_all();
+    // Disk only: the Keep task runs every 5 minutes and must not send an
+    // HTTPS lookup each time. A new Roblox version folder is newer on disk.
+    let installs = discover::find_all_local();
     if installs.is_empty() {
         return false;
     }
@@ -477,14 +473,15 @@ pub fn extract_zip(zip: &Path, dest: &Path) -> bool {
     }
 }
 
-/// Folder of the newest Roblox install, for the open-folder button.
+/// Folder of the newest Roblox install, for the open-folder button. Disk only,
+/// so the window timer never waits on the network.
 pub fn latest_root() -> Option<PathBuf> {
-    discover::find_latest().map(|install| install.root)
+    discover::find_latest_local().map(|install| install.root)
 }
 
-/// Read only status of the newest install.
+/// Read only status of the newest install. Disk only, no network wait.
 pub fn status_latest() -> Option<(Install, Status)> {
-    let install = discover::find_latest()?;
+    let install = discover::find_latest_local()?;
     let status = harden::verify(&install);
     Some((install, status))
 }

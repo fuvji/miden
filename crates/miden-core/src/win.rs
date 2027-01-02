@@ -514,6 +514,13 @@ extern "system" {
         lpBuffer: *const c_void,
         dwBufferLength: u32,
     ) -> Bool;
+    fn WinHttpSetTimeouts(
+        hInternet: Handle,
+        nResolveTimeout: i32,
+        nConnectTimeout: i32,
+        nSendTimeout: i32,
+        nReceiveTimeout: i32,
+    ) -> Bool;
     fn WinHttpCloseHandle(hInternet: Handle) -> Bool;
 }
 
@@ -1398,6 +1405,8 @@ unsafe fn download_inner(
     if session.is_null() {
         return Err("WinHTTP could not start".to_string());
     }
+    // Bounded waits: a dead network must never hang a launch or an update.
+    WinHttpSetTimeouts(session, 5_000, 5_000, 15_000, 30_000);
     let connect = WinHttpConnect(session, host_w.as_ptr(), 443, 0);
     if connect.is_null() {
         WinHttpCloseHandle(session);
@@ -1537,6 +1546,8 @@ unsafe fn http_get_inner(
     if session.is_null() {
         return Err("WinHTTP could not start".to_string());
     }
+    // Bounded waits: a stale cache refresh must never block the caller long.
+    WinHttpSetTimeouts(session, 3_000, 3_000, 5_000, 10_000);
     let connect = WinHttpConnect(session, host_w.as_ptr(), port, 0);
     if connect.is_null() {
         WinHttpCloseHandle(session);

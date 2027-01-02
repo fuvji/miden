@@ -2013,6 +2013,25 @@ pub fn release_locks(install: &Install) -> u32 {
     unlocked
 }
 
+/// Live-safe part of the optimize pass for a build Roblox is running from:
+/// Windows registry tweaks and the AppCompat layers apply at once. File
+/// cleanup, locks and Roblox's own settings finish after the game exits.
+pub fn optimize_live(install: &Install, opts: &OptimizeOptions) -> Report {
+    let mut report = Report::default();
+    #[cfg(windows)]
+    {
+        if opts.apply_tweaks && install.platform == Platform::Windows {
+            crate::tweaks::apply(&mut report);
+            crate::tweaks::set_overlay_layers(crate::payload::app_overlays_off(), &mut report);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (install, opts);
+    }
+    report
+}
+
 // ---------- Public entry points ----------
 
 /// Strip the install, install Miden's payload, and lock everything.

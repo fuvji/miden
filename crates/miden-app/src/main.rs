@@ -609,36 +609,34 @@ fn cmd_install(args: &[String]) {
     let dir = install::install_dir();
     let backup = dir.join("backup");
     let mut installed_now = false;
-    if ops::roblox_running() && miden_core::discover::find_latest().is_some() {
-        // Never rewrite or lock the files of a live game session.
-        if !quiet {
-            console::line("Roblox is running.");
-        }
-    } else {
-        if miden_core::discover::find_latest().is_none() && !quiet {
-            console::line("Roblox Player is missing. Downloading the official Roblox installer...");
-        }
-        match ops::ensure_roblox_latest(Some(&backup)) {
-            Ok((install, report, status, installed)) => {
-                installed_now = installed;
-                if !quiet {
-                    if installed {
-                        console::line(&format!(
-                            "Installed Roblox {} with the official installer.",
-                            install.version
-                        ));
-                    }
+    // Apply at once, with no extra step. While a game is open, the Windows
+    // tweaks and layers go in live and the file cleanup finishes on exit.
+    if miden_core::discover::find_latest_local().is_none() && !quiet {
+        console::line("Roblox Player is missing. Downloading the official Roblox installer...");
+    }
+    match ops::ensure_roblox_latest(Some(&backup)) {
+        Ok((install, report, status, installed)) => {
+            installed_now = installed;
+            if !quiet {
+                if installed {
                     console::line(&format!(
-                        "Roblox {}: {}",
-                        install.version,
-                        ops::outcome_line(&report, &status)
+                        "Installed Roblox {} with the official installer.",
+                        install.version
                     ));
                 }
-            }
-            Err(error) => {
-                if !quiet {
-                    console::line(&format!("Note: {error}"));
+                console::line(&format!(
+                    "Roblox {}: {}",
+                    install.version,
+                    ops::outcome_line(&report, &status)
+                ));
+                for note in &report.notes {
+                    console::line(&format!("  ! {note}"));
                 }
+            }
+        }
+        Err(error) => {
+            if !quiet {
+                console::line(&format!("Note: {error}"));
             }
         }
     }

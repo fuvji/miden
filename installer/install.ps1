@@ -5,7 +5,8 @@
 # Menu shortcuts (Miden, Uninstall Miden), an Apps & Features entry, and Miden
 # as the default roblox-player link handler. Roblox Player is installed when it
 # is missing; an existing Roblox install is reused as it is. Then it prepares
-# Roblox (or waits until Roblox closes when a game is running) and opens Miden.
+# Roblox at once: when a game is running, the Windows tweaks go in live and the
+# file cleanup and locks finish when Roblox closes. Then it opens Miden.
 # -SetupPath runs a local Miden-Setup.exe instead of downloading it.
 
 param(

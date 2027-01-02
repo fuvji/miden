@@ -987,6 +987,8 @@ struct App {
     hidden_for_game: bool,
     /// True once the background cleanup after a hidden-for-game session began.
     cleanup_started: bool,
+    /// State timer ticks; the Roblox folder scan runs every fifth tick.
+    state_tick: u32,
     /// Kills every assigned Roblox process when Miden exits or is ended.
     job: Option<miden_core::session::KillJob>,
 }
@@ -2090,10 +2092,12 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                 }
             } else if wparam == STATE_TIMER {
                 let mut repaint = false;
-                let running = ops::roblox_running();
+                // One process snapshot per tick for both the state and the job.
+                let pids = win::processes_named("RobloxPlayerBeta.exe");
+                let running = !pids.is_empty();
                 if let Some(job) = app.job.as_mut() {
-                    for pid in win::processes_named("RobloxPlayerBeta.exe") {
-                        job.assign(pid);
+                    for pid in &pids {
+                        job.assign(*pid);
                     }
                 }
                 if app.hidden_for_game {
@@ -2130,34 +2134,39 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                     }
                 }
                 // Roblox was removed, installed or updated while the window
-                // stayed open: re-read its state and act at once.
-                let root = ops::latest_root().map(|p| p.to_string_lossy().to_string());
-                if root != app.root_seen {
-                    app.root_seen = root;
-                    let fresh = Info::gather();
-                    if fresh.found {
-                        app.auto_install = false;
-                    }
-                    if fresh.found != app.info.found
-                        || fresh.optimized != app.info.optimized
-                        || fresh.bloat_items != app.info.bloat_items
-                        || fresh.running != app.info.running
-                    {
-                        app.info = fresh;
-                        repaint = true;
-                    }
-                    if app.busy.is_none() {
-                        if !app.info.found && !app.auto_install {
-                            // Roblox was deleted: install it again right now.
-                            app.auto_install = true;
-                            start_action(app, Action::Install);
-                            return 0;
+                // stayed open: re-read its state and act at once. The folder
+                // scan runs every fifth tick to keep idle CPU near zero.
+                let check_root = app.state_tick % 5 == 0;
+                app.state_tick = app.state_tick.wrapping_add(1);
+                if check_root {
+                    let root = ops::latest_root().map(|p| p.to_string_lossy().to_string());
+                    if root != app.root_seen {
+                        app.root_seen = root;
+                        let fresh = Info::gather();
+                        if fresh.found {
+                            app.auto_install = false;
                         }
-                        if app.info.found && !app.info.optimized && !app.info.running {
-                            // Roblox installed a new, bloated build: clean and
-                            // lock it at once.
-                            start_action(app, Action::Optimize);
-                            return 0;
+                        if fresh.found != app.info.found
+                            || fresh.optimized != app.info.optimized
+                            || fresh.bloat_items != app.info.bloat_items
+                            || fresh.running != app.info.running
+                        {
+                            app.info = fresh;
+                            repaint = true;
+                        }
+                        if app.busy.is_none() {
+                            if !app.info.found && !app.auto_install {
+                                // Roblox was deleted: install it again right now.
+                                app.auto_install = true;
+                                start_action(app, Action::Install);
+                                return 0;
+                            }
+                            if app.info.found && !app.info.optimized && !app.info.running {
+                                // Roblox installed a new, bloated build: clean and
+                                // lock it at once.
+                                start_action(app, Action::Optimize);
+                                return 0;
+                            }
                         }
                     }
                 }
@@ -2383,6 +2392,7 @@ pub fn run(info: Info) {
         launch_worker: false,
         hidden_for_game: false,
         cleanup_started: false,
+        state_tick: 0,
         job: miden_core::session::KillJob::new(),
     });
     if let Some(job) = app.job.as_mut() {

@@ -18,6 +18,10 @@ mod imp {
     const GAMECONFIG_KEY: &str = "System\\GameConfigStore";
     const GAMEBAR_KEY: &str = "Software\\Microsoft\\GameBar";
     const POWER_KEY: &str = "SYSTEM\\CurrentControlSet\\Control\\Power";
+    const IFEO_KEY: &str =
+        "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\RobloxPlayerBeta.exe";
+    const SYSPROFILE_KEY: &str =
+        "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile";
     const LAYERS_KEY: &str =
         "Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
     /// High DPI aware + fullscreen optimisations off: Roblox fullscreen becomes a
@@ -63,7 +67,7 @@ mod imp {
         desired: Desired,
     }
 
-    const fn tweaks() -> [Tweak; 7] {
+    const fn tweaks() -> [Tweak; 11] {
         [
             Tweak {
                 state_name: "gpu_pref",
@@ -117,6 +121,39 @@ mod imp {
                 value: "HibernateEnabled",
                 desired: Desired::Dword(0),
             },
+            // Windows starts Roblox above normal even before Miden's session
+            // boost, and gives its file reads high I/O priority.
+            Tweak {
+                state_name: "cpu_priority",
+                root: RegRoot::LocalMachine,
+                subkey: IFEO_KEY,
+                value: "CpuPriorityClass",
+                desired: Desired::Dword(3),
+            },
+            Tweak {
+                state_name: "io_priority",
+                root: RegRoot::LocalMachine,
+                subkey: IFEO_KEY,
+                value: "IoPriority",
+                desired: Desired::Dword(3),
+            },
+            // Multimedia SystemProfile: give the game the full CPU budget
+            // (default keeps 20% for background tasks) and lift network
+            // throttling for game traffic.
+            Tweak {
+                state_name: "system_responsiveness",
+                root: RegRoot::LocalMachine,
+                subkey: SYSPROFILE_KEY,
+                value: "SystemResponsiveness",
+                desired: Desired::Dword(0),
+            },
+            Tweak {
+                state_name: "network_throttling",
+                root: RegRoot::LocalMachine,
+                subkey: SYSPROFILE_KEY,
+                value: "NetworkThrottlingIndex",
+                desired: Desired::Dword(0xFFFF_FFFF),
+            },
         ]
     }
 
@@ -160,7 +197,7 @@ mod imp {
     }
 
     fn player_paths() -> Vec<std::path::PathBuf> {
-        crate::discover::find_all()
+        crate::discover::find_all_local()
             .into_iter()
             .map(|i| i.player)
             .filter(|p| p.is_file())
@@ -168,17 +205,21 @@ mod imp {
     }
 
     fn layers_ok(paths: &[std::path::PathBuf]) -> bool {
+        let want = if crate::payload::app_overlays_off() {
+            LAYERS_EXCLUSIVE
+        } else {
+            LAYERS_VALUE
+        };
         paths.iter().all(|p| {
             win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, &p.to_string_lossy()).as_deref()
-                == Some(LAYERS_VALUE)
+                == Some(want)
         })
     }
 
     /// Set the AppCompat layer for one player exe, saving the old value in the
     /// Miden state key the first time this path is touched.
-    fn apply_layer(path: &str, changed: &mut bool) -> bool {
-        if win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, path).as_deref() == Some(LAYERS_VALUE)
-        {
+    fn apply_layer(path: &str, want: &str, changed: &mut bool) -> bool {
+        if win::reg_get_sz(RegRoot::CurrentUser, LAYERS_KEY, path).as_deref() == Some(want) {
             return true;
         }
         let mut list: Vec<String> = win::reg_get_sz(RegRoot::CurrentUser, STATE_KEY, "layers")
@@ -204,7 +245,7 @@ mod imp {
             list.push(path.to_string());
             win::reg_set_sz(RegRoot::CurrentUser, STATE_KEY, "layers", &list.join("\n"));
         }
-        let ok = win::reg_set_sz(RegRoot::CurrentUser, LAYERS_KEY, path, LAYERS_VALUE);
+        let ok = win::reg_set_sz(RegRoot::CurrentUser, LAYERS_KEY, path, want);
         if ok {
             *changed = true;
         }
@@ -281,13 +322,21 @@ mod imp {
             };
             changed |= ok;
         }
+        // One layer write in the right mode: borderless fullscreen for the
+        // Performance stats overlay, exclusive fullscreen when capture
+        // overlays are off.
+        let want = if crate::payload::app_overlays_off() {
+            LAYERS_EXCLUSIVE
+        } else {
+            LAYERS_VALUE
+        };
         let paths = player_paths();
         for path in &paths {
-            apply_layer(&path.to_string_lossy(), &mut changed);
+            apply_layer(&path.to_string_lossy(), want, &mut changed);
         }
         apply_app_layer(&mut changed);
         if changed {
-            report.step("Applied Windows tweaks: high-performance GPU, Game Mode on, Game DVR off, hibernation off, exclusive fullscreen layer for Roblox");
+            report.step("Applied Windows tweaks: high-performance GPU, Above Normal CPU and High I/O priority, Game Mode on, Game DVR off, hibernation off, games get the full CPU budget, network throttling off, Roblox DPI and fullscreen layer")
         }
         changed
     }
