@@ -62,9 +62,9 @@ Your numbers depend on your PC.
 
 ## At the floor
 
-Where the wall is, so the next round does not repeat it (1.18.0, January 2027):
+Where the wall is, so the next round does not repeat it (1.18.1, January 2027):
 
-- **`Miden.exe`:** 1,193,984 bytes, 66,048 bytes under the 1,260,032-byte limit (3,584 bytes smaller than 1.17.10). The two fonts are zlib-packed and unpacked once; embedded PNGs are already compressed; dead code and unused sections are gone. rust-lld identical-code folding crashes on this binary; lld is not used.
+- **`Miden.exe`:** 1,194,496 bytes, 65,536 bytes under the 1,260,032-byte limit (512 bytes more than 1.18.0 for the BuilderIcons check; 3,072 bytes smaller than 1.17.10). The two fonts are zlib-packed and unpacked once; embedded PNGs are already compressed; dead code and unused sections are gone. rust-lld identical-code folding crashes on this binary; lld is not used.
 - **`Miden-Setup.exe`:** 2,649,578 bytes on the release page (2,662,780 B built locally with Inno Setup 6.7.4). About 1.20 MB is Inno's own loader; both files add 612,322 B, and the uninstaller only 58,992 B. `lzma2/max` equals `ultra64`; wizard style, icon and language files do not change the size. Inno stays at 6.7.4 (an older compiler gives up security fixes for 237 KB), and a different installer tool is a rewrite for one download.
 - **Start and exit:** `--version` about 7 ms of process time (about 36 ms including Git Bash), `--status` about 490–700 ms warm in runs with wide noise; a cold disk adds the first OS read. Parallel or single-pass scan changes added bytes and no measurable time.
 - **Memory:** five panels open peak about 40 MB. Row bitmaps for the Fonts panel were tried and reverted (41.0 MB vs 38.7–40.7 MB, +3.6 KB exe); the remaining cost is Windows GDI+ keeping parsed preview font data.

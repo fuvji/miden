@@ -166,6 +166,10 @@ pub const EXTRA_JUNK_DIRS: &[&str] = &["translations", "textures"];
 /// preview and cost 2.6 MB.
 pub const EXTRA_LUAPACKAGE_KEEP: &[&str] = &["BuilderIcons"];
 
+/// BuilderIcons font files removed from that package. The client's icon font
+/// map only uses Regular; the Filled face is 244 KB of unused font data.
+pub const BUILDER_ICONS_REMOVE: &[&str] = &["BuilderIcons-Filled.ttf"];
+
 /// `ExtraContent/models` children that stay: the two app shells. Roblox
 /// crashes on start without UniversalApp and InExperience. Everything else
 /// inside that folder (licenses, voice patches, the Avatar menu packs and

@@ -251,6 +251,14 @@ fn clean_extra_content(install: &Install, report: &mut Report) {
         }
     }
     lua_batch.report(report, "Erased unused LuaPackages folders");
+
+    // Unused BuilderIcons face: the icon font map only uses Regular.
+    let icon_fonts = builder_icons_dir(install).join("Font");
+    let mut font_batch = Batch::default();
+    for name in rules::BUILDER_ICONS_REMOVE {
+        font_batch.purge(&icon_fonts.join(name));
+    }
+    font_batch.report(report, "Removed the unused BuilderIcons Filled font");
 }
 
 fn clean_shaders(install: &Install, report: &mut Report) {
@@ -957,9 +965,15 @@ fn ensure_avatar_runtime(install: &Install, report: &mut Report) {
             match fetch("extracontent-luapackages") {
                 Some(out) => {
                     if let Some(src) = find_dir(&out, "BuilderIcons", 5) {
-                        restored += copy_missing_tree(
+                        // Never bring the unused Filled face back.
+                        restored += copy_missing_tree_filtered(
                             &src,
                             &extra.join("LuaPackages/Packages/_Index/BuilderIcons"),
+                            &|name| {
+                                rules::BUILDER_ICONS_REMOVE
+                                    .iter()
+                                    .any(|f| name.eq_ignore_ascii_case(f))
+                            },
                         );
                     }
                 }
@@ -2216,6 +2230,10 @@ pub fn verify(install: &Install) -> Status {
             }
         }
     }
+    let icon_fonts = builder_icons_dir(install).join("Font");
+    for name in rules::BUILDER_ICONS_REMOVE {
+        add(&icon_fonts.join(name), &mut bytes, &mut items);
+    }
 
     let mut shader = String::from("none");
     let shaders = install.shaders();
@@ -2777,6 +2795,7 @@ mod tests {
             version.join("ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font");
         fs::create_dir_all(&icon_fonts).unwrap();
         fs::write(icon_fonts.join("BuilderIcons-Regular.ttf"), b"regular").unwrap();
+        fs::write(icon_fonts.join("BuilderIcons-Filled.ttf"), b"filled").unwrap();
         for rel in [
             "ExtraContent/textures/ui/AvatarExperience/AvatarExperienceSkyboxDarkTheme.png",
             "ExtraContent/textures/ui/ImageSet/LuaApp/img_set_1x_1.png",
@@ -3426,6 +3445,13 @@ mod tests {
         );
         assert!(!install.extra_content().join("translations").exists());
         assert!(install.extra_content().join("LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.ttf").is_file());
+        assert!(
+            !install
+                .extra_content()
+                .join("LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Filled.ttf")
+                .exists(),
+            "the unused BuilderIcons Filled font is removed"
+        );
         assert!(
             !install
                 .extra_content()

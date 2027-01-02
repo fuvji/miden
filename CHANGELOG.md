@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18.1 (No Filled Font, January 2027)
+
+- **`BuilderIcons-Filled.ttf` erased:** the unused 244 KB BuilderIcons face is deleted from `ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font` on every optimize pass, counted as bloat in `verify` (so the state stays "needs optimize" until it is gone), and skipped by the runtime restore (`ensure_avatar_runtime`), so no repair or Keep pass can bring it back. The bundled `BuilderIcons.json` map already lists the Regular face only, and Miden keeps no copy of the Filled font.
+- **Tests:** `cargo check --workspace --all-targets` and `cargo fmt --check` clean; `miden-core` 114 unit + 1 integration pass, `miden-app` 7 unit + 1 reopen pass; the `miden-uninstall` test binary needs elevation and was not run. `Miden.exe` 1,193,984 -> 1,194,496 bytes locally (+512 B for the check), 65,536 bytes under the 1,260,032 limit.
+
 ## 1.18.0 (Instant Install, Stronger Tweaks, January 2027)
 
 - **Install applies at once, no relaunch and no user step:** `--install` no longer skips Roblox when a game is open. The Windows tweaks and AppCompat layer apply live to the running build; file cleanup, settings files and folder locks finish automatically after Roblox exits (window timer and Miden Keep). `ops::optimize_latest` runs the live pass on a running build instead of stopping.
