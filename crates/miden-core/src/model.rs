@@ -45,8 +45,12 @@ pub enum Runner {
     Vinegar,
     /// `flatpak run org.vinegarhq.Vinegar player run`.
     VinegarFlatpak,
-    /// `grapejuice player`.
-    Grapejuice,
+    /// Sober Flatpak (`flatpak run org.vinegarhq.Sober`).
+    Sober,
+    /// Mocktail, native or Flatpak (`space.bigrat.mocktail`).
+    Mocktail,
+    /// A Windows Player build inside a Wine or Proton prefix.
+    Wine,
     /// A user supplied command from `MIDEN_RUNNER`.
     Custom,
 }
@@ -57,9 +61,17 @@ impl Runner {
             Runner::Direct => "direct",
             Runner::Vinegar => "vinegar",
             Runner::VinegarFlatpak => "vinegar (flatpak)",
-            Runner::Grapejuice => "grapejuice",
+            Runner::Sober => "sober",
+            Runner::Mocktail => "mocktail",
+            Runner::Wine => "wine",
             Runner::Custom => "custom",
         }
+    }
+
+    /// True for clients whose files Miden does not edit (Android clients in
+    /// Sober and Mocktail).
+    pub const fn is_client_app(self) -> bool {
+        matches!(self, Runner::Sober | Runner::Mocktail)
     }
 }
 

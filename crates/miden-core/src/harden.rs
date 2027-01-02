@@ -2041,7 +2041,7 @@ pub fn optimize_live(install: &Install, opts: &OptimizeOptions) -> Report {
     }
     #[cfg(not(windows))]
     {
-        let _ = (install, opts);
+        let _ = (install, opts, &mut report);
     }
     report
 }

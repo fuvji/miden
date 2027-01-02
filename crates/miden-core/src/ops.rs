@@ -57,7 +57,7 @@ pub fn roblox_running() -> bool {
     }
     #[cfg(not(windows))]
     {
-        !crate::unix::processes_named("RobloxPlayer").is_empty()
+        crate::posix::running()
     }
 }
 
@@ -85,7 +85,7 @@ pub fn quit_roblox() -> usize {
     #[cfg(not(windows))]
     {
         let mut n = 0;
-        for pid in crate::unix::processes_named("RobloxPlayer") {
+        for pid in crate::posix::running_pids() {
             if std::process::Command::new("kill")
                 .args(["-9", &pid.to_string()])
                 .status()
@@ -120,6 +120,36 @@ fn running_roblox_paths() -> Vec<String> {
         .collect()
 }
 
+/// Text for a PC with no detected Roblox client.
+fn missing_text() -> &'static str {
+    #[cfg(windows)]
+    {
+        "Roblox Player was not found on this PC."
+    }
+    #[cfg(not(windows))]
+    {
+        "No Roblox client found (Sober, Vinegar, Mocktail or a Wine/Proton prefix)."
+    }
+}
+
+#[cfg(unix)]
+/// Client apps (Sober, Mocktail) have no files to edit: their status is the
+/// POSIX tweaks. Windows-player builds also need the file pass to be clean.
+fn finish_unix_status(install: &Install, status: &mut Status) {
+    if crate::posix::is_client_app(install) {
+        *status = Status {
+            shader: "none".to_string(),
+            bloat_bytes: 0,
+            bloat_items: 0,
+            locked: 0,
+            lock_total: 0,
+            optimized: crate::posix::tweaks_ok(),
+        };
+    } else {
+        status.optimized = status.optimized && crate::posix::tweaks_ok();
+    }
+}
+
 /// True when one of the running exe paths sits inside `root`.
 fn running_inside(running: &[String], root: &Path) -> bool {
     let root = root.to_string_lossy().to_lowercase();
@@ -143,9 +173,10 @@ pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status
     }
     let installs = discover::find_all();
     let Some(newest) = installs.first().cloned() else {
-        return Err("Roblox Player was not found on this PC.".to_string());
+        return Err(missing_text().to_string());
     };
     let opts = OptimizeOptions::new(backup);
+    let _ = &opts;
     let mut combined = Report::default();
     #[cfg(windows)]
     let running = running_roblox_paths();
@@ -156,7 +187,14 @@ pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status
         if !install.root.is_dir() {
             continue;
         }
-        let sub = if running_inside(&running, &install.root) {
+        #[cfg(unix)]
+        let client_app = crate::posix::is_client_app(install);
+        #[cfg(not(unix))]
+        let client_app = false;
+        let sub = if client_app {
+            // Sober and Mocktail keep their own files; only OS tweaks.
+            Report::default()
+        } else if running_inside(&running, &install.root) {
             skipped_running = true;
             harden::optimize_live(install, &opts)
         } else {
@@ -169,7 +207,12 @@ pub fn optimize_latest(backup: Option<&Path>) -> Result<(Install, Report, Status
         combined.locked = combined.locked.max(sub.locked);
         combined.changed |= sub.changed;
     }
-    let status = harden::verify(&newest);
+    #[cfg(unix)]
+    crate::posix::apply(&mut combined);
+    #[cfg_attr(windows, allow(unused_mut))]
+    let mut status = harden::verify(&newest);
+    #[cfg(unix)]
+    finish_unix_status(&newest, &mut status);
     if skipped_running {
         combined.note("Roblox is running: applied the Windows tweaks now; file cleanup and locks finish after Roblox exits");
     }
@@ -209,42 +252,69 @@ pub fn launch_latest_with(
     let all = discover::find_all();
     let (install, report, status) = match all.first().cloned() {
         Some(install) => {
-            let status = harden::verify(&install);
-            let others_ok = all
-                .iter()
-                .skip(1)
-                .all(|i| !i.root.is_dir() || harden::verify(i).optimized);
-            if status.optimized && others_ok {
-                // Fast path: keep the Windows tweaks, the FPS cap and the text
-                // size fresh and skip the optimize scan entirely.
-                crate::tweaks::apply(&mut Report::default());
-                // Keep the Roblox fullscreen layer in step with the capture
-                // overlay choice: exclusive fullscreen when overlays are off.
-                crate::tweaks::set_overlay_layers(
-                    crate::payload::app_overlays_off(),
-                    &mut Report::default(),
-                );
-                let _ = crate::roblox_settings::apply();
-                let _ = crate::fps::apply();
-                let _ = crate::textsize::apply();
-                (install, Report::default(), status)
-            } else if roblox_running_from(&install) {
-                // A second launch (for example a browser link while the game is
-                // open): never touch the live install, just hand over the link.
-                (install, Report::default(), status)
+            #[cfg(unix)]
+            if crate::posix::is_client_app(&install) {
+                let mut report = Report::default();
+                crate::posix::apply(&mut report);
+                let mut status = harden::verify(&install);
+                finish_unix_status(&install, &mut status);
+                (install, report, status)
             } else {
-                optimize_latest(backup)?
+                launch_ready_install(backup, install, &all)?
             }
+            #[cfg(not(unix))]
+            launch_ready_install(backup, install, &all)?
         }
         None => {
             install_roblox()?;
             optimize_latest(backup)?
         }
     };
+    #[cfg(unix)]
+    let mut status = status;
+    #[cfg(unix)]
+    finish_unix_status(&install, &mut status);
     #[cfg(windows)]
     let _ = ensure_link_handler();
     let launched = launch::launch_with(&install, args)?;
     Ok((install, report, status, launched))
+}
+
+/// Fast path, live install or full optimize for a Windows-player install.
+fn launch_ready_install(
+    backup: Option<&Path>,
+    install: Install,
+    all: &[Install],
+) -> Result<(Install, Report, Status), String> {
+    let status = harden::verify(&install);
+    let others_ok = all.iter().skip(1).all(|i| {
+        #[cfg(unix)]
+        let skip = crate::posix::is_client_app(i);
+        #[cfg(not(unix))]
+        let skip = false;
+        skip || !i.root.is_dir() || harden::verify(i).optimized
+    });
+    if status.optimized && others_ok {
+        // Fast path: keep the Windows tweaks, the FPS cap and the text
+        // size fresh and skip the optimize scan entirely.
+        crate::tweaks::apply(&mut Report::default());
+        // Keep the Roblox fullscreen layer in step with the capture
+        // overlay choice: exclusive fullscreen when overlays are off.
+        crate::tweaks::set_overlay_layers(
+            crate::payload::app_overlays_off(),
+            &mut Report::default(),
+        );
+        let _ = crate::roblox_settings::apply();
+        let _ = crate::fps::apply();
+        let _ = crate::textsize::apply();
+        Ok((install, Report::default(), status))
+    } else if roblox_running_from(&install) {
+        // A second launch (for example a browser link while the game is
+        // open): never touch the live install, just hand over the link.
+        Ok((install, Report::default(), status))
+    } else {
+        optimize_latest(backup)
+    }
 }
 
 /// Make sure Roblox is installed, then optimize it. The flag reports whether
@@ -368,7 +438,7 @@ pub fn install_roblox() -> Result<Install, String> {
     }
     #[cfg(not(windows))]
     {
-        Err("automatic Roblox install is available on Windows only".to_string())
+        Err("No Roblox client to install to. Install Sober, Vinegar, Mocktail or Roblox in a Wine/Proton prefix, then launch it once.".to_string())
     }
 }
 
@@ -419,19 +489,40 @@ pub fn keep_locked(backup: Option<&Path>) -> bool {
     if installs.is_empty() {
         return false;
     }
-    let all_ok = installs.iter().all(|install| {
-        let status = harden::verify(install);
-        status.optimized && status.locked >= status.lock_total
-    });
-    if all_ok && crate::tweaks::matches_all() && crate::fps::matches() && crate::textsize::matches()
+    #[cfg(unix)]
     {
-        // Nothing to re-optimize, but still erase Roblox temp caches and
-        // post-play leftovers while the game is closed.
         let mut report = Report::default();
-        harden::clean_post_play(&mut report);
-        return report.changed;
+        let changed = crate::posix::apply(&mut report);
+        let needs_files = installs.iter().any(|install| {
+            !crate::posix::is_client_app(install) && {
+                let status = harden::verify(install);
+                !status.optimized || status.locked < status.lock_total
+            }
+        });
+        if needs_files {
+            return optimize_latest(backup).is_ok();
+        }
+        return changed;
     }
-    optimize_latest(backup).is_ok()
+    #[cfg(windows)]
+    {
+        let all_ok = installs.iter().all(|install| {
+            let status = harden::verify(install);
+            status.optimized && status.locked >= status.lock_total
+        });
+        if all_ok
+            && crate::tweaks::matches_all()
+            && crate::fps::matches()
+            && crate::textsize::matches()
+        {
+            // Nothing to re-optimize, but still erase Roblox temp caches and
+            // post-play leftovers while the game is closed.
+            let mut report = Report::default();
+            harden::clean_post_play(&mut report);
+            return report.changed;
+        }
+        optimize_latest(backup).is_ok()
+    }
 }
 
 /// Extract a zip archive into `dest`. Uses Windows' built-in tar.exe (bsdtar)
@@ -482,15 +573,20 @@ pub fn latest_root() -> Option<PathBuf> {
 /// Read only status of the newest install. Disk only, no network wait.
 pub fn status_latest() -> Option<(Install, Status)> {
     let install = discover::find_latest_local()?;
-    let status = harden::verify(&install);
+    #[cfg_attr(windows, allow(unused_mut))]
+    let mut status = harden::verify(&install);
+    #[cfg(unix)]
+    finish_unix_status(&install, &mut status);
     Some((install, status))
 }
 
 /// Unlock the newest install so Roblox can update again.
 pub fn restore_latest() -> Result<(Install, Report), String> {
-    let install = discover::find_latest()
-        .ok_or_else(|| "Roblox Player was not found on this PC.".to_string())?;
-    let report = harden::restore(&install);
+    let install = discover::find_latest().ok_or_else(|| missing_text().to_string())?;
+    #[cfg_attr(windows, allow(unused_mut))]
+    let mut report = harden::restore(&install);
+    #[cfg(unix)]
+    crate::posix::restore(&mut report);
     Ok((install, report))
 }
 
@@ -503,11 +599,15 @@ pub fn apply_payload(backup: Option<&Path>) -> Result<Status, String> {
     }
     let installs = discover::find_all();
     let Some(newest) = installs.first().cloned() else {
-        return Err("Roblox Player was not found on this PC.".to_string());
+        return Err(missing_text().to_string());
     };
     let mut first_note: Option<String> = None;
     for install in &installs {
         if !install.root.is_dir() {
+            continue;
+        }
+        #[cfg(unix)]
+        if crate::posix::is_client_app(install) {
             continue;
         }
         let report = harden::apply_payload(install, backup);
@@ -570,6 +670,14 @@ pub fn describe(install: &Install, status: &Status) -> String {
     } else {
         "needs optimize"
     };
+    #[cfg(unix)]
+    if crate::posix::is_client_app(install) {
+        return format!(
+            "{} · {} · {state}",
+            install.version,
+            install.platform.name()
+        );
+    }
     format!(
         "{} · {} · {} · {}/{} folders locked · {state}",
         install.version,

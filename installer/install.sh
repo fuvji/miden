@@ -64,6 +64,12 @@ install -m 755 "$tmp/miden" "$BIN_DIR/miden" 2>/dev/null || {
 
 say "Installed $BIN_DIR/miden"
 
+# Set up as the normal user: keep timer, OS tweaks and caches. A tweak that
+# needs root is reported by setup; it never asks for a password here.
+say ""
+say "Setting up Miden (no root needed)..."
+"$BIN_DIR/miden" setup || true
+
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *)
@@ -74,4 +80,4 @@ case ":$PATH:" in
 esac
 
 say ""
-say "Run 'miden' to strip, lock and launch the newest Roblox install."
+say "Run 'miden' to launch Roblox, or 'miden status' to check the setup."

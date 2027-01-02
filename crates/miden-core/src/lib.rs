@@ -26,7 +26,11 @@ pub mod textsize;
 pub mod tweaks;
 
 #[cfg(unix)]
+pub mod posix;
+#[cfg(unix)]
 pub mod unix;
+#[cfg(unix)]
+pub mod update;
 
 #[cfg(windows)]
 pub mod win;

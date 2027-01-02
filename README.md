@@ -62,9 +62,9 @@ Your numbers depend on your PC.
 
 ## At the floor
 
-Where the wall is, so the next round does not repeat it (1.18.1, January 2027):
+Where the wall is, so the next round does not repeat it (1.19.0, January 2027):
 
-- **`Miden.exe`:** 1,194,496 bytes, 65,536 bytes under the 1,260,032-byte limit (512 bytes more than 1.18.0 for the BuilderIcons check; 3,072 bytes smaller than 1.17.10). The two fonts are zlib-packed and unpacked once; embedded PNGs are already compressed; dead code and unused sections are gone. rust-lld identical-code folding crashes on this binary; lld is not used.
+- **`Miden.exe`:** 1,194,496 bytes, unchanged from 1.18.1: the Linux and macOS code is behind `cfg(unix)`, so the Windows binary and its memory use stay the same. 65,536 bytes under the 1,260,032-byte limit. The two fonts are zlib-packed and unpacked once; embedded PNGs are already compressed; dead code and unused sections are gone. rust-lld identical-code folding crashes on this binary; lld is not used.
 - **`Miden-Setup.exe`:** 2,649,578 bytes on the release page (2,662,780 B built locally with Inno Setup 6.7.4). About 1.20 MB is Inno's own loader; both files add 612,322 B, and the uninstaller only 58,992 B. `lzma2/max` equals `ultra64`; wizard style, icon and language files do not change the size. Inno stays at 6.7.4 (an older compiler gives up security fixes for 237 KB), and a different installer tool is a rewrite for one download.
 - **Start and exit:** `--version` about 7 ms of process time (about 36 ms including Git Bash), `--status` about 490–700 ms warm in runs with wide noise; a cold disk adds the first OS read. Parallel or single-pass scan changes added bytes and no measurable time.
 - **Memory:** five panels open peak about 40 MB. Row bitmaps for the Fonts panel were tried and reverted (41.0 MB vs 38.7–40.7 MB, +3.6 KB exe); the remaining cost is Windows GDI+ keeping parsed preview font data.
@@ -86,6 +86,15 @@ Linux x64 / macOS 12+ (shared core, `miden` CLI):
 curl -fsSL https://raw.githubusercontent.com/fuvji/Miden/main/installer/install.sh | sh
 ```
 
+The installer puts `miden` in `~/.local/bin` and runs `miden setup` as your normal user. It never asks for a password. A tweak that needs root (the Linux power profile) is named with the exact `sudo miden optimize` command.
+
+- **Linux clients found:** Sober (`sober`, Flatpak `org.vinegarhq.Sober`), Mocktail (`mocktail`, Flatpak `space.bigrat.mocktail`), Vinegar (`vinegar`, Flatpak) and any Wine/Proton prefix with `RobloxPlayerBeta.exe` (`~/.wine`, Steam `compatdata`, or `MIDEN_WINEPREFIX`). No `RobloxPlayer.exe` is needed.
+- **Linux tweaks:** Mesa/NVIDIA threaded rendering and shader disk cache env (`~/.config/environment.d/50-miden.conf`, injected into launches), cache folders, power profile when `powerprofilesctl` is present, GameMode (`gamemoderun`) when installed, and per-process SCHED_BATCH + all allowed CPU cores + best-effort nice -5 and I/O priority. Originals are saved and restored by `miden restore` and `miden uninstall`.
+- **macOS:** finds `RobloxPlayer.app` and its helpers; turns App Nap off (`defaults write com.roblox.RobloxPlayer NSAppSleepDisabled -bool YES`), reports the power source, and boosts running game processes with nice and latency-critical QoS where allowed. App Nap is saved and restored.
+- **Status:** `miden status` prints the tweak lines and shows `optimized` only when every supported tweak for that system is in place.
+- **Silent auto-update:** `miden update` checks GitHub every 6 hours (retry after 15 minutes), downloads the release for the OS and CPU (`miden-linux-x64.tar.gz`, `miden-macos-x64.tar.gz`, `miden-macos-arm64.tar.gz`) and replaces the binary atomically. A `miden keep` timer (systemd user timer on Linux, LaunchAgent `io.miden.keep` on macOS) runs it in the background.
+- **Limits:** the GUI, overlay and Windows registry tweaks stay Windows only. The Linux/macOS binaries are tested by CI compile tests, unit tests and code review; real hardware checks are still needed for Flatpak sandbox process names and driver behavior.
+
 ## CLI
 
 | Command | What it does |
@@ -100,7 +109,8 @@ curl -fsSL https://raw.githubusercontent.com/fuvji/Miden/main/installer/install.
 | `Miden.exe --export [file]` / `--import <file>` / `--reset-all` | Whole profile in one file |
 | `Miden.exe --keep` | Re-tune, re-lock, clean temp caches and check for updates |
 | `Miden.exe --update` / `--install` / `--uninstall` | Self-update / install / remove everything including Roblox |
-| `miden optimize` / `status` / `launch` | Same core on Linux and macOS |
+| `miden status` / `optimize` / `launch` | Same core plus OS tweaks on Linux and macOS |
+| `miden setup` / `update` / `keep` / `uninstall` | Unix: no-root setup, silent update, background keep, full restore and removal |
 
 ## Verify
 
@@ -114,7 +124,7 @@ curl -fsSL https://raw.githubusercontent.com/fuvji/Miden/main/installer/install.
 - **Art:** Emote wheels use `MidenEmoteV4` and have no Miden logo. Spawn ForceField maps are 512 px BC3/DXT5 cool aurora glass bubbles (teal, azure, indigo, orchid) with a dark inner limb, a fine double rim and orbiting soul motes, capped at 36% alpha. Originals are backed up under `backup\Emotes`, `backup\Particles`, `backup\UI`, `backup\Logos` and `backup\ClearTextures`; Uninstall restores them.
 - **Cleanup:** After each session and in the Keep pass while Roblox is closed, Miden erases logs, crash dumps, caches, WebView2 data, `%TEMP%\Roblox`, its own empty `%TEMP%\Miden` folder and memory dumps. The version root is locked, so `RobloxPlayerBeta.exe.WebView2` cannot be recreated there.
 - **Updates:** Roblox installs a new `version-*` folder. Miden strips, tunes and locks it on the next launch, window open or Keep run, and removes older builds. A running build is never modified.
-- **Linux and macOS:** the shared core and CLI run there; the GUI, overlay, tweaks and uninstaller are Windows only.
+- **Linux and macOS:** the CLI runs there with real client detection, OS tweaks, save/restore, silent auto-update and a background keep timer; the GUI and overlay are Windows only.
 - Not affiliated with Roblox Corporation.
 
 ## License

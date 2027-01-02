@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.19.0 (Real Linux and macOS, January 2027)
+
+- **Linux client detection:** finds Sober (`sober`, Flatpak `org.vinegarhq.Sober`, data under `~/.var/app/org.vinegarhq.Sober`), Vinegar (native and Flatpak), Mocktail (`mocktail`, `~/.local/share/mocktail`, `~/.config/mocktail`, Flatpak `space.bigrat.mocktail`) and every Wine/Proton prefix with `RobloxPlayerBeta.exe` (`~/.wine`, Steam `compatdata/*/pfx`, `MIDEN_WINEPREFIX`). Never asks for `RobloxPlayer.exe`; the missing message names the real clients.
+- **Linux tweaks, saved and restored:** Mesa/NVIDIA threaded rendering and shader disk cache env in `~/.config/environment.d/50-miden.conf` (also injected into launches), shader cache folders, `powerprofilesctl` performance profile (best effort, root needed only for that step), `gamemoderun` when installed, and per-process SCHED_BATCH, all allowed CPU cores, best-effort nice -5 and I/O priority. Originals live in `~/.config/miden` and come back on `miden restore` and `miden uninstall`.
+- **macOS:** finds `RobloxPlayer.app` and helpers, turns App Nap off for Roblox with `defaults` (original value saved and restored), reports the power source, and boosts game processes with nice and `taskpolicy -l 1` where allowed.
+- **One launch path for all clients:** `miden launch` runs Sober (`flatpak run org.vinegarhq.Sober`), Mocktail, Vinegar, Wine or the macOS app, injects the environment, wraps with GameMode when present, then stays resident at one `/proc` (or `ps`) scan every 2 s until the game exits.
+- **Honest status:** `miden status` prints the tweak lines. Sober/Mocktail show `optimized` only when every supported tweak is in place; Wine/macOS builds also need the file pass to be clean.
+- **Silent auto-update on Linux and macOS:** `miden update` checks GitHub every 6 hours (15-minute retry gate), picks `miden-linux-x64.tar.gz`, `miden-macos-x64.tar.gz` or `miden-macos-arm64.tar.gz`, downloads with curl or wget, unpacks with tar and replaces the binary with an atomic rename. `miden keep` runs the same update plus re-optimize under a systemd user timer (30 min) or LaunchAgent `io.miden.keep`.
+- **Installer:** `installer/install.sh` installs the binary and runs `miden setup` without root; root is mentioned only for the power profile with the exact command.
+- **Windows unchanged:** the new modules are `cfg(unix)`; the Windows path and `Miden.exe` stay at 1,194,496 bytes. `miden-core` 114 unit + 1 integration tests pass on Windows; Linux and macOS targets compile clean, unit tests run in the release workflows.
+
 ## 1.18.1 (No Filled Font, January 2027)
 
 - **`BuilderIcons-Filled.ttf` erased:** the unused 244 KB BuilderIcons face is deleted from `ExtraContent/LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font` on every optimize pass, counted as bloat in `verify` (so the state stays "needs optimize" until it is gone), and skipped by the runtime restore (`ensure_avatar_runtime`), so no repair or Keep pass can bring it back. The bundled `BuilderIcons.json` map already lists the Regular face only, and Miden keeps no copy of the Filled font.

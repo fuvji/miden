@@ -54,6 +54,34 @@ fn find_all_ranked(live: Option<&str>) -> Vec<Install> {
     // old version folders around, and the deployment that Roblox publishes on
     // its channel is the one it will run. File time and name only break ties
     // when the channel is unreachable (offline) or versions are equal.
+    // A client that is already running is the one the user uses now.
+    #[cfg(unix)]
+    {
+        let procs = crate::unix::snapshot();
+        let kind = if procs.iter().any(|p| p.comm.contains("sober")) {
+            Some(Runner::Sober)
+        } else if procs.iter().any(|p| p.comm.contains("mocktail")) {
+            Some(Runner::Mocktail)
+        } else if procs.iter().any(|p| p.comm.contains("robloxplayer")) {
+            Some(Runner::Wine)
+        } else if procs.iter().any(|p| p.comm.contains("vinegar")) {
+            Some(Runner::Vinegar)
+        } else {
+            None
+        };
+        if let Some(kind) = kind {
+            let rank = move |install: &Install| -> u8 {
+                match (kind, install.runner) {
+                    (Runner::Wine, Runner::Wine | Runner::Vinegar | Runner::VinegarFlatpak)
+                    | (Runner::Wine, Runner::Direct) => 0,
+                    (k, r) if k == r => 0,
+                    _ => 1,
+                }
+            };
+            found.sort_by_key(|(install, _)| rank(install));
+        }
+    }
+
     found.sort_by(|a, b| {
         let rank = |install: &Install| -> u8 {
             match live {
@@ -252,38 +280,117 @@ fn linux_roots(out: &mut Vec<(Install, SystemTime)>) {
             Runner::VinegarFlatpak,
             out,
         );
+
+        // Wine and Proton prefixes that hold a Windows Roblox Player.
+        let mut prefixes: Vec<PathBuf> = Vec::new();
+        if let Some(prefix) = env::var_os("MIDEN_WINEPREFIX") {
+            prefixes.push(PathBuf::from(prefix));
+        }
+        prefixes.push(home.join(".wine"));
+        for steam in [home.join(".local/share/Steam"), home.join(".steam/steam")] {
+            let compat = steam.join("steamapps/compatdata");
+            if let Ok(entries) = fs::read_dir(compat) {
+                for entry in entries.flatten() {
+                    prefixes.push(entry.path().join("pfx"));
+                }
+            }
+        }
+        for prefix in prefixes {
+            wine_prefix_roots(&prefix, out);
+        }
+
+        // Sober and Mocktail: Roblox's Android clients with their own folders.
+        if let Some(install) = sober_client(home) {
+            let mtime = modified(&install.root);
+            out.push((install, mtime));
+        }
+        if let Some(install) = mocktail_client(home, data.as_deref()) {
+            let mtime = modified(&install.root);
+            out.push((install, mtime));
+        }
     }
-    if let Some(data) = &data {
-        // Grapejuice: a Wine prefix with the Windows folder layout inside.
-        let prefixes = data
-            .join("grapejuice")
-            .join("prefixes")
-            .join("player")
-            .join("drive_c");
-        grapejuice_user_roots(&prefixes, out);
-    }
-    // Plain Wine prefixes are supported through MIDEN_ROBLOX_ROOT.
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn grapejuice_user_roots(drive_c: &Path, out: &mut Vec<(Install, SystemTime)>) {
-    let users = drive_c.join("users");
-    if let Ok(entries) = fs::read_dir(&users) {
-        for entry in entries.flatten() {
-            let versions = entry
-                .path()
-                .join("AppData")
-                .join("Local")
-                .join("Roblox")
-                .join("Versions");
-            scan_root(&versions, Platform::Linux, Runner::Grapejuice, out);
+fn wine_prefix_roots(prefix: &Path, out: &mut Vec<(Install, SystemTime)>) {
+    let drive = prefix.join("drive_c");
+    if !drive.is_dir() {
+        return;
+    }
+    if let Ok(users) = fs::read_dir(drive.join("users")) {
+        for user in users.flatten() {
+            let versions = user.path().join("AppData/Local/Roblox/Versions");
+            scan_root(&versions, Platform::Linux, Runner::Wine, out);
         }
     }
-    let program_files = drive_c
-        .join("Program Files (x86)")
-        .join("Roblox")
-        .join("Versions");
-    scan_root(&program_files, Platform::Linux, Runner::Grapejuice, out);
+    for rel in [
+        "Program Files (x86)/Roblox/Versions",
+        "Program Files/Roblox/Versions",
+    ] {
+        scan_root(&drive.join(rel), Platform::Linux, Runner::Wine, out);
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn flatpak_app_installed(home: &Path, id: &str) -> bool {
+    home.join(".local/share/flatpak/app").join(id).is_dir()
+        || Path::new("/var/lib/flatpak/app").join(id).is_dir()
+}
+
+/// Sober: Roblox's Android client in the org.vinegarhq.Sober Flatpak.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn sober_client(home: &Path) -> Option<Install> {
+    let id = "org.vinegarhq.Sober";
+    let data = home.join(".var/app").join(id);
+    if !data.is_dir() && !flatpak_app_installed(home, id) {
+        return None;
+    }
+    let player = crate::unix::find_in_path("flatpak").unwrap_or_else(|| PathBuf::from("flatpak"));
+    Some(Install {
+        platform: Platform::Linux,
+        version: "Sober".to_string(),
+        root: data.clone(),
+        res: data.clone(),
+        settings: data.join("config"),
+        player,
+        runner: Runner::Sober,
+    })
+}
+
+/// Mocktail: native binary, Flatpak space.bigrat.mocktail or its data folder.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn mocktail_client(home: &Path, data: Option<&Path>) -> Option<Install> {
+    let native = crate::unix::find_in_path("mocktail");
+    let flat = home.join(".var/app/space.bigrat.mocktail");
+    let native_data = data.map(|d| d.join("mocktail"));
+    let config = home.join(".config/mocktail");
+    let present = native.is_some()
+        || flat.is_dir()
+        || flatpak_app_installed(home, "space.bigrat.mocktail")
+        || native_data.as_ref().map(|p| p.is_dir()).unwrap_or(false)
+        || config.is_dir();
+    if !present {
+        return None;
+    }
+    let root = if let Some(dir) = native_data.clone().filter(|p| p.is_dir()) {
+        dir
+    } else if flat.is_dir() {
+        flat
+    } else {
+        config
+    };
+    let player = native
+        .or_else(|| crate::unix::find_in_path("flatpak"))
+        .unwrap_or_else(|| PathBuf::from("mocktail"));
+    Some(Install {
+        platform: Platform::Linux,
+        version: "Mocktail".to_string(),
+        res: root.clone(),
+        settings: root.join("config"),
+        root,
+        player,
+        runner: Runner::Mocktail,
+    })
 }
 
 #[cfg(test)]
@@ -330,6 +437,22 @@ mod tests {
         scan_root(&root, Platform::Windows, Runner::Direct, &mut out);
         assert!(out.is_empty());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn finds_a_wine_prefix_version_and_sober_detection_rules() {
+        let prefix = temp_dir("wineprefix");
+        let version =
+            prefix.join("drive_c/users/player/AppData/Local/Roblox/Versions/version-aaaa");
+        fs::create_dir_all(&version).unwrap();
+        fs::write(version.join(WINDOWS_PLAYER), b"x").unwrap();
+        let mut out = Vec::new();
+        wine_prefix_roots(&prefix, &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].0.runner, Runner::Wine);
+        assert_eq!(out[0].0.version, "version-aaaa");
+        let _ = fs::remove_dir_all(&prefix);
     }
 
     #[test]
