@@ -10,6 +10,7 @@
 - **Silent auto-update on Linux and macOS:** `miden update` checks GitHub every 6 hours (15-minute retry gate), picks `miden-linux-x64.tar.gz`, `miden-macos-x64.tar.gz` or `miden-macos-arm64.tar.gz`, downloads with curl or wget, unpacks with tar and replaces the binary with an atomic rename. `miden keep` runs the same update plus re-optimize under a systemd user timer (30 min) or LaunchAgent `io.miden.keep`.
 - **Installer:** `installer/install.sh` installs the binary and runs `miden setup` without root; root is mentioned only for the power profile with the exact command.
 - **Windows unchanged:** the new modules are `cfg(unix)`; the Windows path and `Miden.exe` stay at 1,194,496 bytes. `miden-core` 114 unit + 1 integration tests pass on Windows; Linux and macOS targets compile clean, unit tests run in the release workflows.
+- **Release sizes (1.18.1 -> 1.19.0):** Linux 575,906 -> 603,287 B (+27,381, +4.8%), macOS x64 495,149 -> 514,683 B (+19,534, +3.9%), macOS arm64 482,286 -> 501,404 B (+19,118, +4.0%), Windows zip 916,378 -> 916,432 B (+54), Setup 2,657,953 -> 2,657,890 B (-63). The Unix growth is the new client detection, tweak save/restore and updater code.
 
 ## 1.18.1 (No Filled Font, January 2027)
 
